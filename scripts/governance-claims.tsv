@@ -93,7 +93,7 @@ ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.y
 ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.yml	forbid	check-runs\?per_page=100&filter=latest
 ci_gate_mechanical	validator rulebook	action-review/rulebook/protocol/02-ground-rules.md	require	BRANCH PROTECTION DOES NOT ENFORCE IT
 ci_gate_mechanical	validator rulebook	action-review/rulebook/criteria/QUAL.md	require	enforced by that first gate, NOT by branch
-ci_gate_mechanical	validator rulebook	action-review/rulebook/rulebook.md	forbid	enforced by branch protection
+ci_gate_mechanical	validator rulebook	action-review/rulebook/protocol/02-ground-rules.md	forbid	enforced by branch protection
 # SAME-REPO vs EXTERNAL-FORK (opencharly/.github dsh-github#2, 2026-10-07). The org-required
 # caller must gate the validate job on `head.repo.full_name == github.repository` — the
 # head repo is a DIFFERENT repository than the base — NOT on `head.repo.fork == false`,
@@ -117,7 +117,7 @@ fix_or_file	validator rulebook	action-review/rulebook/criteria/R1.md	require	Fix
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	require	fix it or file it
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
 fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
-fix_or_file	validator rulebook	action-review/rulebook/rulebook.md	forbid	routed to its NAMED thematic batch
+fix_or_file	validator rulebook	action-review/rulebook/criteria/R1.md	forbid	routed to its NAMED thematic batch
 filed_issues_section	umbrella AGENTS.md	AGENTS.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Rulebook compliance
@@ -136,7 +136,7 @@ inform_sessions	git-workflow skill source	.agents/skills/git-workflow/references
 # scripts/check-validator-rule-map.mjs in the umbrella asserts the id sets match).
 validator_enforces	umbrella AGENTS.md	AGENTS.md	require	enforces this rulebook; it never instructs
 validator_enforces	validator rulebook	action-review/rulebook/protocol/00-role.md	require	YOU ENFORCE; YOU NEVER INSTRUCT
-validator_enforces	validator rulebook	action-review/rulebook/rulebook.md	forbid	B(1[0-8]|[4-9]) — R[0-9]
+validator_enforces	validator rulebook	action-review/rulebook/protocol/00-role.md	forbid	B(1[0-8]|[4-9]) — R[0-9]
 # The retired half-numbered rules (R4a / R7a became R4 / R8) appear in no rule surface.
 rule_numbering	umbrella AGENTS.md	AGENTS.md	forbid	\*\*R(4a|7a) —
 rule_numbering	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	forbid	R4a|R7a
