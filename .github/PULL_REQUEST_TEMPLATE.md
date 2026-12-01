@@ -3,11 +3,11 @@ OpenCharly PR template. `main` advances ONLY through this PR + a green
 charly/pr-validator status; its PASS arms GitHub native auto-merge (no agent
 merges). FILL EVERY SECTION with EVIDENCE, not promises — the pr-validator
 FAILS a body that leaves any applicable section blank, answers a rule with a
-bare checkbox instead of HOW it was satisfied, or pastes no R10 output. Mark a
+bare checkbox instead of HOW it was satisfied, or pastes no C11 output. Mark a
 line `N/A — <reason>` where the change class genuinely excludes it (docs-only
-skips the runtime rules). See AGENTS.md "The ground-truth rules R1–R10", "What the
+skips the runtime rules). See AGENTS.md "The ground-truth rules C1, C4, C5, C6, C7, C8, C9, C10, C11, C12", "What the
 validator checks", "Commit, push, land" + /charly-internals:git-workflow +
-/charly-check:check "R10 gate by change class". The PR body IS the changelog:
+/charly-check:check "C11 gate by change class". The PR body IS the changelog:
 stage no CHANGELOG file and mint no CalVer — tag-on-merge writes
 CHANGELOG/<CalVer>.md and the tag at merge.
 -->
@@ -20,7 +20,7 @@ CHANGELOG/<CalVer>.md and the tag at merge.
 
 ## Change classification
 
-<!-- Pick ONE (drives which R10 gate + which rules apply below):
+<!-- Pick ONE (drives which C11 gate + which rules apply below):
      docs-only | candy/box-config | charly-or-sdk Go | hook/workflow | cross-repo
      For cross-repo: list the repos + the producer→consumer landing order. -->
 
@@ -30,11 +30,11 @@ CHANGELOG/<CalVer>.md and the tag at merge.
 
 ## How tested
 
-<!-- The EXACT R10 gate, commands, and pasted output. The validator re-checks this; give it the recipe + proof, not a summary. -->
+<!-- The EXACT C11 gate, commands, and pasted output. The validator re-checks this; give it the recipe + proof, not a summary. -->
 
-- **The gate for this change class:** <!-- name it per /charly-check:check "R10 gate by change class" — e.g. `charly check run <bed>` for a touched code path; `charly box validate` + build + the composing bed for a candy; the concurrent /verify-beds roster for a cross-cutting loader/resolver/IR change; the non-runtime standards for docs-only. -->
-- **Eval beds run — the EXACT beds + per-bed results (a bare "the beds passed" FAILS):** <!-- List EVERY `charly check run <bed>` disposable bed executed for this change class, ONE PER LINE, each with its verdict: `<bed> | <substrate> | ok/FAIL | <steps> steps | <total_seconds>s`. State the ONE binary version (`charly version`) they all ran on and their shared run-calver (`.check/<bed>/<calver>/`); for a cross-cutting change confirm they were launched CONCURRENTLY in one batch. These MUST be the CORRECT beds for the touched code path — the pr-validator maps the diff to the R10-gate-by-change-class matrix, cross-checks every line against `.check/<bed>/<calver>/summary.yml`, RE-RUNS the correct beds itself if a result is missing/contradictory/suspicious, and FAILS a gate that ran the wrong or too-few beds. `N/A (docs-only)` with the reason if no bed applies. -->
-- **Fresh rebuild:** <!-- confirm R9: the binary was REBUILT from this source (`./scripts/bootstrap-charly.sh`) and `charly version` matches; and the gate ran on a FRESH `charly update`/rebuild, at ZERO warnings. `N/A (docs-only)` with the reason if no binary is involved. -->
+- **The gate for this change class:** <!-- name it per /charly-check:check "C11 gate by change class" — e.g. `charly check run <bed>` for a touched code path; `charly box validate` + build + the composing bed for a candy; the concurrent /verify-beds roster for a cross-cutting loader/resolver/IR change; the non-runtime standards for docs-only. -->
+- **Eval beds run — the EXACT beds + per-bed results (a bare "the beds passed" FAILS):** <!-- List EVERY `charly check run <bed>` disposable bed executed for this change class, ONE PER LINE, each with its verdict: `<bed> | <substrate> | ok/FAIL | <steps> steps | <total_seconds>s`. State the ONE binary version (`charly version`) they all ran on and their shared run-calver (`.check/<bed>/<calver>/`); for a cross-cutting change confirm they were launched CONCURRENTLY in one batch. These MUST be the CORRECT beds for the touched code path — the pr-validator maps the diff to the C11-gate-by-change-class matrix, cross-checks every line against `.check/<bed>/<calver>/summary.yml`, RE-RUNS the correct beds itself if a result is missing/contradictory/suspicious, and FAILS a gate that ran the wrong or too-few beds. `N/A (docs-only)` with the reason if no bed applies. -->
+- **Fresh rebuild:** <!-- confirm C10: the binary was REBUILT from this source (`./scripts/bootstrap-charly.sh`) and `charly version` matches; and the gate ran on a FRESH `charly update`/rebuild, at ZERO warnings. `N/A (docs-only)` with the reason if no binary is involved. -->
 - **Did the CHANGED code path execute live?** <!-- yes → the changed runner/branch ran, output below. If ONLY the success path ran (the new error/edge branch did not execute), say so — it caps the tier at `analysed on a live system`. A `--dry-run`, a bare `go test`, a rebuild WITHOUT running the changed piece, or "will test later" is NOT the gate. `N/A (docs-only)` with the reason if the diff changes no code path. -->
 - **Concurrency (shared-state changes only):** <!-- if this touches the loader/discover walk, deploy ledger, podman store, resource arbiter, VM/pod lifecycle, or a build lock: paste the CONCURRENT roster run (all beds at once, /verify-beds). "It passes on an idle/serial run" is NOT proof and is a FAIL. Every failure the roster surfaced is answered with its ROOT mechanism + fix, never "flake/environmental/load". Else `N/A`. -->
 
@@ -52,7 +52,7 @@ FAILS** — applicable or not, an empty block is never a valid answer.
 
 ```
 
-*3. Docs-only evidence* (the R5 grep self-test result + the cross-reference/markdown review):
+*3. Docs-only evidence* (the C6 grep self-test result + the cross-reference/markdown review):
 ```
 
 ```
@@ -82,17 +82,17 @@ FAILS** — applicable or not, an empty block is never a valid answer.
      where to look), not a bare tick. These are the checks in AGENTS.md "What the validator checks";
      an unanswered applicable rule FAILS. -->
 
-- **R0 skills:** <!-- which Skill-Dispatcher skills the change's area loads, and how it honors them -->
-- **R1 RCA + zero warnings + fix it or file it:** <!-- every failure/warning surfaced (build/test/lint/check/deploy) root-caused + fixed; gate output has ZERO warnings; no "flake/transient/environmental". Every BLOCKING finding fixed here; every NON-blocking one filed and listed under `## Filed issues`. After a BLOCK: every prior finding fixed or rebutted, and the round's RCA names the missed control -->
-- **R2 no duplication:** <!-- any repeated pattern unified into one shared abstraction; no `<name>-host`/`<name>-pod` siblings -->
-- **R3 no workaround:** <!-- no sleep/retry/magic-number/env-shim; a race fixed with a sync primitive; no ad-hoc podman/docker/virsh/systemctl against charly resources -->
-- **R4 product before prose:** <!-- a doc/code divergence was fixed in the code first; every documented command works with only the `charly` binary — or N/A -->
-- **R5 hard cutover + grep:** <!-- paste/confirm `git grep '<removed-id>'` (and every false claim swept) returns only CHANGELOG context; NO transitional/dual-mode/legacy path in the FINAL code — or `N/A — purely additive, no identifier removed or renamed` (the false-claim sweep half still applies and should say so) -->
-- **R6 git safety:** <!-- any destructive git action was preceded by a status/stash check — or N/A -->
-- **R7 prove behavior + emitted artifacts:** <!-- a runtime-affecting change ran the end-to-end bed gate, not just `go test`; a generation change asserted the emitted Containerfile sections + `ai.opencharly.*` labels post-build — or N/A -->
-- **R8 live or skip:** <!-- every test/gate crossing a real service ran against it or skipped visibly without its credential; nothing mocked — or N/A -->
-- **R9 binary == source + deps:** <!-- deployed binary rebuilt + `charly version` matches; new runtime OS deps in the charly candy's `packaging:` section (`candy/charly/charly.yml`) — or N/A -->
-- **R10 disposable + coverage:** <!-- proven on `disposable: true` only, fresh rebuild, zero warnings; ships the check/test coverage that would FAIL without this change. For a DOCS-ONLY change this branches, per AGENTS.md R10: run the non-runtime standards and NO bed. Say so plainly, and do not invent a runtime-shaped answer to fill a runtime-shaped demand. -->
+- **C0 skills:** <!-- which Skill-Dispatcher skills the change's area loads, and how it honors them -->
+- **C1 RCA + zero warnings + fix it or file it:** <!-- every failure/warning surfaced (build/test/lint/check/deploy) root-caused + fixed; gate output has ZERO warnings; no "flake/transient/environmental". Every BLOCKING finding fixed here; every NON-blocking one filed and listed under `## Filed issues`. After a BLOCK: every prior finding fixed or rebutted, and the round's RCA names the missed control -->
+- **C4 no duplication:** <!-- any repeated pattern unified into one shared abstraction; no `<name>-host`/`<name>-pod` siblings -->
+- **C5 no workaround:** <!-- no sleep/retry/magic-number/env-shim; a race fixed with a sync primitive; no ad-hoc podman/docker/virsh/systemctl against charly resources -->
+- **C7 product before prose:** <!-- a doc/code divergence was fixed in the code first; every documented command works with only the `charly` binary — or N/A -->
+- **C6 hard cutover + grep:** <!-- paste/confirm `git grep '<removed-id>'` (and every false claim swept) returns only CHANGELOG context; NO transitional/dual-mode/legacy path in the FINAL code — or `N/A — purely additive, no identifier removed or renamed` (the false-claim sweep half still applies and should say so) -->
+- **C12 git safety:** <!-- any destructive git action was preceded by a status/stash check — or N/A -->
+- **C8 prove behavior + emitted artifacts:** <!-- a runtime-affecting change ran the end-to-end bed gate, not just `go test`; a generation change asserted the emitted Containerfile sections + `ai.opencharly.*` labels post-build — or N/A -->
+- **C9 live or skip:** <!-- every test/gate crossing a real service ran against it or skipped visibly without its credential; nothing mocked — or N/A -->
+- **C10 binary == source + deps:** <!-- deployed binary rebuilt + `charly version` matches; new runtime OS deps in the charly candy's `packaging:` section (`candy/charly/charly.yml`) — or N/A -->
+- **C11 disposable + coverage:** <!-- proven on `disposable: true` only, fresh rebuild, zero warnings; ships the check/test coverage that would FAIL without this change. For a DOCS-ONLY change this branches, per AGENTS.md C11: run the non-runtime standards and NO bed. Say so plainly, and do not invent a runtime-shaped answer to fill a runtime-shaped demand. -->
 - **RDD / ADE / SDD:** <!-- RDD: high-risk assumptions (esp. composition-at-latest-versions) bed-proven, not doc-read. ADE: every new/changed candy has `description:` + `plan:` with ≥1 deterministic `check:` (`charly box validate` passes). SDD: a schema/`.cue` edit regenerated its `*_gen.go` and `charly task cue-gen` is a no-op — or N/A -->
 - **Hard cutover:** <!-- ONE cutover per repo (one squash on `main`; one appended commit per review round); no "Phase 2/TODO/deferred" left in scope; an approved plan executed as written -->
 - **Coordination:** <!-- `BLOCKS` posted on both threads when this PR blocks or is blocked by another item; `Agent:` FIRST / `Assisted-by:` LAST on a contended scope — or N/A -->
@@ -102,8 +102,8 @@ FAILS** — applicable or not, an empty block is never a valid answer.
 
 ## Filed issues
 
-<!-- Every issue R1 filed or updated for a NON-blocking finding, one per line: `<repo>#<n> — <one line>`.
-     Delete this section when R1 filed nothing. -->
+<!-- Every issue C1 filed or updated for a NON-blocking finding, one per line: `<repo>#<n> — <one line>`.
+     Delete this section when C1 filed nothing. -->
 
 ---
 
@@ -116,8 +116,8 @@ without opening five skills first. These DEFINE terms; they do not relax any rul
 
   bed            A `disposable: true` deploy that `charly check run <bed>` drives end
                  to end: build → check image → deploy → check live → fresh update →
-                 tear down. The R10 acceptance gate. Roster + matrix:
-                 /charly-check:check "R10 gate by change class".
+                 tear down. The C11 acceptance gate. Roster + matrix:
+                 /charly-check:check "C11 gate by change class".
   disposable     The `disposable: true` flag on a DEPLOY (never on a vm/box entity).
                  The one and only authorization for autonomous destroy + rebuild;
                  never inferred from a name or hostname. /charly-internals:disposable.
@@ -125,12 +125,12 @@ without opening five skills first. These DEFINE terms; they do not relax any rul
                  merge, never by the author; it also writes `CHANGELOG/<CalVer>.md`.
                  The sdk is the one exception: Go modules forbid a leading-zero segment,
                  so it tags `v0.<YYYYDDD>.<HHMM zeros-stripped>`.
-  R0–R10         The ground-truth rules in AGENTS.md. R0 skills-first;
-                 R1 RCA every anomaly (a warning is a failure), then fix it or file it;
-                 R2 no duplication; R3 no workarounds; R4 fix the product before the
-                 prose; R5 delete legacy completely; R6 git safety; R7 prove behaviour
-                 and emitted artifacts; R8 live or skip; R9 binary equals source;
-                 R10 fresh disposable proof.
+  C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12         The ground-truth rules in AGENTS.md. C0 skills-first;
+                 C1 RCA every anomaly (a warning is a failure), then fix it or file it;
+                 C4 no duplication; C5 no workarounds; C7 fix the product before the
+                 prose; C6 delete legacy completely; C12 git safety; C8 prove behaviour
+                 and emitted artifacts; C9 live or skip; C10 binary equals source;
+                 C11 fresh disposable proof.
   RDD            Risk Driven Development — prove a high-risk assumption on a live bed
                  EARLY, before the edits that depend on it. Docs and code are hypotheses.
   ADE            Agent Driven Evaluation — every candy ships a non-empty `description:`
