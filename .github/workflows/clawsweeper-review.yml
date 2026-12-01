@@ -33,7 +33,7 @@
 #
 # THE MODEL ENDPOINT is the org's existing Ollama Cloud one. The key is the org secret
 # `AI_REVIEW_API_KEY` — the SAME secret the required gate already uses — mapped onto
-# `OLLAMA_API_KEY`, the env var the image's CODEX_HOME names. One key, no new secret (R2).
+# `OLLAMA_API_KEY`, the env var the image's CODEX_HOME names. One key, no new secret (C4).
 #
 # SECRETS NEVER REACH A PUBLIC SURFACE. The container's output is REDACTED (every non-empty
 # secret value replaced with `***`) before it is echoed to the job log or embedded in the PR
@@ -50,7 +50,7 @@
 # run against a candidate build. An unset variable is a LOUD failure, never a silent
 # fallback to a rolling tag.
 #
-# VISIBLE SKIP, NEVER A MOCK (R8). With no `AI_REVIEW_API_KEY` in scope the workflow posts a
+# VISIBLE SKIP, NEVER A MOCK (C9). With no `AI_REVIEW_API_KEY` in scope the workflow posts a
 # comment saying the review was NOT exercised and exits 0. It never fabricates a verdict.
 #
 # PUBLIC AND PRIVATE REPOS. The checkout fetch authenticates with the run's token supplied as

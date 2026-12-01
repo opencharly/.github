@@ -35,7 +35,7 @@
 # THE NEGATIVE CONTROLS AT THE END prove the coverage can FAIL: each one neuters ONE
 # branch of the shipped step (or of the gate's class table) in a copy, and the coverage
 # must turn RED with the expected message. A control that stayed green would mean that
-# assertion is a tautology, and a tautology is not coverage (R7).
+# assertion is a tautology, and a tautology is not coverage (C8).
 #
 # usage: scripts/engine-pin-asset_test.sh [--workflow <path>] [--no-controls]
 set -euo pipefail

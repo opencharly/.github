@@ -188,7 +188,7 @@ printf 'foo: |\n    version: 1\n' | python3 "$root/scripts/_strip-filter.py" >/d
   && { echo "FAIL: the block-scalar guard must refuse (non-zero)" >&2; exit 1; }
 grep -q '^REFUSED:' "$STATE/u4err" || { echo "FAIL: the guard must report REFUSED" >&2; exit 1; }
 # a LIVE indent-8 `version:` that is NOT a candy/box/deploy entity stamp is
-# PRESERVED — the R1 fix. `alpine: distro: version:` is a `#Distro.version` field
+# PRESERVED — the C1 fix. `alpine: distro: version:` is a `#Distro.version` field
 # (schema/distro.cue), NOT the retired stamp. A bare-indent predicate would delete
 # it (measured: charly/charly.yml's embedded default vocabulary). The document
 # stamp at indent 0 is still deleted, and the entity stamp still is.
@@ -196,7 +196,7 @@ printf 'version: A\nalpine:\n    distro:\n        version: "3.24"\n' \
   | python3 "$root/scripts/_strip-filter.py" >"$STATE/u5" 2>/dev/null
 printf 'alpine:\n    distro:\n        version: "3.24"\n' >"$STATE/u5e"
 cmp -s "$STATE/u5" "$STATE/u5e" \
-  || { echo "FAIL: the filter must PRESERVE a live distro.version at indent 8 (R1)" >&2; exit 1; }
+  || { echo "FAIL: the filter must PRESERVE a live distro.version at indent 8 (C1)" >&2; exit 1; }
 # the real charly/charly.yml shape: delete ONLY the indent-0 stamp, keep all four
 # distro versions and the whole embedded vocabulary.
 cat >"$STATE/u6" <<'YAML'
@@ -220,7 +220,7 @@ python3 "$root/scripts/_strip-filter.py" <"$STATE/u6" >"$STATE/u6o" 2>"$STATE/u6
   || { echo "FAIL: the embedded-vocab shape must strip exactly the document stamp (got: $(cat "$STATE/u6r"))" >&2; exit 1; }
 for v in '3.24' '13' '43' '24.04'; do
   grep -qF "        version: \"$v\"" "$STATE/u6o" \
-    || { echo "FAIL: distro.version \"$v\" was deleted (live field corruption, R1)" >&2; exit 1; }
+    || { echo "FAIL: distro.version \"$v\" was deleted (live field corruption, C1)" >&2; exit 1; }
 done
 grep -q '^version:' "$STATE/u6o" && { echo "FAIL: the document stamp must be deleted" >&2; exit 1; }
 

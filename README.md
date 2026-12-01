@@ -8,8 +8,8 @@ copy inherits the files here — so a change lands **once**, not in every repo.
 
 - **`.github/PULL_REQUEST_TEMPLATE.md`** — the OpenCharly PR template. It elicits
   the exact evidence the fresh `pr-validator` validator needs: the change-class
-  R10 gate + pasted output, whether the changed code path ran live (which caps
-  the attribution tier), and a full R0–R10 + pillars "state HOW / N/A" checklist.
+  C11 gate + pasted output, whether the changed code path ran live (which caps
+  the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
 - **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 12
   closed labels, exactly one `category:` and one `type:` per issue, with the
   sync/audit/classify/apply/retire/render/verify-close/sample/explain tooling and
@@ -373,7 +373,7 @@ the release API reports every asset `uploaded` at its full size — so the API c
 condition at all, and only a real fetch can. The same bytes answer over the API asset route
 (`GET /repos/opencharly/charly/releases/assets/<id>` with `Accept: application/octet-stream`);
 the gate deliberately does NOT fall back to that route, because a silent second fetch would
-hide the class instead of naming it (R3). It is the operator's diagnostic when the path is
+hide the class instead of naming it (C5). It is the operator's diagnostic when the path is
 down.
 
 ## Scope & evidence baseline (honest capability statement)

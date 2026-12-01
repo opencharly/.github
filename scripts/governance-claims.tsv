@@ -107,7 +107,7 @@ same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-p
 # `check-runs...filter=latest` row above: the file names the retired form in a comment, so a
 # bare-substring forbid would fail on its own explanation).
 same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-pr-validator-required.yml	forbid	if: .*head\.repo\.fork == false
-# opencharly/opencharly#446 — R1 "fix it or file it" replaces the thematic-batch deferral: a
+# opencharly/opencharly#446 — C1 "fix it or file it" replaces the thematic-batch deferral: a
 # blocking finding is fixed in the change, a non-blocking one is FILED and listed under the PR
 # body's `## Filed issues`. Stated in the rulebook, the strict-policy source, the validator
 # rulebook, and the PR template; the retired batch-as-deferral wording may survive in none.
@@ -121,7 +121,7 @@ fix_or_file	validator rulebook	action-review/rulebook/criteria/C1.md	forbid	rout
 filed_issues_section	umbrella AGENTS.md	AGENTS.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Rulebook compliance
-# The read-in-full gate before every update push, and the R1 RCA every validation failure owes.
+# The read-in-full gate before every update push, and the C1 RCA every validation failure owes.
 read_in_full	umbrella AGENTS.md	AGENTS.md	require	read every new comment
 read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	Read EVERY new comment IN FULL
 validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation failure
@@ -137,7 +137,7 @@ inform_sessions	git-workflow skill source	.agents/skills/git-workflow/references
 validator_enforces	umbrella AGENTS.md	AGENTS.md	require	enforces this rulebook; it never instructs
 validator_enforces	validator rulebook	action-review/rulebook/protocol/00-role.md	require	YOU ENFORCE; YOU NEVER INSTRUCT
 validator_enforces	validator rulebook	action-review/rulebook/protocol/00-role.md	forbid	B(1[0-8]|[4-9]) — R[0-9]
-# The retired half-numbered rules (R4a / R7a became R4 / R8) appear in no rule surface.
+# The retired half-numbered rules (R4a / R7a became C7 / C9) appear in no rule surface.
 rule_numbering	umbrella AGENTS.md	AGENTS.md	forbid	\*\*R(4a|7a) —
 rule_numbering	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	forbid	R4a|R7a
 # The org's ONE reader of the silent-stall shapes (opencharly/.github#175, #186): ARMED+BEHIND,

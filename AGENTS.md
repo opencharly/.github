@@ -20,7 +20,7 @@ Canonical files:
   replaces the retired class of hand-rolled per-repo candy gates
   (`scripts/retire-per-repo-candy-gates.sh` deletes those).
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
-  reads (change-class gate, pasted evidence, R0–R10 accounting, attribution).
+  reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: 12 closed labels, exactly one `category:` and one
   `type:` per issue, no fallback value. The rules are generic (no repository names,
@@ -57,7 +57,7 @@ Canonical files:
   excuses.
 - `README.md` — user overview only; never agent guidance.
 
-## Load these skills first (R0)
+## Load these skills first (C0)
 
 - `/charly-internals:repo-setup` — the org ruleset, the required workflow, native
   auto-merge, tag-on-merge CalVer, and the new-repo checklist.
