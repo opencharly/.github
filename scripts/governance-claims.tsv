@@ -92,7 +92,7 @@ ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.y
 # explain why it is not used.
 ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.yml	forbid	check-runs\?per_page=100&filter=latest
 ci_gate_mechanical	validator rulebook	action-review/rulebook/protocol/02-ground-rules.md	require	BRANCH PROTECTION DOES NOT ENFORCE IT
-ci_gate_mechanical	validator rulebook	action-review/rulebook/criteria/QUAL.md	require	enforced by that first gate, NOT by branch
+ci_gate_mechanical	validator rulebook	action-review/rulebook/criteria/C4.md	require	enforced by that first gate, NOT by branch
 ci_gate_mechanical	validator rulebook	action-review/rulebook/protocol/02-ground-rules.md	forbid	enforced by branch protection
 # SAME-REPO vs EXTERNAL-FORK (opencharly/.github dsh-github#2, 2026-10-07). The org-required
 # caller must gate the validate job on `head.repo.full_name == github.repository` — the
@@ -111,13 +111,13 @@ same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-p
 # blocking finding is fixed in the change, a non-blocking one is FILED and listed under the PR
 # body's `## Filed issues`. Stated in the rulebook, the strict-policy source, the validator
 # rulebook, and the PR template; the retired batch-as-deferral wording may survive in none.
-fix_or_file	umbrella AGENTS.md	AGENTS.md	require	R1 — RCA every anomaly, then fix it or file it
+fix_or_file	umbrella AGENTS.md	AGENTS.md	require	C1 — RCA every anomaly, then fix it or file it
 fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	require	Fix it or file it
-fix_or_file	validator rulebook	action-review/rulebook/criteria/R1.md	require	Fix it or file it
+fix_or_file	validator rulebook	action-review/rulebook/criteria/C1.md	require	Fix it or file it
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	require	fix it or file it
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
 fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
-fix_or_file	validator rulebook	action-review/rulebook/criteria/R1.md	forbid	routed to its NAMED thematic batch
+fix_or_file	validator rulebook	action-review/rulebook/criteria/C1.md	forbid	routed to its NAMED thematic batch
 filed_issues_section	umbrella AGENTS.md	AGENTS.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Rulebook compliance
@@ -126,7 +126,7 @@ read_in_full	umbrella AGENTS.md	AGENTS.md	require	read every new comment
 read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	Read EVERY new comment IN FULL
 validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation failure
 validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure
-validation_failure_rca	validator rulebook	action-review/rulebook/criteria/R1.md	require	names the MISSED CONTROL
+validation_failure_rca	validator rulebook	action-review/rulebook/criteria/C1.md	require	names the MISSED CONTROL
 # Keeping other sessions informed (umbrella AGENTS.md Part II #11).
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
