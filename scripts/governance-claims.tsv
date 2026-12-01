@@ -74,7 +74,7 @@ candy_gate_activation_names_routing_shape	org-wide candy validate reusable	dotgi
 candy_gate_activation_names_routing_shape	dotgithub README	dotgithub/README.md	require	routing-only
 candy_gate_activation_not_on_the_discharged_stamp	org-wide candy validate reusable	dotgithub/.github/workflows/candy-validate.yml	forbid	still[^a-zA-Z]*requires[^a-zA-Z]*the[^a-zA-Z]*retired
 candy_gate_activation_not_on_the_discharged_stamp	dotgithub README	dotgithub/README.md	forbid	still[^a-zA-Z]*requires[^a-zA-Z]*the[^a-zA-Z]*retired
-auto_close_threshold	umbrella AGENTS.md	AGENTS.md	require	AI_REVIEW_AUTO_CLOSE_AFTER., default 5
+auto_close_threshold	umbrella AGENTS.md	AGENTS.md	require	configured round limit
 auto_close_threshold	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	AI_REVIEW_AUTO_CLOSE_AFTER., (effective )?default 5
 # charly#796: the org's ONE required context is `validate / validate`, so a repo's own `ci`
 # was enforced by NOBODY and a head with a red `go` could merge (measured twice: charly#795,
@@ -91,9 +91,9 @@ ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.y
 # mid-re-run. The URL fragment, not the bare word — the file names `latest` in prose to
 # explain why it is not used.
 ci_gate_mechanical	validator workflow	dotgithub/.github/workflows/pr-validator.yml	forbid	check-runs\?per_page=100&filter=latest
-ci_gate_mechanical	validator rulebook	action-review/charly.yml	require	BRANCH PROTECTION DOES NOT ENFORCE IT
-ci_gate_mechanical	validator rulebook	action-review/charly.yml	require	enforced by that first gate, NOT by branch
-ci_gate_mechanical	validator rulebook	action-review/charly.yml	forbid	enforced by branch protection
+ci_gate_mechanical	validator rulebook	action-review/rulebook/protocol/02-ground-rules.md	require	BRANCH PROTECTION DOES NOT ENFORCE IT
+ci_gate_mechanical	validator rulebook	action-review/rulebook/criteria/QUAL.md	require	enforced by that first gate, NOT by branch
+ci_gate_mechanical	validator rulebook	action-review/rulebook/rulebook.md	forbid	enforced by branch protection
 # SAME-REPO vs EXTERNAL-FORK (opencharly/.github dsh-github#2, 2026-10-07). The org-required
 # caller must gate the validate job on `head.repo.full_name == github.repository` — the
 # head repo is a DIFFERENT repository than the base — NOT on `head.repo.fork == false`,
@@ -113,20 +113,20 @@ same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-p
 # rulebook, and the PR template; the retired batch-as-deferral wording may survive in none.
 fix_or_file	umbrella AGENTS.md	AGENTS.md	require	R1 — RCA every anomaly, then fix it or file it
 fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	require	Fix it or file it
-fix_or_file	validator rulebook	action-review/charly.yml	require	Fix it or file it
+fix_or_file	validator rulebook	action-review/rulebook/criteria/R1.md	require	Fix it or file it
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	require	fix it or file it
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
 fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
-fix_or_file	validator rulebook	action-review/charly.yml	forbid	routed to its NAMED thematic batch
+fix_or_file	validator rulebook	action-review/rulebook/rulebook.md	forbid	routed to its NAMED thematic batch
 filed_issues_section	umbrella AGENTS.md	AGENTS.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Rulebook compliance
 # The read-in-full gate before every update push, and the R1 RCA every validation failure owes.
-read_in_full	umbrella AGENTS.md	AGENTS.md	require	Read every new comment in full
+read_in_full	umbrella AGENTS.md	AGENTS.md	require	read every new comment
 read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	Read EVERY new comment IN FULL
-validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	Every validation failure is an R1 anomaly
+validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation failure
 validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure
-validation_failure_rca	validator rulebook	action-review/charly.yml	require	names the MISSED CONTROL
+validation_failure_rca	validator rulebook	action-review/rulebook/criteria/R1.md	require	names the MISSED CONTROL
 # Keeping other sessions informed (umbrella AGENTS.md Part II #11).
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
@@ -135,8 +135,8 @@ inform_sessions	git-workflow skill source	.agents/skills/git-workflow/references
 # The validator enforces only what the rulebook states (its check ids are AGENTS.md's table;
 # scripts/check-validator-rule-map.mjs in the umbrella asserts the id sets match).
 validator_enforces	umbrella AGENTS.md	AGENTS.md	require	enforces this rulebook; it never instructs
-validator_enforces	validator rulebook	action-review/charly.yml	require	YOU ENFORCE; YOU NEVER INSTRUCT
-validator_enforces	validator rulebook	action-review/charly.yml	forbid	B(1[0-8]|[4-9]) — R[0-9]
+validator_enforces	validator rulebook	action-review/rulebook/protocol/00-role.md	require	YOU ENFORCE; YOU NEVER INSTRUCT
+validator_enforces	validator rulebook	action-review/rulebook/rulebook.md	forbid	B(1[0-8]|[4-9]) — R[0-9]
 # The retired half-numbered rules (R4a / R7a became R4 / R8) appear in no rule surface.
 rule_numbering	umbrella AGENTS.md	AGENTS.md	forbid	\*\*R(4a|7a) —
 rule_numbering	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	forbid	R4a|R7a
