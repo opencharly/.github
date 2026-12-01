@@ -63,7 +63,7 @@ cleanup() {
 trap cleanup EXIT
 GH_TOKEN="${GH_TOKEN:-$(gh auth token)}"; export GH_TOKEN
 
-# The extraction is the SHARED one (R2): the harness judges the shipped text and must read
+# The extraction is the SHARED one (C4): the harness judges the shipped text and must read
 # it exactly the way the step-level tests read it.
 # shellcheck source=scripts/lib-org.sh
 source "$HERE/lib-org.sh"

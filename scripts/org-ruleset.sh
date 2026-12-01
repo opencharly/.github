@@ -126,7 +126,7 @@ fi
 exclude_json() { json_string_list "${excludes[@]}"; }
 
 # ruleset_payload <name> <repository-include-json> <repository-exclude-json> <refs-json>
-# THE ONE BUILDER for both org rulesets (R2). The rules — the required workflow, the strict
+# THE ONE BUILDER for both org rulesets (C4). The rules — the required workflow, the strict
 # required check, the branch protections and the App bypass — are identical; only the
 # repository condition, the ref and the name are parameters.
 ruleset_payload() {
@@ -191,7 +191,7 @@ has_dispatcher() {
 }
 
 # verify_ruleset_common <label> <state-json> <repository-include-json> <repository-exclude-json> <refs-json>
-# THE ONE assertion set for BOTH org rulesets (R2). Prints each finding and returns 1 on
+# THE ONE assertion set for BOTH org rulesets (C4). Prints each finding and returns 1 on
 # any mismatch; the caller accumulates. Nothing here is A-specific: A and B differ only in
 # their scope, so a rule that matters to one matters to both.
 verify_ruleset_common() {

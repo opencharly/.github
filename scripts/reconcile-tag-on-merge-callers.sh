@@ -88,7 +88,7 @@ render_canonical() {
   printf '%s\n' "$can" | sed -E "s#(uses: opencharly/\.github/\.github/workflows/tag-on-merge\.yml)@[^[:space:]]+#\1@$sha#"
 }
 
-# filter_fork_rows lives in lib-org.sh (shared with sync-forks.sh, R2).
+# filter_fork_rows lives in lib-org.sh (shared with sync-forks.sh, C4).
 
 fetch_caller() {
   local repo="$1" ref="${2:-main}" b64

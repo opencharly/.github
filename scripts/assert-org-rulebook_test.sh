@@ -36,7 +36,7 @@
 # THE NEGATIVE CONTROLS AT THE END prove the coverage can FAIL: each one neuters
 # one branch of the shipped step in a copy, and the coverage must turn RED. A
 # control that stayed green would mean the assertion it exercises is a tautology,
-# and a tautology is not coverage (R7).
+# and a tautology is not coverage (C8).
 #
 # usage: scripts/assert-org-rulebook_test.sh [--workflow <path>] [--no-controls]
 set -euo pipefail

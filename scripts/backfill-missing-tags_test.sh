@@ -190,7 +190,7 @@ grep -q 'failures           : 0' "$STATE/out" || { cat "$STATE/out" >&2; fail "a
 echo "ok   a lost create is verified by the ref, not by the POST's exit status"
 
 # 10. … and a ref that exists at a DIFFERENT commit is a real failure, never accepted —
-#     otherwise a tag on the wrong commit would be reported as success (R7: this arm is
+#     otherwise a tag on the wrong commit would be reported as success (C8: this arm is
 #     what makes arms 8 and 9 safe rather than permissive).
 reset fixture; touch "$STATE/post_422"; printf 'aaaa0000bbbb1111cccc2222dddd3333eeee4444\n' >"$STATE/ref_sha"
 if run fixture --apply; then cat "$STATE/out" >&2; fail "a ref at a DIFFERENT commit must fail the run"; fi

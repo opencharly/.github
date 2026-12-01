@@ -13,7 +13,7 @@ set -euo pipefail
 # of the gate.
 #
 # WHAT IT WILL NOT DO. It never forces: a non-fast-forward sync is REPORTED, never retried
-# and never `--force`d (R3). A conflict is a real state to read, not something to paper over.
+# and never `--force`d (C5). A conflict is a real state to read, not something to paper over.
 #
 # usage: GH_TOKEN=<App token> [SYNC_REPOS="a,b"] $0
 #   SYNC_REPOS — optional allow-list; empty = every active fork.

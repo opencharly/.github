@@ -44,7 +44,7 @@
 # THE NEGATIVE CONTROLS AT THE END prove the coverage can FAIL: each one mutates
 # the shipped workflow in a copy, and the mutated workflow must turn this coverage
 # RED. A control that stayed green would mean the assertion it exercises is a
-# tautology, and a tautology is not coverage (R7).
+# tautology, and a tautology is not coverage (C8).
 #
 # THIS TEST NEEDS THE NETWORK, and says so rather than claiming to be offline: it
 # clones the contract at the pinned tag from GitHub, because the executable under
@@ -143,7 +143,7 @@ fi
 
 # ---- the withdrawn name is DERIVED, never copied -----------------------------------
 # The registry the contract publishes is the ONE list of withdrawn names, so the
-# coverage READS it instead of holding a second copy (R2: two copies of one rule
+# coverage READS it instead of holding a second copy (C4: two copies of one rule
 # is how the copies drift). Copying the name would also make THIS repo a
 # carrier of it — the name has to be spelled somewhere to be planted in a
 # fixture, and spelling it here would put it in the tree this arm sweeps.
@@ -332,7 +332,7 @@ done
 # ---- the NEGATIVE CONTROLS: the coverage must be able to FAIL ------------------------
 # Each control is the shipped workflow with ONE thing changed, in a copy. The
 # mutated workflow must turn this coverage RED — otherwise the assertion it
-# exercises is a tautology, and a tautology is not coverage (R7).
+# exercises is a tautology, and a tautology is not coverage (C8).
 if [[ "$SKIP_CONTROLS" -eq 0 ]]; then
   CONTROLS="$STATE/controls"
   mkdir -p "$CONTROLS"

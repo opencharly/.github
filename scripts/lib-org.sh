@@ -25,7 +25,7 @@ readonly SOURCE_REPO="${SOURCE_REPO:-.github}"
 readonly DISPATCHER_PATH=".github/workflows/pr-validator.yml"
 readonly SOURCE_DISPATCHER_PATH=".github/workflows/pr-validator-dispatcher.yml"
 
-# discovery page size — the ONE named literal (R3: no unnamed magic number).
+# discovery page size — the ONE named literal (C5: no unnamed magic number).
 #
 # WHY REST PAGING AND NOT ONE `gh repo list --limit 1000` (opencharly/.github#290).
 # The org holds ~486 repos, so the single GraphQL listing was five requests, and its
@@ -48,7 +48,7 @@ readonly DISCOVERY_PAGE_SIZE="${DISCOVERY_PAGE_SIZE:-100}"
 #      where emptiness is not a failure signal on its own. One cheap request buys
 #      the invariant.
 # A repo created between the listing and the count makes this fail LOUD rather than
-# return a set nobody verified. Nothing retries it (R3): every call site ABORTS on a
+# return a set nobody verified. Nothing retries it (C5): every call site ABORTS on a
 # non-zero status, and a re-run yields a consistent pair.
 discover_all() {
   local rows got want
@@ -198,7 +198,7 @@ api_status() {
 # 3 = the thing does not exist (HTTP 404); 4 = the API refused us (the primary QUOTA or
 # a secondary/abuse limit); 5 = the token lacks the permission; 2 = the repository has
 # GitHub issues DISABLED (a repository property, not an API failure); 1 = any other failure.
-# Shared by every owner script so the predicate exists once (R2).
+# Shared by every owner script so the predicate exists once (C4).
 api_error_class() {
   if grep -qi 'Resource not accessible' "$1"; then return 5; fi
   if grep -q 'HTTP 404' "$1"; then return 3; fi
@@ -210,7 +210,7 @@ api_error_class() {
 # extract_step_run <workflow> <selector-regex> <outfile>
 # The `run:` block of ONE workflow step, dedented, verbatim.
 #
-# WHY THIS IS ONE FUNCTION AND NOT A COPY PER TEST (R2). The reusable validator's
+# WHY THIS IS ONE FUNCTION AND NOT A COPY PER TEST (C4). The reusable validator's
 # steps live INSIDE .github/workflows/pr-validator.yml and run in the CALLER's
 # repository, so a script in this repo cannot be what the caller runs: a test must
 # EXTRACT the shipped step's text and run THAT, or the test judges a copy of the
@@ -267,7 +267,7 @@ extract_step_script() {
 # The YAML BLOCK of ONE workflow step: the matching line and every line up to the
 # next step. Where extract_step_run returns the step's CODE, this returns the step's
 # DECLARATION — the env, the inputs, the timeout, the conditions around it.
-# Same R2 reason as extract_step_run: the algorithm is one, the selector is the
+# Same C4 reason as extract_step_run: the algorithm is one, the selector is the
 # caller's.
 extract_step_yaml() {
   local wf="$1" selector="$2" out="$3"
@@ -300,7 +300,7 @@ calver_at() {
 
 # json_string_list <value>… — a JSON array of strings. EMPTY input yields `[]`, never
 # `[""]`: `mapfile <<<""` yields ONE empty element, and that bug once produced a ruleset
-# targeting a repository named "". ONE builder for every ruleset condition (R2).
+# targeting a repository named "". ONE builder for every ruleset condition (C4).
 json_string_list() {
   local out="[" first=1 n
   for n in "$@"; do
