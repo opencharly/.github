@@ -26,7 +26,7 @@ example; 21 have no `charly.yml`. Equivalently, **396 repos carry at least one
 closed, so the indentation is stable — but the corpus is being stripped
 CONCURRENTLY, so the count is a point-in-time snapshot.
 
-THE PREDICATE IS STRUCTURAL, NOT A BARE INDENT (R1 fix, 2026-09-28). The stamp is
+THE PREDICATE IS STRUCTURAL, NOT A BARE INDENT (C1 fix, 2026-09-28). The stamp is
 deleted ONLY when the `version:` line is either:
 
   * the DOCUMENT stamp — indent 0, the file's first `version:` key; or

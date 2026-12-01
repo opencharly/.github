@@ -9,7 +9,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
 - **`.github/PULL_REQUEST_TEMPLATE.md`** — the OpenCharly PR template. It elicits
   the exact evidence the fresh `pr-validator` validator needs: the change-class
   C11 gate + pasted output, whether the changed code path ran live (which caps
-  the attribution tier), and a full C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12 + pillars "state HOW / N/A" checklist.
+  the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
 - **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 12
   closed labels, exactly one `category:` and one `type:` per issue, with the
   sync/audit/classify/apply/retire/render/verify-close/sample/explain tooling and
