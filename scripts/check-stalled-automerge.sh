@@ -134,10 +134,10 @@ report_stalled() {
 	while IFS=$'\t' read -r pr class detail _head _done; do
 		[[ -z "${pr}" ]] && continue
 		case "${class}" in
-		BEHIND) behind+="  ${pr}  (${detail})  →  $(remedy BEHIND)"$'\n' ;;
-		DIRTY) dirty+="  ${pr}  (${detail})  →  $(remedy DIRTY)"$'\n' ;;
-		CHECK) check+="  ${pr}  (${detail})  →  gh api -X POST repos/${pr%#*}/actions/runs/<id>/rerun"$'\n' ;;
-		LANDING) landing+="  ${pr}  (${detail})  →  $(remedy LANDING)"$'\n' ;;
+		BEHIND) behind+="  ${pr}  (${detail})  →  $(remedy BEHIND "${pr}")"$'\n' ;;
+		DIRTY) dirty+="  ${pr}  (${detail})  →  $(remedy DIRTY "${pr}")"$'\n' ;;
+		CHECK) check+="  ${pr}  (${detail})  →  $(remedy CHECK "${pr}")"$'\n' ;;
+		LANDING) landing+="  ${pr}  (${detail})  →  $(remedy LANDING "${pr}")"$'\n' ;;
 		esac
 	done <<<"$1"
 
@@ -167,22 +167,22 @@ report_stalled() {
 }
 
 # remedy names the ONE action for a class, shared by the report and the PR comment so the two never
-# drift apart.
+# drift apart. remedy <class> <owner/repo#n>: the PR lets CHECK name its own repository's run path.
 remedy() {
 	case "$1" in
 	BEHIND) echo "merge the base in LOCALLY, re-gate the merged tree, re-key the body to the merge head, push once — never gh pr update-branch" ;;
 	DIRTY) echo "a HUMAN resolves the conflict and merges: gh pr update-branch CANNOT" ;;
-	CHECK) echo "read the run, fix what it names, then re-run it via the REST API (POST actions/runs/<id>/rerun); a re-run is a fresh review" ;;
+	CHECK) echo "read the run, fix what it names, then re-run it: gh api -X POST repos/${2%#*}/actions/runs/<id>/rerun (a re-run is a fresh review)" ;;
 	LANDING) echo "append ONE empty re-freeze commit (git commit --allow-empty), re-key the body to the new head, push once; a second stall is escalated" ;;
 	esac
 }
 
 # comment_body is the ONE comment a stalled PR receives for a (class, head). It carries the marker the
 # dedupe keys on, and the class's remedy.
-comment_body() { # comment_body <class> <detail> <head>
+comment_body() { # comment_body <class> <detail> <head> <owner/repo#n>
 	printf '%s\n\n%s\n\n%s\n' \
 		"**Stalled auto-merge — \`$1\`** (\`$2\`, head \`$3\`): this PR cannot land on its own and nothing else will say so." \
-		"**The one remedy:** $(remedy "$1")." \
+		"**The one remedy:** $(remedy "$1" "$4")." \
 		"<!-- ${MARKER_PREFIX}:$1:$3 --> *Posted by the org's stalled-automerge detector (opencharly/.github, scripts/check-stalled-automerge.sh; opencharly/.github#175, #309).*"
 }
 
@@ -192,7 +192,7 @@ comment_stalled() {
 	local failed=0
 	while IFS=$'\t' read -r pr class detail head told; do
 		[[ -z "${pr}" || "${told}" == "yes" ]] && continue
-		if ! comment_body "${class}" "${detail}" "${head}" | gh api -X POST "repos/${pr%#*}/issues/${pr##*#}/comments" -F body=@- >/dev/null; then
+		if ! comment_body "${class}" "${detail}" "${head}" "${pr}" | gh api -X POST "repos/${pr%#*}/issues/${pr##*#}/comments" -F body=@- >/dev/null; then
 			echo "check-stalled-automerge: could not comment on ${pr}" >&2
 			failed=1
 		fi
@@ -304,11 +304,41 @@ run_self_test() {
 	[[ "$line" == *"empty re-freeze commit"* ]]        || { echo "self-test: LANDING branch lost its remedy; got: ${line}" >&2; failed=1; }
 	# THE COMMENT is the alarm that reaches the owner: it names the class and the head, carries the
 	# remedy, and carries the exact marker the dedupe keys on.
-	line="$(comment_body LANDING "armed 25m ago" 9d13c40bc9c5b2c6499f2247278e48d4c330797b)"
+	line="$(comment_body LANDING "armed 25m ago" 9d13c40bc9c5b2c6499f2247278e48d4c330797b opencharly/sdk#591)"
 	[[ "$line" == *"<!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b -->"* ]] || { echo "self-test: the comment lost its dedupe marker; got: ${line}" >&2; failed=1; }
 	[[ "$line" == *"empty re-freeze commit"* ]]        || { echo "self-test: the comment lost its remedy; got: ${line}" >&2; failed=1; }
-	line="$(comment_body BEHIND BEHIND abc)"
+	line="$(comment_body BEHIND BEHIND abc opencharly/sdk#356)"
 	[[ "$line" == *"never gh pr update-branch"* ]]     || { echo "self-test: the BEHIND comment lost its one-act remedy; got: ${line}" >&2; failed=1; }
+
+	# The report and the comment draw on ONE remedy: a CHECK stall's report line and its comment name the
+	# same repository-specific run path.
+	line="$(report_stalled "$(printf '%s' "$cancelled" | select_stalled)")"
+	[[ "$line" == *"gh api -X POST repos/opencharly/charly/actions/runs/<id>/rerun"* ]] || { echo "self-test: the CHECK report lost its repository's run path; got: ${line}" >&2; failed=1; }
+	line="$(comment_body CHECK "validate / validate: CANCELLED" abc opencharly/charly#871)"
+	[[ "$line" == *"gh api -X POST repos/opencharly/charly/actions/runs/<id>/rerun"* ]] || { echo "self-test: the CHECK comment does not carry the report's remedy; got: ${line}" >&2; failed=1; }
+
+	# THE POST, offline: comment_stalled against a stub `gh` that records every call. An untold stall is
+	# posted ONCE, to its PR's issue-comments endpoint, with its marker; an already-told one is NOT
+	# posted; a post that fails makes comment_stalled fail (an alarm that did not reach its PR).
+	local stubdir calls; stubdir="$(mktemp -d)"; calls="${stubdir}/calls"
+	cat >"${stubdir}/gh" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'ARGS %s\n' "$*"; cat; printf '\nEND\n'; } >>"$GH_STUB_CALLS"
+exit "${GH_STUB_EXIT:-0}"
+STUB
+	chmod +x "${stubdir}/gh"
+	local lines=$'opencharly/sdk#591\tLANDING\tarmed 25m ago\t9d13c40bc9c5b2c6499f2247278e48d4c330797b\tno\nopencharly/charly#1369\tBEHIND\tBEHIND\t5ccdf2985277f4406486cf056c83fd94b73cbd0e\tyes'
+	if ! PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" comment_stalled "${lines}"; then
+		echo "self-test: comment_stalled failed against a succeeding gh" >&2; failed=1
+	fi
+	[[ "$(grep -c '^ARGS ' "${calls}" 2>/dev/null)" == "1" ]] || { echo "self-test: comment_stalled did not post EXACTLY once (the told PR must be skipped); calls: $(cat "${calls}" 2>/dev/null)" >&2; failed=1; }
+	grep -q '^ARGS api -X POST repos/opencharly/sdk/issues/591/comments -F body=@-$' "${calls}" || { echo "self-test: comment_stalled posted to the wrong endpoint; calls: $(cat "${calls}")" >&2; failed=1; }
+	grep -q '<!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b -->' "${calls}" || { echo "self-test: the posted body lost its marker" >&2; failed=1; }
+	if grep -q 'charly/issues/1369' "${calls}"; then echo "self-test: an already-told PR was posted again" >&2; failed=1; fi
+	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 comment_stalled "${lines}" 2>/dev/null; then
+		echo "self-test: a failed post did not make comment_stalled fail" >&2; failed=1
+	fi
+	rm -rf "${stubdir}"
 
 	if [[ $failed -eq 0 ]]; then echo "check-stalled-automerge: self-test ok"; fi
 	return $failed
