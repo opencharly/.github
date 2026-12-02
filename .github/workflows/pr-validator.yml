@@ -355,7 +355,18 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0, node24
         with:
           go-version-file: contract/go.mod
-          cache-dependency-path: contract/go.sum
+          # THE CACHE IS OFF HERE (opencharly/.github#324). setup-go's default cache
+          # tars GOMODCACHE + GOCACHE in its post step and untars them on the next
+          # run. On the persistent self-hosted runners those directories already
+          # survive between jobs, so each save snapshotted a runner's WHOLE
+          # accumulated cache (measured: a 2,846,485,519-byte archive under the
+          # shared key setup-go-Linux-x64-undefined-…), and each restore wrote it
+          # back over the existing copy until the disk ran out ("No space left on
+          # device" in this step on charly-ci-qo-4-1, -no-2-1 and -no-1-1).
+          # The sweep needs no module at all: built cold with an empty module
+          # cache and GOPROXY=off it compiles in 3.6s and the module cache stays
+          # empty, so no cache helps it on ANY runner.
+          cache: false
 
       - name: Sweep the tree for withdrawn identifiers
         if: github.event.pull_request.head.repo.full_name == github.repository
@@ -1513,6 +1524,13 @@ jobs:
           # The module roots are still discovered at RUN time (no go-version-file); a module
           # declaring an older toolchain still resolves through Go's toolchain directive.
           go-version: '1.26.4'
+          # THE CACHE IS OFF HERE (opencharly/.github#324): it never worked in this job.
+          # The PR is checked out under pr-head/, so setup-go finds no go.mod at the
+          # workspace root and every run logged "##[warning]Restore cache failed:
+          # Dependencies file is not found" then "Primary key was not generated". The
+          # linter's modules come from the runner's own module cache, or are
+          # downloaded, exactly as they were before.
+          cache: false
 
       - name: "golangci-lint (the repo's declared lint, enforced)"
         id: golint

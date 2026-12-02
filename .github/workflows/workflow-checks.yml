@@ -31,6 +31,8 @@ jobs:
         run: bash scripts/retire-per-repo-candy-gates_test.sh
       - name: Run the version-strip cutover script test (offline, mock gh)
         run: bash scripts/strip-config-version_test.sh
+      - name: "Run the setup-go cache-decision test (offline, reads the shipped workflows)"
+        run: bash scripts/setup-go-cache_test.sh
       # The head-settle gate lives INSIDE the reusable workflow and runs in the
       # CALLER's repository, so it cannot be a script here: the test EXTRACTS the
       # shipped step's `run:` text and runs THAT against fixtures. It is the only
