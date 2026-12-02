@@ -137,6 +137,14 @@ jobs:
         with:
           go-version-file: /tmp/charly-src/charly/go.mod
           cache-dependency-path: /tmp/charly-src/charly/go.sum
+          # THE CACHE IS GITHUB-HOSTED ONLY (opencharly/.github#324). setup-go's cache
+          # tars GOMODCACHE + GOCACHE in its post step. On a persistent self-hosted
+          # runner those directories already survive between jobs, so the save
+          # snapshotted the runner's WHOLE accumulated cache (2.4-2.8 GB per entry
+          # under the shared key setup-go-Linux-x64-undefined-…), and the restore
+          # wrote it back over the live copy until the disk ran out. On a
+          # GitHub-hosted runner, which starts empty, the cache is what it is for.
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Build the engine
         run: |
