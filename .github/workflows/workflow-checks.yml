@@ -47,6 +47,10 @@ jobs:
       # `clean status` is a head that is ready (opencharly/.github#313, #316).
       - name: Run the arm-enable step test (offline, extracted script text)
         run: bash scripts/arm-enable_test.sh
+      # The stalled-automerge detector's selection rule, its four classes, the comment it posts and
+      # the dedupe marker: run on every PR here, not only on the detector's own schedule.
+      - name: Self-test the stalled-automerge detector (offline fixtures)
+        run: bash scripts/check-stalled-automerge.sh --self-test
       # The retired-sweep arm lives INSIDE the reusable workflow and runs in the
       # CALLER's repository, so it cannot be a script here for the same reason the
       # settle gate cannot: the coverage EXTRACTS the shipped step's `run:` text

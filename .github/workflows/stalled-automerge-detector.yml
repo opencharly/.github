@@ -1,7 +1,7 @@
-# DETECT PRs THAT CAN NEVER LAND, SILENTLY (opencharly/.github#175, #186).
+# DETECT PRs THAT CAN NEVER LAND, SILENTLY (opencharly/.github#175, #186, #309).
 #
 # The subject is not "a PR that is blocked" — a red PR gets read — but a PR that is blocked while
-# reading as "queued". THREE shapes, each measured:
+# reading as "queued". FOUR shapes, each measured:
 #
 #   1. ARMED + BEHIND (#175). Native auto-merge armed + the org ruleset's
 #      required_status_checks.strict = true + a head behind a moved base: auto-merge does not update
@@ -21,19 +21,31 @@
 #      with a BLOCK carrying a finding the first run had not raised — so re-dispatching RE-OPENS the
 #      verdict and must never be done against a head nobody has read and fixed).
 #
-# WHY IT IS A WORKFLOW: the fields that decide all three shapes are one org-wide GraphQL read away,
+#   4. ARMED, GREEN and CLEAN, and still NOT MERGED (#309). Every check passed, mergeStateStatus is
+#      CLEAN, the arm is present — and the PR does not merge until the head moves (sdk#591: >20 min,
+#      merged at once after an appended empty commit, while #1168, armed by the same app, merged in
+#      8 s). Selected once the arm is older than LAND_MIN (default 10) minutes; the measured PASS->merge
+#      bound is 7m41s.
+#
+# WHY IT IS A WORKFLOW: the fields that decide all four shapes are one org-wide GraphQL read away,
 # and nothing in this repo read them. A scheduled run is the alarm — a red run is visible in the
 # Actions tab — whereas a per-repo hook would have to be installed in ~400 repos to say the same
 # thing once. `scripts/check-stalled-automerge.sh` carries the rule, its self-test, and its scope
 # limit (an UNARMED behind/DIRTY head, and a head carrying no run of the required context at all —
 # the fork case, #179 — are deliberately not selected).
 #
-# REQUIRED APP PERMISSION: `pull_requests: read` (org-wide). The `charly-auto-merge` App already
-# carries the pull-request authority the landing chain needs, so no new grant is introduced.
+# THE ALARM REACHES THE OWNER: a red run in the Actions tab is read by nobody, so each newly stalled
+# PR also gets ONE comment per (class, head), keyed by a marker so a later run never repeats it. A
+# session's GitHub watcher wakes on another account's comment, so the comment wakes the PR's owner.
 #
-# THE ALARM IS A RED RUN, deliberately: exit 1 when anything is stalled, exit 0 when nothing is,
-# and exit 2 when the query itself failed — a detector that reports "nothing stalled" from a
-# failed read is worse than no detector, so the script refuses to.
+# REQUIRED APP PERMISSION: `pull_requests: read` and `issues: write` (org-wide; a PR comment is an
+# issue comment). The `charly-auto-merge` App's installation already carries both
+# (`pull_requests: write`, `issues: write`), so no new grant is introduced.
+#
+# THE RUN IS ALSO RED, deliberately: exit 1 when anything is stalled, exit 0 when nothing is, and
+# exit 2 when the query itself failed or a stalled PR could not be told — a detector that reports
+# "nothing stalled" from a failed read, or whose alarm silently did not reach its PR, is worse than
+# no detector, so the script refuses to.
 
 name: stalled auto-merge detector
 
@@ -66,11 +78,11 @@ jobs:
       - name: Self-test the selection rule
         run: bash scripts/check-stalled-automerge.sh --self-test
 
-      # The three shapes this alarm reads: ARMED + BEHIND, ARMED + DIRTY, and THE REQUIRED CHECK
-      # NEVER RESOLVED (#186). The self-test drives one fixture per class AND the POISON pair — an
-      # older cancelled run beside a newer success, which keeps a PR blocked forever — because a
-      # filter that reads only the newest run would miss it.
-      - name: Detect silently stalled PRs org-wide (BEHIND / DIRTY / non-resolving required check)
+      # The four shapes this alarm reads: ARMED + BEHIND, ARMED + DIRTY, THE REQUIRED CHECK NEVER
+      # RESOLVED (#186) and ARMED + GREEN + CLEAN past the landing bound (#309). The self-test drives
+      # one fixture per class, the POISON pair (an older cancelled run beside a newer success, which
+      # keeps a PR blocked forever), class 4's near-misses and the comment dedupe.
+      - name: Detect silently stalled PRs org-wide and comment on each (BEHIND / DIRTY / non-resolving check / green-but-unmerged)
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: bash scripts/check-stalled-automerge.sh
