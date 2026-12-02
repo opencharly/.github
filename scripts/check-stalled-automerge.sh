@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-stalled-automerge.sh — detect PRs that can never land, SILENTLY.
 #
-# Three shapes, each measured on a live stall. The subject of this script is not "a PR that is
+# Four shapes, each measured on a live stall. The subject of this script is not "a PR that is
 # blocked" — a red PR gets read — but a PR that is blocked while reading as "queued".
 #
 #   1. ARMED + BEHIND (opencharly/.github#175). Native auto-merge armed + the org ruleset's
@@ -25,6 +25,15 @@
 #      the same name succeeded (the POISON state) — so this reads EVERY run of the required context
 #      on the head, never only the newest.
 #
+#   4. ARMED, GREEN and CLEAN, and still NOT MERGED (opencharly/.github#309). Every check on the head
+#      passed, mergeStateStatus is CLEAN, auto-merge is armed — and the PR does not merge until
+#      something moves the head. Measured on sdk#591 (armed 15:35:21Z, unmerged >20 min, merged at
+#      once after an appended empty commit) while #1168, armed by the same app, merged in 8 s. The
+#      org's measured PASS->merge bound is 7m41s, so an arm older than LAND_MIN (default 10) minutes
+#      on a CLEAN, green head is selected. The "an arm made by a REST re-run" hypothesis of #309 is
+#      refuted as the sole cause: opencharly/opencharly#1398's PASS came from a REST re-run
+#      (2026-12-02 18:34Z) and it merged about three minutes later.
+#
 # SCOPE, stated so a later reader does not over-trust it (corrected 2026-10-12; this paragraph used to
 # declare the cancelled shape out of scope):
 #   * An UNARMED head that is BEHIND or DIRTY is NOT selected. The armed requirement is the shape
@@ -39,9 +48,17 @@
 #     defaults. Under-reporting is the honest failure mode here: a detector that cries wolf on an
 #     ungated repo is switched off, and then it detects nothing.
 #
-# Usage:   check-stalled-automerge.sh            scan the org, exit 1 when anything is stalled
+# THE ALARM REACHES THE OWNER. A red scheduled run is read by nobody, so a stalled PR also gets ONE
+# comment per (class, head), keyed by a marker so a later scan never repeats it. A session's GitHub
+# watcher wakes on a new comment by anyone else (the umbrella's scripts/gh watch, `comment` event),
+# so the comment is what turns this detector into a wake for the PR's owner.
+#
+# Usage:   check-stalled-automerge.sh            scan the org, comment on each newly stalled PR, exit 1
+#                                                when anything is stalled
 #          check-stalled-automerge.sh --self-test
-# Env:     CHARLY_ORG (default opencharly), REQUIRED_CHECK (default "validate / validate"), GH_TOKEN
+# Env:     CHARLY_ORG (default opencharly), REQUIRED_CHECK (default "validate / validate"),
+#          LAND_MIN (default 10), NOW (epoch seconds; default the current time — the self-test pins it),
+#          GH_TOKEN
 
 set -euo pipefail
 
@@ -59,47 +76,68 @@ REQUIRED_CHECK="${REQUIRED_CHECK:-validate / validate}"
 # the quiet ones.
 NON_RESOLVING='["CANCELLED","TIMED_OUT","STALE","STARTUP_FAILURE","ACTION_REQUIRED"]'
 
-# The ONE query: the org's open PRs with exactly the fields that decide all three shapes. One call for
+# Class 4's bound: an arm older than this many minutes on a CLEAN, green head is a stall. The org's
+# measured PASS->merge bound is 7m41s (opencharly/.github#309); the umbrella watcher's LANDING wake
+# uses the same 10.
+LAND_MIN="${LAND_MIN:-10}"
+
+# The marker that keys a stall comment to its (class, head), so a scan never comments twice.
+MARKER_PREFIX="stalled-automerge"
+
+# The ONE query: the org's open PRs with exactly the fields that decide all four shapes, plus the
+# head and the recent comments the dedupe reads. One call for
 # the whole org — a per-PR `gh pr view` (or a per-head `check-runs` read) would be N calls to answer a
 # question the search index already carries.
 query() {
 	cat <<GRAPHQL
 { search(query: "org:${ORG} is:pr is:open", type: ISSUE, first: 100) {
-    nodes { ... on PullRequest { number repository { nameWithOwner } autoMergeRequest { enabledAt } mergeStateStatus
+    nodes { ... on PullRequest { number repository { nameWithOwner } headRefOid autoMergeRequest { enabledAt } mergeStateStatus
+      comments(last: 30) { nodes { body } }
       statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } } } } } } } }
 GRAPHQL
 }
 
 # select_stalled is a PURE filter over the GraphQL reply, so its rule can be tested against fixtures
 # rather than only against whatever the live org happens to look like.
-# Prints "<owner>/<repo>#<n>\t<class>\t<detail>"; class is BEHIND | DIRTY | CHECK.
+# Prints "<owner>/<repo>#<n>\t<class>\t<detail>\t<head>\t<commented>"; class is BEHIND | DIRTY |
+# CHECK | LANDING, and <commented> is "yes" when the PR already carries this (class, head)'s marker.
 select_stalled() {
-	jq -r --arg required "${REQUIRED_CHECK}" --argjson nonresolving "${NON_RESOLVING}" '
+	jq -r --arg required "${REQUIRED_CHECK}" --argjson nonresolving "${NON_RESOLVING}" \
+		--argjson now "${NOW:-$(date +%s)}" --argjson landmin "${LAND_MIN}" --arg marker "${MARKER_PREFIX}" '
     def pr_name: "\(.repository.nameWithOwner)#\(.number)";
+    def epoch: (try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null);
     .data.search.nodes[]
     | . as $pr
     | ($pr.autoMergeRequest != null) as $armed
-    | ([ (($pr.statusCheckRollup // {}) | .contexts.nodes // [])[]
-         | select(.name == $required)
-         | select((.conclusion // "") as $c | $nonresolving | index($c)) ]
-       | first) as $unresolved
-    | if $armed and $pr.mergeStateStatus == "BEHIND" then "\($pr | pr_name)\tBEHIND\t\($pr.mergeStateStatus)"
-      elif $armed and $pr.mergeStateStatus == "DIRTY" then "\($pr | pr_name)\tDIRTY\t\($pr.mergeStateStatus)"
-      elif $unresolved != null then "\($pr | pr_name)\tCHECK\t\($required): \($unresolved.conclusion)"
-      else empty end'
+    | ([ (($pr.statusCheckRollup // {}) | .contexts.nodes // [])[] | select(.name == $required) ]) as $runs
+    | ([ $runs[] | select((.conclusion // "") as $c | $nonresolving | index($c)) ] | first) as $unresolved
+    | (($runs | length) > 0 and ([ $runs[] | select(.conclusion != "SUCCESS") ] | length) == 0) as $green
+    | ((($pr.autoMergeRequest // {}).enabledAt // "") | epoch) as $armedAt
+    | (if $armed and $pr.mergeStateStatus == "BEHIND" then ["BEHIND", $pr.mergeStateStatus]
+       elif $armed and $pr.mergeStateStatus == "DIRTY" then ["DIRTY", $pr.mergeStateStatus]
+       elif $unresolved != null then ["CHECK", "\($required): \($unresolved.conclusion)"]
+       elif $armed and $pr.mergeStateStatus == "CLEAN" and $green and $armedAt != null
+            and ($now - $armedAt) >= ($landmin * 60)
+         then ["LANDING", "armed \((($now - $armedAt) / 60) | floor)m ago, CLEAN, \($required) green"]
+       else null end) as $hit
+    | select($hit != null)
+    | ("<!-- \($marker):\($hit[0]):\($pr.headRefOid // "") -->") as $key
+    | ([ (($pr.comments // {}).nodes // [])[] | select((.body // "") | contains($key)) ] | length > 0) as $done
+    | "\($pr | pr_name)\t\($hit[0])\t\($hit[1])\t\($pr.headRefOid // "")\t\(if $done then "yes" else "no" end)"'
 }
 
 # report_stalled prints each stalled PR WITH the remedy for its class, one line per PR. Extracted from
 # main so the stalled branch — the detector's actual output — is driven by the self-test rather than
 # only by a live run that happened to take the exit-0 branch.
 report_stalled() {
-	local behind="" dirty="" check=""
-	while IFS=$'\t' read -r pr class detail; do
+	local behind="" dirty="" check="" landing=""
+	while IFS=$'\t' read -r pr class detail _head _done; do
 		[[ -z "${pr}" ]] && continue
 		case "${class}" in
-		BEHIND) behind+="  ${pr}  (${detail})  →  merge the base in, re-key the body, then push"$'\n' ;;
-		DIRTY) dirty+="  ${pr}  (${detail})  →  a HUMAN resolves the conflict and merges: gh pr update-branch CANNOT"$'\n' ;;
-		CHECK) check+="  ${pr}  (${detail})  →  gh api -X POST repos/${pr%#*}/actions/runs/<id>/rerun"$'\n' ;;
+		BEHIND) behind+="  ${pr}  (${detail})  →  $(remedy BEHIND "${pr}")"$'\n' ;;
+		DIRTY) dirty+="  ${pr}  (${detail})  →  $(remedy DIRTY "${pr}")"$'\n' ;;
+		CHECK) check+="  ${pr}  (${detail})  →  $(remedy CHECK "${pr}")"$'\n' ;;
+		LANDING) landing+="  ${pr}  (${detail})  →  $(remedy LANDING "${pr}")"$'\n' ;;
 		esac
 	done <<<"$1"
 
@@ -120,10 +158,52 @@ report_stalled() {
 		echo "  into a BLOCK carrying a finding the first run had not raised (opencharly/charly#871)."
 		echo "  Never re-dispatch a head you have not read and fixed (opencharly/.github#186)."
 	fi
+	if [[ -n "${landing}" ]]; then
+		echo "check-stalled-automerge: ARMED, GREEN and CLEAN past ${LAND_MIN}m — and still NOT MERGED:"
+		printf '%s' "${landing}"
+		echo "  ONE empty re-freeze commit is the remedy; a second stall on the new head is escalated, not"
+		echo "  re-pushed (opencharly/.github#309)."
+	fi
+}
+
+# remedy names the ONE action for a class, shared by the report and the PR comment so the two never
+# drift apart. remedy <class> <owner/repo#n>: the PR lets CHECK name its own repository's run path.
+remedy() {
+	case "$1" in
+	BEHIND) echo "merge the base in LOCALLY, re-gate the merged tree, re-key the body to the merge head, push once — never gh pr update-branch" ;;
+	DIRTY) echo "a HUMAN resolves the conflict and merges: gh pr update-branch CANNOT" ;;
+	CHECK) echo "read the run, fix what it names, then re-run it: gh api -X POST repos/${2%#*}/actions/runs/<id>/rerun (a re-run is a fresh review)" ;;
+	LANDING) echo "append ONE empty re-freeze commit (git commit --allow-empty), re-key the body to the new head, push once; a second stall is escalated" ;;
+	esac
+}
+
+# comment_body is the ONE comment a stalled PR receives for a (class, head). It carries the marker the
+# dedupe keys on, and the class's remedy.
+comment_body() { # comment_body <class> <detail> <head> <owner/repo#n>
+	printf '%s\n\n%s\n\n%s\n' \
+		"**Stalled auto-merge — \`$1\`** (\`$2\`, head \`$3\`): this PR cannot land on its own and nothing else will say so." \
+		"**The one remedy:** $(remedy "$1" "$4")." \
+		"<!-- ${MARKER_PREFIX}:$1:$3 --> *Posted by the org's stalled-automerge detector (opencharly/.github, scripts/check-stalled-automerge.sh; opencharly/.github#175, #309).*"
+}
+
+# comment_stalled posts the comment for every stalled PR not yet carrying its marker. A failed post is
+# counted and returned: an alarm that silently did not reach its PR is no alarm.
+comment_stalled() {
+	local failed=0
+	while IFS=$'\t' read -r pr class detail head told; do
+		[[ -z "${pr}" || "${told}" == "yes" ]] && continue
+		if ! comment_body "${class}" "${detail}" "${head}" "${pr}" | gh api -X POST "repos/${pr%#*}/issues/${pr##*#}/comments" -F body=@- >/dev/null; then
+			echo "check-stalled-automerge: could not comment on ${pr}" >&2
+			failed=1
+		fi
+	done <<<"$1"
+	return $failed
 }
 
 run_self_test() {
 	local failed=0
+	# The clock is PINNED so class 4's age is a fixture, never the wall time: 2026-12-02T12:00:00Z.
+	export NOW=1796212800
 
 	# STALLED — one fixture per class. Each carries ONLY the field its class keys on, so a class cannot
 	# pass by reading another class's field.
@@ -160,6 +240,32 @@ run_self_test() {
 		{"number":7,"repository":{"nameWithOwner":"opencharly/g"},"autoMergeRequest":{"enabledAt":"x"},"mergeStateStatus":"BLOCKED","statusCheckRollup":{"contexts":{"nodes":[
 			{"__typename":"CheckRun","name":"some other check","status":"COMPLETED","conclusion":"CANCELLED"}]}}}]}}}'
 
+	# CLASS 4 — sdk#591's shape: armed 25 minutes before the pinned clock, CLEAN, the required check
+	# green. Its near-misses: armed only 5 minutes ago (inside the bound); CLEAN and armed but the
+	# required check still IN_PROGRESS; CLEAN and armed with a FAILURE (loud, a verdict); CLEAN and
+	# armed with no required run at all; an arm whose timestamp does not parse.
+	local landing='{"data":{"search":{"nodes":[
+		{"number":591,"repository":{"nameWithOwner":"opencharly/sdk"},"headRefOid":"9d13c40bc9c5b2c6499f2247278e48d4c330797b","autoMergeRequest":{"enabledAt":"2026-12-02T11:35:00Z"},"mergeStateStatus":"CLEAN","comments":{"nodes":[]},"statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"SUCCESS"}]}}}]}}}'
+	local landing_near='{"data":{"search":{"nodes":[
+		{"number":11,"repository":{"nameWithOwner":"opencharly/k"},"headRefOid":"a","autoMergeRequest":{"enabledAt":"2026-12-02T11:55:00Z"},"mergeStateStatus":"CLEAN","statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"SUCCESS"}]}}},
+		{"number":12,"repository":{"nameWithOwner":"opencharly/l"},"headRefOid":"b","autoMergeRequest":{"enabledAt":"2026-12-02T11:00:00Z"},"mergeStateStatus":"CLEAN","statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"IN_PROGRESS","conclusion":null}]}}},
+		{"number":13,"repository":{"nameWithOwner":"opencharly/m"},"headRefOid":"c","autoMergeRequest":{"enabledAt":"2026-12-02T11:00:00Z"},"mergeStateStatus":"CLEAN","statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"FAILURE"}]}}},
+		{"number":14,"repository":{"nameWithOwner":"opencharly/n"},"headRefOid":"d","autoMergeRequest":{"enabledAt":"2026-12-02T11:00:00Z"},"mergeStateStatus":"CLEAN","statusCheckRollup":{"contexts":{"nodes":[]}}},
+		{"number":15,"repository":{"nameWithOwner":"opencharly/o"},"headRefOid":"e","autoMergeRequest":{"enabledAt":"x"},"mergeStateStatus":"CLEAN","statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"SUCCESS"}]}}}]}}}'
+	# THE DEDUPE: the same stall with its own marker already on the PR reads "yes"; a marker for an
+	# OLDER head does not count for the new one (a re-frozen head that stalls again is a new alarm).
+	local commented='{"data":{"search":{"nodes":[
+		{"number":591,"repository":{"nameWithOwner":"opencharly/sdk"},"headRefOid":"9d13c40bc9c5b2c6499f2247278e48d4c330797b","autoMergeRequest":{"enabledAt":"2026-12-02T11:35:00Z"},"mergeStateStatus":"CLEAN","comments":{"nodes":[{"body":"x <!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b --> y"}]},"statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"SUCCESS"}]}}}]}}}'
+	local commented_old_head='{"data":{"search":{"nodes":[
+		{"number":591,"repository":{"nameWithOwner":"opencharly/sdk"},"headRefOid":"5c8d08fdf44ca1b54b001bbfcfae2187adf12b1a","autoMergeRequest":{"enabledAt":"2026-12-02T11:35:00Z"},"mergeStateStatus":"CLEAN","comments":{"nodes":[{"body":"x <!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b --> y"}]},"statusCheckRollup":{"contexts":{"nodes":[
+			{"__typename":"CheckRun","name":"validate / validate","status":"COMPLETED","conclusion":"SUCCESS"}]}}}]}}}'
+
 	expect() { # expect <label> <fixture> <expected output>
 		local got; got="$(printf '%s' "$2" | select_stalled)"
 		if [[ "$got" != "$3" ]]; then
@@ -167,12 +273,16 @@ run_self_test() {
 			failed=1
 		fi
 	}
-	expect "armed+BEHIND"      "$behind"          $'opencharly/sdk#356\tBEHIND\tBEHIND'
-	expect "armed+DIRTY"       "$dirty"           $'opencharly/charly#432\tDIRTY\tDIRTY'
-	expect "unarmed+CANCELLED" "$cancelled"       $'opencharly/charly#871\tCHECK\tvalidate / validate: CANCELLED'
-	expect "armed+CANCELLED"   "$armed_cancelled" $'opencharly/.github#185\tCHECK\tvalidate / validate: CANCELLED'
-	expect "POISON pair"       "$poison"          $'opencharly/opencharly#460\tCHECK\tvalidate / validate: CANCELLED'
+	expect "armed+BEHIND"      "$behind"          $'opencharly/sdk#356\tBEHIND\tBEHIND\t\tno'
+	expect "armed+DIRTY"       "$dirty"           $'opencharly/charly#432\tDIRTY\tDIRTY\t\tno'
+	expect "unarmed+CANCELLED" "$cancelled"       $'opencharly/charly#871\tCHECK\tvalidate / validate: CANCELLED\t\tno'
+	expect "armed+CANCELLED"   "$armed_cancelled" $'opencharly/.github#185\tCHECK\tvalidate / validate: CANCELLED\t\tno'
+	expect "POISON pair"       "$poison"          $'opencharly/opencharly#460\tCHECK\tvalidate / validate: CANCELLED\t\tno'
 	expect "every near-miss"   "$not_stalled"     ''
+	expect "armed+green+CLEAN past the bound" "$landing" $'opencharly/sdk#591\tLANDING\tarmed 25m ago, CLEAN, validate / validate green\t9d13c40bc9c5b2c6499f2247278e48d4c330797b\tno'
+	expect "LANDING near-misses" "$landing_near" ''
+	expect "a PR already carrying its (class, head) marker" "$commented" $'opencharly/sdk#591\tLANDING\tarmed 25m ago, CLEAN, validate / validate green\t9d13c40bc9c5b2c6499f2247278e48d4c330797b\tyes'
+	expect "an OLD head's marker does not count for the new head" "$commented_old_head" $'opencharly/sdk#591\tLANDING\tarmed 25m ago, CLEAN, validate / validate green\t5c8d08fdf44ca1b54b001bbfcfae2187adf12b1a\tno'
 
 	# The STALLED BRANCH is the detector's actual product: the exit code says something is wrong, and
 	# these lines say WHICH class it is and what to do. A live scan that took the exit-0 branch proves
@@ -188,6 +298,47 @@ run_self_test() {
 	[[ "$line" == *"NEVER RESOLVED"* ]]                || { echo "self-test: CHECK branch lost its alarm header; got: ${line}" >&2; failed=1; }
 	[[ "$line" == *"actions/runs/<id>/rerun"* ]]       || { echo "self-test: CHECK branch lost its remedy; got: ${line}" >&2; failed=1; }
 	[[ "$line" == *"RE-RUNNING IS A FRESH REVIEW"* ]]  || { echo "self-test: CHECK branch lost the re-opens-the-verdict caveat; got: ${line}" >&2; failed=1; }
+
+	line="$(report_stalled "$(printf '%s' "$landing" | select_stalled)")"
+	[[ "$line" == *"ARMED, GREEN and CLEAN past 10m"* ]] || { echo "self-test: LANDING branch lost its alarm header; got: ${line}" >&2; failed=1; }
+	[[ "$line" == *"empty re-freeze commit"* ]]        || { echo "self-test: LANDING branch lost its remedy; got: ${line}" >&2; failed=1; }
+	# THE COMMENT is the alarm that reaches the owner: it names the class and the head, carries the
+	# remedy, and carries the exact marker the dedupe keys on.
+	line="$(comment_body LANDING "armed 25m ago" 9d13c40bc9c5b2c6499f2247278e48d4c330797b opencharly/sdk#591)"
+	[[ "$line" == *"<!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b -->"* ]] || { echo "self-test: the comment lost its dedupe marker; got: ${line}" >&2; failed=1; }
+	[[ "$line" == *"empty re-freeze commit"* ]]        || { echo "self-test: the comment lost its remedy; got: ${line}" >&2; failed=1; }
+	line="$(comment_body BEHIND BEHIND abc opencharly/sdk#356)"
+	[[ "$line" == *"never gh pr update-branch"* ]]     || { echo "self-test: the BEHIND comment lost its one-act remedy; got: ${line}" >&2; failed=1; }
+
+	# The report and the comment draw on ONE remedy: a CHECK stall's report line and its comment name the
+	# same repository-specific run path.
+	line="$(report_stalled "$(printf '%s' "$cancelled" | select_stalled)")"
+	[[ "$line" == *"gh api -X POST repos/opencharly/charly/actions/runs/<id>/rerun"* ]] || { echo "self-test: the CHECK report lost its repository's run path; got: ${line}" >&2; failed=1; }
+	line="$(comment_body CHECK "validate / validate: CANCELLED" abc opencharly/charly#871)"
+	[[ "$line" == *"gh api -X POST repos/opencharly/charly/actions/runs/<id>/rerun"* ]] || { echo "self-test: the CHECK comment does not carry the report's remedy; got: ${line}" >&2; failed=1; }
+
+	# THE POST, offline: comment_stalled against a stub `gh` that records every call. An untold stall is
+	# posted ONCE, to its PR's issue-comments endpoint, with its marker; an already-told one is NOT
+	# posted; a post that fails makes comment_stalled fail (an alarm that did not reach its PR).
+	local stubdir calls; stubdir="$(mktemp -d)"; calls="${stubdir}/calls"
+	cat >"${stubdir}/gh" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'ARGS %s\n' "$*"; cat; printf '\nEND\n'; } >>"$GH_STUB_CALLS"
+exit "${GH_STUB_EXIT:-0}"
+STUB
+	chmod +x "${stubdir}/gh"
+	local lines=$'opencharly/sdk#591\tLANDING\tarmed 25m ago\t9d13c40bc9c5b2c6499f2247278e48d4c330797b\tno\nopencharly/charly#1369\tBEHIND\tBEHIND\t5ccdf2985277f4406486cf056c83fd94b73cbd0e\tyes'
+	if ! PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" comment_stalled "${lines}"; then
+		echo "self-test: comment_stalled failed against a succeeding gh" >&2; failed=1
+	fi
+	[[ "$(grep -c '^ARGS ' "${calls}" 2>/dev/null)" == "1" ]] || { echo "self-test: comment_stalled did not post EXACTLY once (the told PR must be skipped); calls: $(cat "${calls}" 2>/dev/null)" >&2; failed=1; }
+	grep -q '^ARGS api -X POST repos/opencharly/sdk/issues/591/comments -F body=@-$' "${calls}" || { echo "self-test: comment_stalled posted to the wrong endpoint; calls: $(cat "${calls}")" >&2; failed=1; }
+	grep -q '<!-- stalled-automerge:LANDING:9d13c40bc9c5b2c6499f2247278e48d4c330797b -->' "${calls}" || { echo "self-test: the posted body lost its marker" >&2; failed=1; }
+	if grep -q 'charly/issues/1369' "${calls}"; then echo "self-test: an already-told PR was posted again" >&2; failed=1; fi
+	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 comment_stalled "${lines}" 2>/dev/null; then
+		echo "self-test: a failed post did not make comment_stalled fail" >&2; failed=1
+	fi
+	rm -rf "${stubdir}"
 
 	if [[ $failed -eq 0 ]]; then echo "check-stalled-automerge: self-test ok"; fi
 	return $failed
@@ -206,13 +357,17 @@ main() {
 	stalled="$(printf '%s' "$reply" | select_stalled)"
 
 	if [[ -z "$stalled" ]]; then
-		echo "check-stalled-automerge: no armed+BEHIND, armed+DIRTY or non-resolving required-check PRs in ${ORG} — nothing is silently parked"
+		echo "check-stalled-automerge: no armed+BEHIND, armed+DIRTY, non-resolving required-check or armed+green+CLEAN-unmerged PRs in ${ORG} — nothing is silently parked"
 		return 0
 	fi
 
 	report_stalled "$stalled"
 	echo
-	echo "The sanctioned remedies, per class, are above (opencharly/.github#175, #186). A merge, never a force-push."
+	echo "The sanctioned remedies, per class, are above (opencharly/.github#175, #186, #309). A merge, never a force-push."
+	if ! comment_stalled "$stalled"; then
+		echo "check-stalled-automerge: at least one stalled PR could not be told — the alarm did not reach it" >&2
+		return 2
+	fi
 	return 1
 }
 

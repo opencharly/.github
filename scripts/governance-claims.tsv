@@ -150,6 +150,10 @@ stall_shapes	detector script	dotgithub/scripts/check-stalled-automerge.sh	requir
 stall_shapes	detector workflow	dotgithub/.github/workflows/stalled-automerge-detector.yml	require	REQUIRED CHECK NEVER RESOLVED
 stall_shapes	detector script	dotgithub/scripts/check-stalled-automerge.sh	forbid	not covered
 stall_shapes	detector workflow	dotgithub/.github/workflows/stalled-automerge-detector.yml	forbid	not covered
+# Shape 4 (opencharly/.github#309): an ARMED, GREEN, CLEAN PR that still does not merge. Both the rule's
+# carrier and its alarm surface name it, so a later edit cannot quietly drop the class.
+stall_shapes	detector script	dotgithub/scripts/check-stalled-automerge.sh	require	ARMED, GREEN and CLEAN
+stall_shapes	detector workflow	dotgithub/.github/workflows/stalled-automerge-detector.yml	require	ARMED, GREEN and CLEAN
 # An ENGINE PIN whose release does not exist must be reported as an INFRASTRUCTURE INCONCLUSIVE
 # — a named PR comment, classified `infra` so it never counts toward AI_REVIEW_AUTO_CLOSE_AFTER —
 # instead of dying before the review with no verdict and no comment at all (opencharly/charly#723,

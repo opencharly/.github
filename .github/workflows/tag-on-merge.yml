@@ -316,3 +316,32 @@ jobs:
             exit 1
           fi
           echo "${window_hours}h sweep window: every merged PR carries a tag at its merge commit."
+
+      # THE STALL SCAN, ON EVERY MERGE (opencharly/.github#175, #309). A merge moves a base, which is
+      # exactly the moment an armed PR elsewhere goes BEHIND — and the detector's own `*/30` schedule is
+      # best-effort: measured 2026-11-29..12-02, it ran roughly once per 10-20 h (03:14Z on 12-02, then
+      # nothing for 20 h), so it never ran during opencharly/opencharly#1398's 40-minute BEHIND stall.
+      # This run is delivered by the one proven trigger (workflow_run on the validator), so the scan
+      # rides it: one org-wide GraphQL read, and ONE comment per newly stalled (class, head), which
+      # wakes the owner's GitHub watcher. The script is checked out at THIS reusable's own commit
+      # (job.workflow_sha), never a moving ref. `continue-on-error`: another repository's stall
+      # must never redden or block THIS repository's tagging; the scheduled detector stays the red
+      # backstop.
+      - name: Check out the stall detector at this workflow's own commit
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+        with:
+          repository: opencharly/.github
+          ref: ${{ job.workflow_sha }}
+          path: .org-stall-detector
+          sparse-checkout: scripts/check-stalled-automerge.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Scan the org for silently stalled PRs and tell their owners
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.bot-token-app.outputs.token || steps.bot-token-pat.outputs.token }}
+        run: bash .org-stall-detector/scripts/check-stalled-automerge.sh
