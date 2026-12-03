@@ -51,7 +51,12 @@ Canonical files:
   withdrawn name that are NOT carriers (history, a denial, an explanation), each
   with its reason. The retired-sweep arm reads it; a record that covers no hit
   is itself a finding, so the table is a live classification and not a list of
-  excuses.
+  excuses. The sweep reads the table from `main`, so a PR elsewhere that deletes a
+  covered mention turns its record STALE: the record's removal lands HERE as that
+  PR's producer, and the consumer's validator is re-run once it merges. Until the
+  consumer merges, its repo's `main` still carries the mention with no record, so
+  every other open PR there is red on it; list that repo's open PRs before the
+  removal lands.
 - `README.md` — user overview only; never agent guidance.
 
 ## Load these skills first (C0)
