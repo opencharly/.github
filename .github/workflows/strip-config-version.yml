@@ -52,20 +52,26 @@ on:
         type: string
         default: ""
 
+# The App token does every write; the job's own token only checks out this repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   strip:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The job's ceiling (opencharly/.github#340): the slowest of 4 successful runs took 907 s.
+    timeout-minutes: 60
     steps:
       - name: Create bot token (charly-auto-merge App)
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # This token acts on every repository of the org, so it is org-wide.
+          # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
+          permission-contents: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
@@ -75,7 +81,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           REPOS: ${{ inputs.repos }}
         run: |
-          # Never interpolate `${{ inputs.* }}` directly into `run:` — a shell-injection
+          # Never interpolate an `inputs.*` expression directly into `run:` (even in a comment: the
+          # runner expands every expression in the script text) — a shell-injection
           # surface. Pass it via env and expand as a QUOTED ARRAY (word-split into repo
           # args, but never re-parsed as shell): a metacharacter in a repo name is one
           # literal argv element, not code. An empty REPOS leaves the array empty, so the

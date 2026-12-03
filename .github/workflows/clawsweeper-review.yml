@@ -76,17 +76,19 @@ on:
       AI_REVIEW_API_KEY:
         required: false
 
-permissions:
-  contents: read
-  # ONE comment per pull request, plus the advisory labels — both are writes.
-  pull-requests: write
-  issues: write
-  # The review image is an org-internal GHCR package; the pull needs a token. Read-only.
-  packages: read
+# Every scope is granted to the ONE job that needs it, never workflow-wide (opencharly/.github#340).
+permissions: {}
 
 jobs:
   review:
     name: clawsweeper
+    permissions:
+      contents: read
+      # ONE comment per pull request, plus the advisory labels — both are writes.
+      pull-requests: write
+      issues: write
+      # The review image is an org-internal GHCR package; the pull needs a token. Read-only.
+      packages: read
     # The Docker-capable fleet. `vars.CI_DOCKER_RUNNER_LABEL` is the org variable the repo
     # CI already uses for container jobs.
     runs-on: [self-hosted, "${{ vars.CI_DOCKER_RUNNER_LABEL || 'opencharly-ubuntu' }}"]
@@ -158,10 +160,12 @@ jobs:
             fi
           done
 
-          echo "review=${review}" >> "$GITHUB_OUTPUT"
-          echo "base_sha=${base_sha}" >> "$GITHUB_OUTPUT"
-          echo "head_sha=${head_sha}" >> "$GITHUB_OUTPUT"
-          echo "umbrella=${umbrella}" >> "$GITHUB_OUTPUT"
+          {
+            echo "review=${review}"
+            echo "base_sha=${base_sha}"
+            echo "head_sha=${head_sha}"
+            echo "umbrella=${umbrella}"
+          } >> "$GITHUB_OUTPUT"
 
           # THE PR BODY, handed to the engine with --body-file. The engine reviews THIS exact
           # body and assesses its proof claims against it ("AUTHORITATIVE PR BODY … Do NOT

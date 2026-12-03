@@ -29,20 +29,27 @@ name: retire-per-repo-candy-gates
 on:
   workflow_dispatch:
 
+# The App token does every write; the job's own token only checks out this repository.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   retire:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The job's ceiling (opencharly/.github#340): the slowest of 2 successful runs took 829 s.
+    timeout-minutes: 60
     steps:
       - name: Create bot token (charly-auto-merge App)
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # This token acts on every repository of the org, so it is org-wide.
+          # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
+          permission-contents: write
+          permission-workflows: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 

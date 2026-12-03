@@ -85,6 +85,9 @@ permissions:
 jobs:
   validate:
     name: validate
+    # The job's ceiling (opencharly/.github#340): a manifest validation; a hung clone or build must
+    # not hold a runner for the 6 h default.
+    timeout-minutes: 30
     # A FORK PR runs untrusted code. It never lands on the fleet: our runners are long-lived
     # and keep state between jobs, so a fork PR would execute attacker-controlled code on them.
     # Own-code PRs, pushes and dispatches take the fleet; a fork PR stays on GitHub-hosted.

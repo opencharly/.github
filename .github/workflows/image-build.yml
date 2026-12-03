@@ -100,13 +100,18 @@ on:
         required: false
         default: ''
 
-permissions:
-  contents: read
-  packages: write
+# Every scope is granted to the ONE job that needs it, never workflow-wide (opencharly/.github#340).
+permissions: {}
 
 jobs:
   build:
     runs-on: ${{ vars.CI_DOCKER_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    permissions:
+      contents: read
+      packages: write
+    # The job's ceiling (opencharly/.github#340): the slowest of 31 successful caller runs
+    # (pod-crabbox, pod-crabbox-systemd) took 1210 s.
+    timeout-minutes: 60
     steps:
       - name: Check out the tree under build
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
