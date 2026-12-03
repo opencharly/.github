@@ -28,6 +28,7 @@ body:
       description: The remedy class; exactly one.
       options:
         - type:fix
+        - type:repo
         - type:feat
         - type:design
         - type:spec
@@ -45,6 +46,7 @@ body:
         - basis:rulebook
         - basis:outdated
         - basis:behavior
+        - basis:request
         - basis:debt
     validations:
       required: true

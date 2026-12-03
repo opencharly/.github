@@ -57,6 +57,13 @@
       "test": "A named defect in existing behavior whose remedy corrects it, reproducible, latent, or non-deterministic, with a concrete wrong output; a silent omission of declared behavior; a stated requirement in the org rulebook or the normative design contract that the implementation (code, config, or skill) violates; an authored text that states something the tree does not do; or a new mechanism added to correct such a defect. The remedy need not be known at filing."
     },
     {
+      "name": "type:repo",
+      "axis": "type",
+      "color": "5F4B8B",
+      "description": "A new repository in the org: the repo, its settings, its pin and its org-map row.",
+      "test": "The deliverable is a repository that does not exist yet in the org: creating it, its settings, its submodule pin in the umbrella and its org-map row (/charly-internals:repo-setup). The category is the capability the new repository will hold. The content landed in it afterwards is its own issue, typed by its own remedy."
+    },
+    {
       "name": "type:feat",
       "axis": "type",
       "color": "0E8A16",
@@ -120,11 +127,18 @@
       "test": "The issue names an observed wrong or missing product behaviour with a reproducing command, and cites no normative text."
     },
     {
+      "name": "basis:request",
+      "axis": "basis",
+      "color": "BFD4F2",
+      "description": "A requested capability: a stated need, with nothing violated and no output wrong.",
+      "test": "The issue asks for a capability, a repository or an addition that someone needs, states who needs it and why, and names no violated requirement and no wrong output. A missing capability that a cited requirement demands is design or rulebook instead."
+    },
+    {
       "name": "basis:debt",
       "axis": "basis",
       "color": "C5DEF5",
       "description": "Nothing stated is violated and no output is wrong: duplication, legacy, cleanup.",
-      "test": "None of the other values applies: no stated requirement is violated and no output is wrong: duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave."
+      "test": "None of the other values applies: no stated requirement is violated, no output is wrong and nobody requests a new capability: duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave."
     }
   ],
   "retired": [
@@ -172,6 +186,7 @@
     ],
     "type_values": [
       "type:fix",
+      "type:repo",
       "type:feat",
       "type:design",
       "type:spec",
@@ -183,6 +198,7 @@
       "basis:rulebook",
       "basis:outdated",
       "basis:behavior",
+      "basis:request",
       "basis:debt"
     ],
     "fields": [

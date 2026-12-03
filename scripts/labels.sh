@@ -153,7 +153,8 @@ action_hits() {
 
 # extract_paths <text> — the path-like tokens the issue says the remedy will touch.
 extract_paths() {
-  grep -oE '`[^`]+`|[A-Za-z0-9_.-]+/[A-Za-z0-9_./*-]+|[A-Za-z0-9_.-]+\.(go|cue|md|ya?ml|sh|ts|mjs|py|json)|Containerfile[^[:space:]]*' <<<"$1" \
+  # A Markdown heading is the form's own field label, never a path the issue names.
+  grep -vE '^[[:space:]]*#{1,6}[[:space:]]' <<<"$1" | grep -oE '`[^`]+`|[A-Za-z0-9_.-]+/[A-Za-z0-9_./*-]+|[A-Za-z0-9_.-]+\.(go|cue|md|ya?ml|sh|ts|mjs|py|json)|Containerfile[^[:space:]]*' \
     | tr -d '`' \
     | sed -E 's/[),.;:]+$//' \
     | grep -vE '#|^[a-z]+://|^\.\.\.$|^[0-9]+$' \
@@ -195,6 +196,7 @@ propose_type() {
   if grep -qiE 'DESIGN\.(md|cue)|design/|Amend DESIGN|DESIGN decision|D-[A-Z]+-[0-9]+' <<<"$body" \
      && grep -qiE 'amend|add|decision|change' <<<"$body" \
      && ! grep -qiE 'violat|conform|implement' <<<"$body"; then printf 'design\n'; return 0; fi
+  if grep -qiE 'new (repo|repository)|create (a|the) (repo|repository)|gh repo create' <<<"$body"; then printf 'repo\n'; return 0; fi
   if [[ "$all_prose" -eq 1 && -n "$paths" ]]; then
     if grep -qiE 'contradict|violat|stale|wrong|incorrect|does not match|disagree' <<<"$body" \
        && grep -qiE 'AGENTS|DESIGN|schema' <<<"$body"; then printf 'fix\n'; return 0; fi
@@ -706,6 +708,7 @@ propose_basis() {
   [[ -n "$cited" ]] || cited="$(awk '/^### Cited/ { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }' <<<"$body")"
   if grep -qE 'D-[A-Z]+-[0-9]+|DESIGN\.(md|cue)' <<<"$cited"; then printf 'design'
   elif grep -qE '(^|[^A-Za-z0-9])C[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'
+  elif grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)' <<<"$body"; then printf 'request'
   else printf '?'
   fi
 }

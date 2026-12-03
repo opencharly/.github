@@ -313,8 +313,8 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 | Axis | Values |
 |---|---|
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
-| `type` | fix, feat, design, spec, docs, chore |
-| `basis` | design, rulebook, outdated, behavior, debt |
+| `type` | fix, repo, feat, design, spec, docs, chore |
+| `basis` | design, rulebook, outdated, behavior, request, debt |
 
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
 the issue is measured against — so a label combination such as `basis:design type:fix` or

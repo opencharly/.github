@@ -90,6 +90,7 @@ case "$cmd" in
           32) cited='AGENTS.md C5' ;;
           33) cited='none' ;;
           35) cited='none; the last path it names is zz-unmapped/notes.txt' ;;
+          36) cited='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
         esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
         elif [[ -n "$cited" ]]; then
@@ -305,8 +306,8 @@ capture render --out "$STATE/issue.yml"
 [[ $RC -eq 0 ]] || fail "render must succeed: $OUT"
 for f in category type basis remedy cited; do grep -q "id: $f" "$STATE/issue.yml" || fail "the form must require $f"; done
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
-[[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 types"
-[[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 5 ]] || fail "the form must offer 5 bases"
+[[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
+[[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 bases"
 cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
 echo "ok   render emits the five fields and the closed sets, and the committed form is that output"
 
@@ -325,13 +326,18 @@ cp "$STATE/taxonomy.good" "$STATE/repo/labels/taxonomy.json"
 echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused"
 
 # 10c. explain proposes the basis from what the issue cites — run, not grepped.
-for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading'; do
+for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading' '36 request a feature request'; do
   read -r num want why <<<"$case_"
   capture explain "opencharly/repo1#$num"
   [[ $RC -eq 0 ]] || fail "explain must succeed for #$num: $OUT"
   grep -qxF "basis:    $want" <<<"$OUT" || fail "an issue citing $why must propose basis $want: $OUT"
 done
 echo "ok   explain proposes design for a D-id or a DESIGN shape, rulebook for a rule, and no value when nothing normative is cited"
+# 10e. explain proposes the repo type for an issue whose deliverable is a new repository.
+capture explain opencharly/repo1#36
+grep -qxF 'type:     repo' <<<"$OUT" || fail "an issue asking to create a new repository must propose type repo: $OUT"
+grep -q 'paths:    *$' <<<"$OUT" || fail "a form heading must not be read as a path the issue names: $OUT"
+echo "ok   explain proposes type repo for a new repository, and reads no path from a form heading"
 # 10d. explain exits 0 when its answer is printed, whatever the last path maps to.
 capture explain opencharly/repo1#35
 [[ $RC -eq 0 ]] || fail "explain must exit 0 when the last path it names maps to no category (rc=$RC): $OUT"
