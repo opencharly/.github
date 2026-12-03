@@ -1442,9 +1442,11 @@ jobs:
   # ===========================================================================
   lint:
     name: lint
-    # Reads the tree and the head's check runs; writes nothing.
+    # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
+    # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
     permissions:
       contents: read
+      pull-requests: read
       checks: read
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 20
