@@ -30,10 +30,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
       # Every workflow of the org, linted on every PR (opencharly/.github#338). Both tools are
       # pinned by version AND checksum, and shellcheck is pinned too because its findings are part
-      # of the baseline: a run without it would judge a different set. The config file
-      # (.github/jactionlint.yaml) applies the baseline and makes a stale entry an error, so this
-      # step fails on a NEW finding and on a FIXED one whose entry was not deleted.
-      - name: Lint the org's workflows (jactionlint; the baseline may only shrink)
+      # of the lint: a run without it would judge a different set. Every workflow lints clean
+      # (opencharly/.github#340 retired the adoption baseline), so ANY finding fails this step; an
+      # accepted one carries an ignore comment with its reason on the line above it.
+      - name: Lint the org's workflows (jactionlint; any finding fails)
         env:
           JACTIONLINT_VERSION: "2.7.0"
           JACTIONLINT_SHA256: a86405db17b2dd04c0b431d07da7c4cc3ff49f13f5b3c0f72d732d72af4bee7a
@@ -52,7 +52,7 @@ jobs:
           echo "${SHELLCHECK_SHA256}  $tools/shellcheck.tar.gz" | sha256sum -c -
           tar -xzf "$tools/shellcheck.tar.gz" -C "$tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           PATH="$tools:$PATH" jactionlint --version
-          PATH="$tools:$PATH" jactionlint --baseline-check
+          PATH="$tools:$PATH" jactionlint
       - name: "Run the image-build tag-derivation test (offline, extracted step text)"
         run: bash scripts/image-build-tag_test.sh
       - name: Run the org-ruleset owner-script test (offline, mock gh)

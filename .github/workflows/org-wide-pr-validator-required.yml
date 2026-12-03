@@ -57,19 +57,8 @@ concurrency:
   group: pr-validator-${{ github.repository }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-permissions:
-  contents: write
-  pull-requests: write
-  actions: write
-  # `pr-validator.yml` reads the PR body via the issues API and posts its verdict as a PR
-  # comment. A called workflow can only hold a permission its CALLER also grants, so the
-  # `issues` scope must be declared on BOTH surfaces. Required for a PRIVATE repo (the org's
-  # `opencharly/charly-images`); see `.github#173`.
-  issues: write
-  # `pr-validator.yml`'s gate B reads the head's check runs. A called workflow can only
-  # hold a permission its CALLER also grants, so the reader must be declared on BOTH
-  # surfaces — here as well as in the reusable. Read-only; the gate is not widened.
-  checks: read
+# Granted to the ONE job, not workflow-wide (opencharly/.github#340).
+permissions: {}
 
 jobs:
   validate:
@@ -89,6 +78,21 @@ jobs:
     # fork of an upstream. A null head repo (a deleted fork) yields an absent `full_name`
     # and skips, the safe default.
     if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      # `pr-validator.yml` reads the PR body via the issues API and posts its verdict as a PR
+      # comment. A called workflow can only hold a permission its CALLER also grants, so the
+      # `issues` scope must be declared on BOTH surfaces. Required for a PRIVATE repo (the org's
+      # `opencharly/charly-images`); see `.github#173`.
+      issues: write
+      # `pr-validator.yml`'s gate B reads the head's check runs. A called workflow can only
+      # hold a permission its CALLER also grants, so the reader must be declared on BOTH
+      # surfaces — here as well as in the reusable. Read-only; the gate is not widened.
+      checks: read
+    # Callers track the main branch ON PURPOSE: a merge to the validator is the org's validator, with no per-repo pin to bump.
+    # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/pr-validator.yml@main
     with:
       pr-number: ${{ github.event.pull_request.number }}
@@ -99,4 +103,6 @@ jobs:
       ai_review_provider: ${{ vars.AI_REVIEW_PROVIDER }}
       ai_review_model: ${{ vars.AI_REVIEW_MODEL }}
       ai_review_base_url: ${{ vars.AI_REVIEW_BASE_URL }}
-    secrets: inherit
+    # The one secret the validator reads, by name (opencharly/.github#340).
+    secrets:
+      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}

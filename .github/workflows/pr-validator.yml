@@ -123,6 +123,8 @@
 # No bot tokens needed.
 name: charly/pr-validator
 
+# No workflow-level concurrency, by design: the org-wide required caller dedupes per PR (below).
+# jactionlint ignore=concurrency-limits
 on:
   workflow_call:
     inputs:
@@ -145,6 +147,11 @@ on:
       ai_review_base_url:
         type: string
         required: false
+    # The ONE secret this workflow reads, declared so a caller passes it by NAME rather than
+    # handing over every secret it holds (`secrets: inherit`, opencharly/.github#340).
+    secrets:
+      AI_REVIEW_API_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       pr-number:
@@ -157,10 +164,13 @@ on:
 
 # NO concurrency here: cancel-in-progress requires the caller to hold actions:
 # write, and legacy callers (old dispatchers) lack it — see #163 infra regression.
-# The dedupe lives in the per-repo DISPATCHERS, which declare actions: write.
+# The dedupe lives in the org-wide required caller, which declares actions: write.
+#
+# WORKFLOW-WIDE: only the reads EVERY job needs. The writes are granted per job below
+# (opencharly/.github#340): `validate` comments and closes, `arm` enables auto-merge, `lint`
+# writes nothing.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
   # The review reads the PR BODY via the issues API (`GET /repos/{owner}/{repo}/issues/{n}`)
   # and posts its verdict/INCONCLUSIVE notice as a PR comment — both are the `issues` scope.
   # A PUBLIC repo's body is readable unauthenticated, so the gap was invisible until the org's
@@ -169,8 +179,7 @@ permissions:
   # INCONCLUSIVE on every run, so no private-repo PR can merge. `issues: write` was present
   # from the workflow's introduction and removed in `.github#25` (harmless while every repo
   # was public); this restores it. `issues` is a PR-comment/read scope — the gate is not
-  # widened.
-  issues: write
+  # widened. Granted per job (validate, arm), where the comments are written.
   # GATE B reads this head's check runs off the GitHub API. `checks` is its OWN scope —
   # neither `contents` nor `pull-requests` grants it — and a CALLED workflow can only hold
   # what its caller also grants, so the org-wide caller declares it too. Read-only.
@@ -179,6 +188,12 @@ permissions:
 jobs:
   validate:
     name: validate
+    # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
     # The VERDICT and the SWEEP are this job's products. Everything that depends on the
     # rest of the repo's CI lives in the `arm` job, which is NOT a required check: this
     # job must never wait on, or be reddened by, another job. The sweep is HERE rather
@@ -214,10 +229,16 @@ jobs:
     steps:
       - id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
         with:
           script: |
+            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
+              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
+              return;
+            }
             const { data: pr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: parseInt('${{ inputs.pr-number }}'),
+              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
             });
             core.setOutput('head_sha', pr.head.sha);
             core.setOutput('head_ref', pr.head.ref);
@@ -1158,9 +1179,11 @@ jobs:
           # is an engine/eval failure and DOES count. Keep the two surfaces tied: the counter
           # matches this line, so changing it here must change the counter too.
           verdict_class_label="eval (counts toward AI_REVIEW_AUTO_CLOSE_AFTER)"
+          # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
           thread_note='**Thread policy.** A thread gets up to `AI_REVIEW_AUTO_CLOSE_AFTER` counting verdicts (`BLOCK` + engine/eval `INCONCLUSIVE`) before the auto-close step closes it. A clear INFRA failure does NOT count, so this thread stays open for a fresh attempt.'
           if [ "$INCONCLUSIVE_INFRA" = "true" ]; then
             verdict_class_label="infra (does NOT count toward AI_REVIEW_AUTO_CLOSE_AFTER)"
+            # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
             thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
           fi
           {
@@ -1419,6 +1442,12 @@ jobs:
   # ===========================================================================
   lint:
     name: lint
+    # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
+    # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -1426,9 +1455,11 @@ jobs:
         id: head
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr-number }}
         run: |
           set -euo pipefail
-          echo "head_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${{ inputs.pr-number }}" --jq '.head.sha')" >> "$GITHUB_OUTPUT"
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be a number, got '$PR_NUMBER'"; exit 2; }
+          echo "head_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           ref: ${{ steps.head.outputs.head_sha }}
@@ -1485,9 +1516,9 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "no Go module under a declared golangci-lint config in ${GITHUB_REPOSITORY} — the declared-lint gate is skipped (a repo's own CI stays advisory, as designed)"
           else
-            echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "config=$root_cfg" >> "$GITHUB_OUTPUT"
             {
+              echo "present=true"
+              echo "config=$root_cfg"
               echo "roots<<__MODULE_ROOTS__"
               printf '%s' "$roots"
               echo "__MODULE_ROOTS__"
@@ -1625,6 +1656,12 @@ jobs:
   # ===========================================================================
   arm:
     name: arm
+    # Enables native auto-merge (contents + pull-requests) and updates its status comment.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
     needs: [validate, lint]
     if: needs.validate.outputs.verdict == 'PASS' && needs.lint.result == 'success'
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
