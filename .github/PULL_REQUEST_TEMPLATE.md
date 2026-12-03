@@ -7,9 +7,8 @@ bare checkbox instead of HOW it was satisfied, or pastes no C11 output. Mark a
 line `N/A — <reason>` where the change class genuinely excludes it (docs-only
 skips the runtime rules). See AGENTS.md "The ground-truth rules C1, C4, C5, C6, C7, C8, C9, C10, C11, C12", "What the
 validator checks", "Commit, push, land" + /charly-internals:git-workflow +
-/charly-check:check "C11 gate by change class". The PR body IS the changelog:
-stage no CHANGELOG file and mint no CalVer — tag-on-merge writes
-CHANGELOG/<CalVer>.md and the tag at merge.
+/charly-check:check "C11 gate by change class". The PR body becomes the
+squash commit's message on main; mint no CalVer — tag-on-merge tags the merge.
 -->
 
 ## Summary
@@ -87,7 +86,7 @@ FAILS** — applicable or not, an empty block is never a valid answer.
 - **C4 no duplication:** <!-- any repeated pattern unified into one shared abstraction; no `<name>-host`/`<name>-pod` siblings -->
 - **C5 no workaround:** <!-- no sleep/retry/magic-number/env-shim; a race fixed with a sync primitive; no ad-hoc podman/docker/virsh/systemctl against charly resources -->
 - **C7 product before prose:** <!-- a doc/code divergence was fixed in the code first; every documented command works with only the `charly` binary — or N/A -->
-- **C6 hard cutover + grep:** <!-- paste/confirm `git grep '<removed-id>'` (and every false claim swept) returns only CHANGELOG context; NO transitional/dual-mode/legacy path in the FINAL code — or `N/A — purely additive, no identifier removed or renamed` (the false-claim sweep half still applies and should say so) -->
+- **C6 hard cutover + grep:** <!-- paste/confirm `git grep '<removed-id>'` (and every false claim swept) returns nothing outside history; NO transitional/dual-mode/legacy path in the FINAL code — or `N/A — purely additive, no identifier removed or renamed` (the false-claim sweep half still applies and should say so) -->
 - **C12 git safety:** <!-- any destructive git action was preceded by a status/stash check — or N/A -->
 - **C8 prove behavior + emitted artifacts:** <!-- a runtime-affecting change ran the end-to-end bed gate, not just `go test`; a generation change asserted the emitted Containerfile sections + `ai.opencharly.*` labels post-build — or N/A -->
 - **C9 live or skip:** <!-- every test/gate crossing a real service ran against it or skipped visibly without its credential; nothing mocked — or N/A -->
@@ -122,7 +121,7 @@ without opening five skills first. These DEFINE terms; they do not relax any rul
                  The one and only authorization for autonomous destroy + rebuild;
                  never inferred from a name or hostname. /charly-internals:disposable.
   CalVer         `<YYYY>.<DDD>.<HHMM>` — the release version, minted by tag-on-merge at
-                 merge, never by the author; it also writes `CHANGELOG/<CalVer>.md`.
+                 merge, never by the author, at the squash commit that carries this body.
                  The sdk is the one exception: Go modules forbid a leading-zero segment,
                  so it tags `v0.<YYYYDDD>.<HHMM zeros-stripped>`.
   C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12         The ground-truth rules in AGENTS.md. C0 skills-first;

@@ -32,8 +32,8 @@ set -euo pipefail
 # `main` is also a repo on which the required workflow can never run (the workflow
 # file does not exist on the default branch), so the required check can never be
 # produced — a genuine deadlock. The App is the one actor that can create the ref,
-# exactly as it is the one actor that can commit the CHANGELOG on a protected
-# `main` (the retire-per-repo-dispatchers.sh precedent).
+# exactly as it is the one actor that can commit to a protected `main` (the
+# retire-per-repo-dispatchers.sh precedent).
 #
 # WHY THE GIT-DATA API, NOT THE CONTENTS API. The contents API cannot create the
 # FIRST `main` at all (measured: 409 on a repo with no refs, 404 on a repo with
@@ -110,14 +110,13 @@ first_other_ref() {
 
 # install_tag_caller <repo> — put the org's CURRENT per-repo tag-on-merge dispatcher on the
 # repo's `main` via the contents API, which the App CAN do (its installation carries
-# `contents: write`, and commits to protected `main` are what its ruleset bypass exists for —
-# the same capability the `tag-on-merge` reusable already uses to write `CHANGELOG/<CalVer>.md`).
+# `contents: write`, and commits to protected `main` are what its ruleset bypass exists for).
 #
 # WHY IT MATTERS (opencharly/.github#180): `tag-on-merge.yml` arrives with the repo's first
 # PR in the manual flow, and neither of its triggers can fire for that FIRST merge — the
 # `workflow_run` of `charly/pr-validator` completed before the file existed on `main`, and
 # GitHub creates ZERO runs for an auto-merge squash — so a new repo's first landing silently
-# gets no tag and no CHANGELOG. Installing the caller at bootstrap time, before any PR
+# gets no tag. Installing the caller at bootstrap time, before any PR
 # exists, is what makes the first merge tag.
 #
 # Idempotent: an existing file is left untouched. The post-condition is ASSERTED by reading
@@ -148,7 +147,7 @@ install_tag_caller() {
 # permissions are actions/contents/deployments/issues/merge_queues/metadata/packages/pages/
 # pull_requests/repository_custom_properties/workflows — never administration), so
 # `PATCH /repos/...` is 403 "Resource not accessible by integration". Until these are set the
-# repo is OUTSIDE the org gate: no required `validate / validate`, no CalVer tag, no CHANGELOG.
+# repo is OUTSIDE the org gate: no required `validate / validate`, no CalVer tag.
 # `org-ruleset.sh verify` now FAILS on that state rather than reporting a clean org.
 operator_remedy() {
   local repo
@@ -157,9 +156,8 @@ operator_remedy() {
   echo "OPERATOR ACTION REQUIRED — the App token cannot set repository settings:" >&2
   for repo in "$@"; do
     echo "  gh api --method PATCH repos/$ORG/$repo -f default_branch=main" >&2
-    echo "  gh api --method PATCH repos/$ORG/$repo -f allow_auto_merge=true" >&2
-    echo "  gh api --method PATCH repos/$ORG/$repo -f delete_branch_on_merge=true" >&2
   done
+  echo "  scripts/org-ruleset.sh apply   # every other per-repo setting, from its ONE table" >&2
   echo "  (verify refuses a clean membership until default_branch is main — opencharly/.github#180)" >&2
 }
 

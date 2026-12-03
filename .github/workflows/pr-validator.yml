@@ -119,7 +119,6 @@
 # agent-performed bypass. The class `engine-defective` below names this condition
 # when it occurs, so a defective engine is diagnosed instead of reported as a
 # generic verdict-less run.
-# No CHANGELOG rename — the merge workflow creates CHANGELOG from PR body.
 # No bot tokens needed.
 name: charly/pr-validator
 

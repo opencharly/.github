@@ -8,8 +8,7 @@ set -euo pipefail
 # workflow — no per-fork caller is copied. That rule also blocks DIRECT PUSHES, which is
 # why a USER-token `gh repo sync` fails with "Required workflow … is not satisfied"
 # (measured, opencharly/.github#179). The `charly-auto-merge` App is the ruleset's ONE
-# bypass actor, and its protected-main CHANGELOG writes already prove it bypasses the rule,
-# so mirror sync moves here: one dotgithub-owned workflow, no per-repo file, no weakening
+# bypass actor (bootstrap-repo-main.sh creates `main` through it), so mirror sync moves here: one dotgithub-owned workflow, no per-repo file, no weakening
 # of the gate.
 #
 # WHAT IT WILL NOT DO. It never forces: a non-fast-forward sync is REPORTED, never retried

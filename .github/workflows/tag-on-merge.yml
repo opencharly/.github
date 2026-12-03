@@ -1,8 +1,9 @@
 # ORG-WIDE TAG-ON-MERGE (reusable via workflow_call)
 #
-# For every merged PR without a CalVer tag:
-#   1. Creates a CalVer tag at the merge commit.
-#   2. Creates CHANGELOG/<calver>.md from the PR body (the body IS the changelog).
+# For every merged PR without a CalVer tag, creates the CalVer tag at the merge commit.
+# The record of the merge is the squash commit itself: every repository's
+# squash_merge_commit_message is PR_BODY (scripts/org-ruleset.sh), so the
+# commit the tag names carries the PR title and body. Nothing is written to main.
 #
 # Triggered by pull_request:closed (merged) or scheduled sweep.
 name: tag-on-merge
@@ -20,7 +21,7 @@ on:
         required: false
 
 jobs:
-  tag-and-changelog:
+  tag:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
     # The job's ceiling: a run measured 76 s at most (6 runs on opencharly/opencharly); a
     # hung API call must not hold a runner for the 6 h default (opencharly/.github#338).
@@ -36,38 +37,13 @@ jobs:
       # on — a green detector over merges the sweep never looked at.
       SWEEP_WINDOW_HOURS: "24"
     steps:
-      # Bot token for the protected-main CHANGELOG write. GITHUB_TOKEN
-      # cannot write to branch-protected main (required checks apply), so
-      # use the GitHub App token (preferred) with PAT fallback — the same
-      # pattern the org-wide pr-validator uses for its bot pushes. The token is
-      # scoped to what the write needs: THIS repository only (no `owner:`, so the
-      # action defaults to the current repository) and `contents: write` only.
-      - name: Create bot token (GitHub App)
-        id: bot-token-app
-        continue-on-error: true
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
-        with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          permission-contents: write
-
+      # The PAT fallback for the stall detector's org-wide token (the last step). The
+      # tags themselves are created with this job's GITHUB_TOKEN (contents: write).
       - name: Use PAT bot token
         id: bot-token-pat
         run: echo "token=${{ secrets.CHARLY_BOT_TOKEN }}" >> "$GITHUB_OUTPUT"
 
-      - name: Require bot token
-        env:
-          APP_TOKEN: ${{ steps.bot-token-app.outputs.token }}
-          PAT_TOKEN: ${{ steps.bot-token-pat.outputs.token }}
-        run: |
-          if [ -z "$APP_TOKEN" ] && [ -z "$PAT_TOKEN" ]; then
-            echo "::error::No bot token configured: set org secrets CHARLY_AUTO_MERGE_APP_ID + CHARLY_AUTO_MERGE_PRIVATE_KEY (GitHub App) or CHARLY_BOT_TOKEN (PAT)."
-            exit 2
-          fi
-
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
-        env:
-          BOT_TOKEN: ${{ steps.bot-token-app.outputs.token || steps.bot-token-pat.outputs.token }}
         with:
           script: |
             const repo = { ...context.repo };
@@ -107,9 +83,8 @@ jobs:
               const tag = isGoModuleRepo
                 ? `v0.${y}${doy}.${parseInt(hh + mm)}`
                 : `v${y}.${doy}.${hh}${mm}`;
-              const calver = tag.replace(/^v/, '');
 
-              // Tag: create if missing (idempotent — independent of CHANGELOG)
+              // Tag: create if missing (idempotent)
               try {
                 await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
               } catch {
@@ -141,63 +116,6 @@ jobs:
                   });
                   core.info(`Tagged module ${moduleTag} at ${pr.merge_commit_sha} (PR #${pr.number})`);
                 }
-              }
-
-              // CHANGELOG content = the PR body itself (title + body). The
-              // PR body IS the changelog; no separate section required.
-              const body = (pr.body || '').trim();
-              if (!body) {
-                core.info(`PR #${pr.number} has no body — skipping CHANGELOG creation`);
-                return;
-              }
-
-              const changelogPath = `CHANGELOG/${calver}.md`;
-
-              // CHANGELOG: create if missing (idempotent — independent of tag)
-              try {
-                await github.rest.repos.getContent({
-                  ...repo, path: changelogPath, ref: pr.base.ref,
-                });
-                core.info(`${changelogPath} already exists — skipping`);
-                return;
-              } catch (e) {
-                if (e.status !== 404) {
-                  core.warning(`CHANGELOG existence check failed: ${e.message}`);
-                  return;
-                }
-              }
-
-              const header = `# ${calver} — ${pr.title}\n\n`;
-              const fullContent = header + body;
-              const b64 = Buffer.from(fullContent).toString('base64');
-
-              try {
-                // Raw fetch with the bot token: octokit's auth override is
-                // unreliable in github-script (the client is pre-authed with
-                // GITHUB_TOKEN), and the write must carry the App/PAT
-                // identity that IS the ruleset bypass actor for main.
-                const api = `https://api.github.com/repos/${repo.owner}/${repo.repo}/contents/${changelogPath}`;
-                const res = await fetch(api, {
-                  method: 'PUT',
-                  headers: {
-                    authorization: `Bearer ${process.env.BOT_TOKEN}`,
-                    'content-type': 'application/json',
-                    'accept': 'application/vnd.github+json',
-                    'x-github-api-version': '2022-11-28',
-                  },
-                  body: JSON.stringify({
-                    message: `docs: add CHANGELOG ${calver} for PR #${pr.number}`,
-                    content: b64,
-                    branch: pr.base.ref,
-                  }),
-                });
-                if (!res.ok) {
-                  const body = await res.text();
-                  throw new Error(`${res.status} ${body.slice(0, 200)}`);
-                }
-                core.info(`Created ${changelogPath}`);
-              } catch (e) {
-                core.warning(`Failed to create CHANGELOG: ${e.message}`);
               }
             }
 

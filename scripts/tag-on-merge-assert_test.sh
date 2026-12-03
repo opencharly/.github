@@ -33,6 +33,9 @@
 #   8. STRUCT — the window has ONE literal: `SWEEP_WINDOW_HOURS:` is declared
 #               exactly once in the workflow, so the sweep and the detector cannot
 #               judge different populations.
+#   9. STRUCT — tag-on-merge writes NOTHING to a branch: no contents API call, and
+#               the only refs it creates are refs/tags/*. The merge's record is its
+#               squash commit (opencharly/opencharly#1464).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -61,16 +64,17 @@ decl="$(grep -c '^      SWEEP_WINDOW_HOURS:' "$WF" || true)"
 [ "$decl" -eq 1 ] \
   || fail "SWEEP_WINDOW_HOURS must be declared exactly once as the job's one window literal (found $decl)"
 
-# --- the fork-ref structural guard (cases 9/10) -------------------------------
-# A `stable`/`master` fork must get its CHANGELOG on ITS base branch. A hard-coded
-# `main` mints the tag and writes no CHANGELOG (measured on the non-main forks).
-grep -q 'ref: pr\.base\.ref' "$WF" \
-  || fail "the CHANGELOG existence read must use the merged PR's base ref, not a hard-coded branch"
-grep -q 'branch: pr\.base\.ref' "$WF" \
-  || fail "the CHANGELOG write must use the merged PR's base ref, not a hard-coded branch"
-if grep -qE "ref: 'main'|branch: 'main'" "$WF"; then
-  fail "tag-on-merge still hard-codes 'main' for the CHANGELOG path — a stable/master fork would mint a tag and write no CHANGELOG"
+# --- the write-nothing guard (case 9) -----------------------------------------
+# The record of a merge is its squash commit (squash_merge_commit_message=PR_BODY,
+# scripts/org-ruleset.sh); tag-on-merge creates tag refs and writes NOTHING to a
+# branch. A second commit on the base after every merge puts every open PR BEHIND
+# again (opencharly/opencharly#1464), so any contents write here is a regression.
+if grep -nE '/contents/|createOrUpdateFileContents|repos\.getContent|branch: pr\.base\.ref' "$WF"; then
+  fail "tag-on-merge must write nothing to a branch — it only creates tag refs"
 fi
+refs_created="$(grep -oE "ref: \`refs/[a-z]+/" "$WF" | sort -u)"
+[ "$refs_created" = 'ref: `refs/tags/' ] \
+  || fail "tag-on-merge may create only refs/tags/* (got: $refs_created)"
 
 # The dispatcher's `push` backstop must cover every fork default (main/master/stable);
 # the `workflow_run` path covers validator merges, but a bot/human merge needs this one.

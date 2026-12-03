@@ -10,10 +10,12 @@ trap 'rm -rf "$STATE"' EXIT
 # (the regressions the script must fix) and true on alpha. `alpha` also carries
 # legacy branch protection (the script must remove it; verify must assert its
 # absence).
-printf 'true\n'  >"$STATE/auto_alpha"
-printf 'false\n' >"$STATE/auto_beta"
-printf 'true\n'  >"$STATE/dbom_alpha"
-printf 'false\n' >"$STATE/dbom_beta"
+printf 'true\n'  >"$STATE/set_allow_auto_merge_alpha"
+printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
+printf 'true\n'  >"$STATE/set_delete_branch_on_merge_alpha"
+printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_alpha"
+printf 'PR_BODY\n'  >"$STATE/set_squash_merge_commit_message_alpha"
+printf 'false\n' >"$STATE/set_delete_branch_on_merge_beta"
 printf 'present\n' >"$STATE/ruleset_alpha"
 printf 'present\n' >"$STATE/disp_alpha"
 printf 'present\n' >"$STATE/legacy_alpha"
@@ -183,22 +185,30 @@ JSON
       return 1
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == GET ]]; then
-      # The per-repo settings are read by their own `--jq`. Return the setting the caller
-      # asked for (default = allow_auto_merge) so a single mock endpoint serves every probe.
-      if [[ "$jqexpr" == *delete_branch_on_merge* ]]; then cat "$STATE/dbom_$repo" 2>/dev/null || printf 'false\n'
-      elif [[ "$jqexpr" == *allow_update_branch* ]]; then cat "$STATE/aub_$repo" 2>/dev/null || printf 'false\n'
-      else cat "$STATE/auto_$repo" 2>/dev/null || printf 'false\n'
-      fi
+      # Each per-repo setting is read by its own `--jq .<key>`. The mock answers the key the
+      # caller asked for from set_<key>_<repo>, defaulting to GitHub's own default for a new
+      # repository, so one mock endpoint serves every row of repo_settings().
+      local key="${jqexpr#.}"
+      if [[ -f "$STATE/set_${key}_$repo" ]]; then cat "$STATE/set_${key}_$repo"; return; fi
+      case "$key" in
+        squash_merge_commit_title) printf 'COMMIT_OR_PR_TITLE\n' ;;
+        squash_merge_commit_message) printf 'COMMIT_MESSAGES\n' ;;
+        allow_auto_merge|delete_branch_on_merge|allow_update_branch) printf 'false\n' ;;
+        *) echo "mock gh: unknown repo setting '$key'" >&2; return 97 ;;
+      esac
       return
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == PATCH ]]; then
-      if [[ "$raw" == *delete_branch_on_merge* ]]; then
-        printf 'true\n' >"$STATE/dbom_$repo"; printf 'PATCH %s dbom\n' "$repo" >>"$STATE/transcript"; printf 'true\n'
-      elif [[ "$raw" == *allow_update_branch* ]]; then
-        printf 'false\n' >"$STATE/aub_$repo"; printf 'PATCH %s aub\n' "$repo" >>"$STATE/transcript"; printf 'false\n'
-      else
-        printf 'true\n' >"$STATE/auto_$repo"; printf 'PATCH %s auto\n' "$repo" >>"$STATE/transcript"; printf 'true\n'
+      # `-f <key>=<value>`: record it, and refuse a combination GitHub refuses (a PR_BODY
+      # message needs a PR_TITLE title), so the table's ORDER is under test.
+      local kv
+      kv="$(grep -oE -- '-f [a-z_]+=[A-Za-z_]+' <<<"$raw" | head -n1)"; kv="${kv#-f }"
+      local k="${kv%%=*}" v="${kv#*=}"
+      if [[ "$k" == squash_merge_commit_message && "$v" == PR_BODY ]] \
+        && [[ "$(cat "$STATE/set_squash_merge_commit_title_$repo" 2>/dev/null || echo COMMIT_OR_PR_TITLE)" != PR_TITLE ]]; then
+        echo "mock gh: HTTP 422 squash_merge_commit_message=PR_BODY needs squash_merge_commit_title=PR_TITLE" >&2; return 1
       fi
+      printf '%s\n' "$v" >"$STATE/set_${k}_$repo"; printf 'PATCH %s %s\n' "$repo" "$k" >>"$STATE/transcript"; printf '%s\n' "$v"
       return
     fi
     if [[ "$path" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
@@ -266,10 +276,14 @@ rm -f "$STATE/disp_alpha"
 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null
 grep -q 'deleted alpha ruleset' "$STATE/transcript" || { echo "FAIL: alpha ruleset not deleted" >&2; exit 1; }
 grep -q 'deleted alpha legacy'  "$STATE/transcript" || { echo "FAIL: alpha legacy protection not removed" >&2; exit 1; }
-grep -q 'PATCH beta auto'       "$STATE/transcript" || { echo "FAIL: beta auto-merge not enabled" >&2; exit 1; }
-[[ "$(cat "$STATE/auto_beta")" == true ]] || { echo "FAIL: beta auto-merge state not true" >&2; exit 1; }
-grep -q 'PATCH beta dbom'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
-[[ "$(cat "$STATE/dbom_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
+grep -q 'PATCH beta allow_auto_merge'       "$STATE/transcript" || { echo "FAIL: beta auto-merge not enabled" >&2; exit 1; }
+[[ "$(cat "$STATE/set_allow_auto_merge_beta")" == true ]] || { echo "FAIL: beta auto-merge state not true" >&2; exit 1; }
+grep -q 'PATCH beta delete_branch_on_merge'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
+[[ "$(cat "$STATE/set_delete_branch_on_merge_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
+# The squash commit is the record of the merge (opencharly/opencharly#1464): apply sets the
+# title BEFORE the message (the mock refuses PR_BODY under COMMIT_OR_PR_TITLE, as GitHub does).
+[[ "$(cat "$STATE/set_squash_merge_commit_title_beta")" == PR_TITLE ]] || { echo "FAIL: beta squash title not PR_TITLE" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
 
 # The posted payload must render the `repository_name.exclude` set as `[]`, not
@@ -312,11 +326,18 @@ fi
 rm -f "$STATE/legacy_beta"
 
 # A regression — delete_branch_on_merge drifts false — must fail verify.
-printf 'false\n' >"$STATE/dbom_beta"
+printf 'false\n' >"$STATE/set_delete_branch_on_merge_beta"
 if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when delete_branch_on_merge is not true" >&2; exit 1
 fi
-printf 'true\n' >"$STATE/dbom_beta"
+printf 'true\n' >"$STATE/set_delete_branch_on_merge_beta"
+
+# A regression — the squash message drifts back to the commit list — must fail verify.
+printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+  echo "FAIL: verify must fail when squash_merge_commit_message is not PR_BODY" >&2; exit 1
+fi
+printf 'PR_BODY\n' >"$STATE/set_squash_merge_commit_message_beta"
 
 # A scope regression — the ruleset's exclude set drifts — must fail verify.
 printf 'true\n' >"$STATE/scope_mismatch"
@@ -416,8 +437,8 @@ jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a"]' "$STATE/p
 # tag-target repo ruleset (902) that must be KEPT, and no validator copy; fork-b
 # (stable) carries legacy protection on `stable` (the default, not `main`). Both
 # carry the tag caller. No per-fork pr-validator.yml exists, so apply must proceed.
-printf 'false\n' >"$STATE/auto_fork-a"; printf 'false\n' >"$STATE/dbom_fork-a"
-printf 'false\n' >"$STATE/auto_fork-b"; printf 'false\n' >"$STATE/dbom_fork-b"
+printf 'false\n' >"$STATE/set_allow_auto_merge_fork-a"; printf 'false\n' >"$STATE/set_delete_branch_on_merge_fork-a"
+printf 'false\n' >"$STATE/set_allow_auto_merge_fork-b"; printf 'false\n' >"$STATE/set_delete_branch_on_merge_fork-b"
 printf 'present\n' >"$STATE/tagcaller_fork-a"; printf 'present\n' >"$STATE/tagcaller_fork-b"
 printf '901:branch 902:tag\n' >"$STATE/forkrules_fork-a"
 printf 'present\n' >"$STATE/legacy_fork-b"
@@ -447,8 +468,8 @@ jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" 
   || { echo "FAIL: the target ruleset must still include ~ALL" >&2; exit 1; }
 # Fork settings are set BEFORE the gate exists (#212), the branch repo ruleset is
 # swept, and the tag-target repo ruleset is kept.
-grep -q 'PATCH fork-a auto' "$STATE/transcript" || { echo "FAIL: fork allow_auto_merge not enabled" >&2; exit 1; }
-grep -q 'PATCH fork-b dbom' "$STATE/transcript" || { echo "FAIL: fork delete_branch_on_merge not enabled" >&2; exit 1; }
+grep -q 'PATCH fork-a allow_auto_merge' "$STATE/transcript" || { echo "FAIL: fork allow_auto_merge not enabled" >&2; exit 1; }
+grep -q 'PATCH fork-b delete_branch_on_merge' "$STATE/transcript" || { echo "FAIL: fork delete_branch_on_merge not enabled" >&2; exit 1; }
 grep -q 'deleted fork-a ruleset 901' "$STATE/transcript" || { echo "FAIL: fork branch repo ruleset not removed" >&2; exit 1; }
 grep -q 'removed legacy branch protection on stable' "$STATE/forkapply.out" \
   || { echo "FAIL: legacy protection must be removed on the fork's DEFAULT branch" >&2; exit 1; }
