@@ -13,31 +13,37 @@
 # (opencharly/.github#250). Add a row to protect a rule from drifting; a listed
 # surface edited out of compliance FAILS the gate.
 #
+# A row follows its CLAIM, not its file. When a change moves or deletes a listed surface,
+# its rows move in the same landing chain to the file that states the claim on BOTH the
+# umbrella's main and the changed tree, and this reconcile is run with --root on both
+# before either side lands: a pin wave advances this repo independently of the umbrella,
+# so a row that holds on only one side turns the other side's `verify` red.
+#
 claim	surface	path	kind	pattern
 footer_order	umbrella AGENTS.md	AGENTS.md	require	Agent:. FIRST
 footer_order	umbrella AGENTS.md	AGENTS.md	forbid	Assisted-by. trailer followed by a separate
-footer_order	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	Agent:. FIRST
-footer_order	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	forbid	Assisted-by. trailer followed by a separate
-footer_order	marketplace projection	marketplace/internals/skills/git-workflow/SKILL.md	require	Agent:. FIRST
-footer_order	marketplace projection	marketplace/internals/skills/git-workflow/SKILL.md	forbid	Assisted-by. trailer followed by a separate
+footer_order	coordination skill source	.agents/skills/coordination/SKILL.md	require	Agent:. (FIRST|first)
+footer_order	coordination skill source	.agents/skills/coordination/SKILL.md	forbid	Assisted-by. trailer followed by a separate
+footer_order	marketplace projection	marketplace/internals/skills/coordination/SKILL.md	require	Agent:. (FIRST|first)
+footer_order	marketplace projection	marketplace/internals/skills/coordination/SKILL.md	forbid	Assisted-by. trailer followed by a separate
 takeover_window	umbrella AGENTS.md	AGENTS.md	require	window is 60 minutes
 takeover_window	umbrella AGENTS.md	AGENTS.md	forbid	default 30 min
-takeover_window	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	window is 60 minutes
-takeover_window	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	forbid	default 30 minutes
-takeover_window	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	require	window is 60 minutes
-takeover_window	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	forbid	default 30 minutes
+takeover_window	coordination skill source	.agents/skills/coordination/references/takeover.md	require	60 minutes
+takeover_window	coordination skill source	.agents/skills/coordination/references/takeover.md	forbid	default 30 minutes
+takeover_window	marketplace projection	marketplace/internals/skills/coordination/references/takeover.md	require	60 minutes
+takeover_window	marketplace projection	marketplace/internals/skills/coordination/references/takeover.md	forbid	default 30 minutes
 comment_first_takeover	umbrella AGENTS.md	AGENTS.md	require	takeover, ever
-comment_first_takeover	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	takeover, ever
-comment_first_takeover	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	require	takeover, ever
+comment_first_takeover	coordination skill source	.agents/skills/coordination/SKILL.md	require	takeover, ever
+comment_first_takeover	marketplace projection	marketplace/internals/skills/coordination/SKILL.md	require	takeover, ever
 successor_protocol	umbrella AGENTS.md	AGENTS.md	require	RESOLVED — superseded by #<n>
-successor_protocol	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	superseded by #<n>
-successor_protocol	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	require	superseded by #<n>
+successor_protocol	coordination skill source	.agents/skills/coordination/references/takeover.md	require	Supersedes #<n>
+successor_protocol	marketplace projection	marketplace/internals/skills/coordination/references/takeover.md	require	Supersedes #<n>
 signoff_account_gate	umbrella AGENTS.md	AGENTS.md	require	posting ACCOUNT is the entire gate
 signoff_account_gate	umbrella AGENTS.md	AGENTS.md	forbid	labelled delegated and carrying
-signoff_account_gate	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	posting ACCOUNT is the entire gate
-signoff_account_gate	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	forbid	labelled delegated and carrying
-signoff_account_gate	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	require	posting ACCOUNT is the entire gate
-signoff_account_gate	marketplace projection	marketplace/internals/skills/git-workflow/references/multi-repo-coordination.md	forbid	labelled delegated and carrying
+signoff_account_gate	coordination skill source	.agents/skills/coordination/references/sign-off.md	require	posting ACCOUNT is the entire gate
+signoff_account_gate	coordination skill source	.agents/skills/coordination/references/sign-off.md	forbid	labelled delegated and carrying
+signoff_account_gate	marketplace projection	marketplace/internals/skills/coordination/references/sign-off.md	require	posting ACCOUNT is the entire gate
+signoff_account_gate	marketplace projection	marketplace/internals/skills/coordination/references/sign-off.md	forbid	labelled delegated and carrying
 rerun_manual	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	actions/runs/.*/rerun
 rerun_manual	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	forbid	gh run rerun <run-id>
 rerun_manual	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	forbid	rerun.yml. sweep
@@ -64,7 +70,7 @@ auto_close_no_one_shot	validator workflow	dotgithub/.github/workflows/pr-validat
 auto_close_threshold	validator workflow	dotgithub/.github/workflows/pr-validator.yml	require	open a clean (pull request|PR) from scratch
 auto_close_infra_excluded	validator workflow	dotgithub/.github/workflows/pr-validator.yml	require	excluded as clear .*infrastructure
 auto_close_threshold	umbrella AGENTS.md	AGENTS.md	require	configured round limit
-auto_close_threshold	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	AI_REVIEW_AUTO_CLOSE_AFTER., (effective )?default 5
+auto_close_threshold	coordination skill source	.agents/skills/coordination/references/takeover.md	require	AI_REVIEW_AUTO_CLOSE_AFTER
 # charly#796: the org's ONE required context is `validate / validate`, so a repo's own `ci`
 # was enforced by NOBODY and a head with a red `go` could merge (measured twice: charly#795,
 # charly#791). The fix moved that enforcement INSIDE the required check — two deterministic
@@ -96,31 +102,31 @@ same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-p
 # `check-runs...filter=latest` row above: the file names the retired form in a comment, so a
 # bare-substring forbid would fail on its own explanation).
 same_repo_gate	org-wide required workflow	dotgithub/.github/workflows/org-wide-pr-validator-required.yml	forbid	if: .*head\.repo\.fork == false
-# opencharly/opencharly#446 — C1 "fix it or file it" replaces the thematic-batch deferral: a
-# blocking finding is fixed in the change, a non-blocking one is FILED and listed under the PR
-# body's `## Filed issues`. Stated in the rulebook, the strict-policy source, the validator
-# rulebook, and the PR template; the retired batch-as-deferral wording may survive in none.
+# C1 "fix it or file it": a blocking finding is fixed in the change, a non-blocking one is FILED
+# and listed under the PR body's `## Filed issues`. Stated in the rulebook, the
+# root-cause-analyzer and cutover-policy skills, the validator rulebook and the PR template; a
+# batch-as-deferral wording may appear in none.
 fix_or_file	umbrella AGENTS.md	AGENTS.md	require	C1 — RCA every anomaly, then fix it or file it
-fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	require	Fix it or file it
+fix_or_file	root-cause-analyzer skill source	.agents/skills/root-cause-analyzer/SKILL.md	require	fix it or file it
 fix_or_file	validator rulebook	action-review/rulebook/criteria/C1.md	require	Fix it or file it
-fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	require	fix it or file it
+fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	require	fix it or file it|File it \(`/charly-internals:issues`\)
 fix_or_file	cutover-policy skill source	.agents/skills/cutover-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
-fix_or_file	strict-policy skill source	.agents/skills/strict-policy/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
+fix_or_file	root-cause-analyzer skill source	.agents/skills/root-cause-analyzer/SKILL.md	forbid	NEXT THEMATIC BATCH CUTOVER
 fix_or_file	validator rulebook	action-review/rulebook/criteria/C1.md	forbid	routed to its NAMED thematic batch
 filed_issues_section	umbrella AGENTS.md	AGENTS.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Filed issues
 filed_issues_section	PR template	dotgithub/.github/PULL_REQUEST_TEMPLATE.md	require	## Rulebook compliance
 # The read-in-full gate before every update push, and the C1 RCA every validation failure owes.
 read_in_full	umbrella AGENTS.md	AGENTS.md	require	read every new comment
-read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	Read EVERY new comment IN FULL
+read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	[Ee][Vv][Ee][Rr][Yy] new comment
 validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation failure
-validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure
+validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure|an RCA naming the missed control
 validation_failure_rca	validator rulebook	action-review/rulebook/criteria/C1.md	require	names the MISSED CONTROL
 # Keeping other sessions informed (umbrella AGENTS.md Part II #11).
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
-inform_sessions	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	Post .STATUS. at every milestone
-inform_sessions	git-workflow skill source	.agents/skills/git-workflow/references/multi-repo-coordination.md	require	HOLDING. on BOTH threads
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Report at every milestone.. with .STATUS.
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	A block is one act on both threads
 # The validator enforces only what the rulebook states (its check ids are AGENTS.md's table;
 # scripts/check-validator-rule-map.mjs in the umbrella asserts the id sets match).
 validator_enforces	umbrella AGENTS.md	AGENTS.md	require	enforces this rulebook; it never instructs

@@ -186,7 +186,8 @@ jobs:
       - name: Reconcile the governance surfaces (org-wide; skips absent sibling repos)
         # The cross-surface claims (footer order, the 60-min comment-first takeover window,
         # the account-gated sign-off, the successor protocol) must agree
-        # across the umbrella AGENTS.md, the git-workflow skill source, the generated
+        # across the umbrella AGENTS.md, the workflow skill sources that state them
+        # (coordination, git-workflow, root-cause-analyzer, cutover-policy), the generated
         # marketplace corpus, and this repo's own workflows. Only this repo's surfaces exist
         # in a standalone .github checkout, so the sibling rows SKIP visibly (the run is still
         # non-silent); run with --root <umbrella checkout> to assert every row. A drift
