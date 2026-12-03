@@ -29,7 +29,7 @@ Canonical files:
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
   (dry-run by default) and report missing/multi-value/forbidden/unknown labels
   daily (report-only until the backfill). The canonical label tests live in the
-  umbrella's `/charly-internals:git-workflow` (`references/issue-labels.md`).
+  umbrella's `/charly-internals:issues` (`references/labels.md`).
 - `scripts/org-ruleset.sh` — the SINGLE owner of the TWO org rulesets built by ONE
   payload builder (A: active non-fork `main`-default repos; B: the active FORKS on
   `~DEFAULT_BRANCH`, reusing the SAME required workflow so NO per-fork validator
