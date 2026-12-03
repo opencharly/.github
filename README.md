@@ -338,7 +338,7 @@ is the org-default issue form: it requires Category, Type, Remedy/files and the 
 decision/rule, applies no static labels, and is inherited by every repository without
 its own template. The full yes/no tests,
 precedence rules and the design/rulebook violation table live in the umbrella's
-`/charly-internals:git-workflow` (`references/issue-labels.md`).
+`/charly-internals:issues` (`references/labels.md`).
 
 ## Org-wide CI runners — the label contract
 
