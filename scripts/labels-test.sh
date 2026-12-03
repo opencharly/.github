@@ -46,14 +46,14 @@ case "$cmd" in
       repos/opencharly/repo1/issues*)
         if [[ -f "$S/clean_issues" ]]; then
           if [[ "$jqexpr" == *".number"* && "$jqexpr" != *"@json"* ]]; then printf '20\n'
-          else printf '%s\n' '{"number":20,"title":"clean","body":"","labels":["category:runtime","type:fix","bug"]}'; fi
+          else printf '%s\n' '{"number":20,"title":"clean","body":"","labels":["category:runtime","type:fix","basis:debt","bug"]}'; fi
         elif [[ "$jqexpr" == *".number"* && "$jqexpr" != *"@json"* ]]; then
           printf '10\n11\n12\n13\n15\n16\n'
         else
           printf '%s\n' \
-            '{"number":10,"title":"missing type","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n","labels":["category:runtime"]}' \
-            '{"number":11,"title":"two categories","body":"","labels":["category:runtime","category:delivery","type:fix"]}' \
-            '{"number":12,"title":"retired and forbidden","body":"","labels":["category:runtime","type:fix","bug","priority:high"]}' \
+            '{"number":10,"title":"missing type","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n","labels":["category:runtime"]}' \
+            '{"number":11,"title":"two categories","body":"","labels":["category:runtime","category:delivery","type:fix","basis:debt"]}' \
+            '{"number":12,"title":"retired and forbidden","body":"","labels":["category:runtime","type:fix","basis:behavior","bug","priority:high"]}' \
             '{"number":13,"title":"design amendment","body":"Amend DESIGN.md to add the rule","labels":[]}' \
             '{"number":15,"title":"extra one","body":"","labels":[]}' \
             '{"number":16,"title":"extra two","body":"","labels":[]}'
@@ -83,7 +83,22 @@ case "$cmd" in
         fi
         printf '1\n'; exit 0 ;;
       view)
+        # The issue number selects the body: 31-34 carry a Cited value for the basis proposal.
+        cited=""
+        case "${2:-}" in
+          31) cited='D-CORE-3' ;;
+          32) cited='AGENTS.md C5' ;;
+          33) cited='none' ;;
+          35) cited='none; the last path it names is zz-unmapped/notes.txt' ;;
+          36) cited='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
+        esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
+        elif [[ -n "$cited" ]]; then
+          printf '{"title":"t","body":"### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\\n\\n%s\\n","labels":[]}\n' "$cited"
+        elif [[ "${2:-}" == 37 ]]; then
+          printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'
+        elif [[ "${2:-}" == 34 ]]; then
+          printf '{"title":"t","body":"### Cited\\n\\nDESIGN.cue #Deploy\\n","labels":[]}\n'
         else printf '{"title":"t","body":"Amend DESIGN.md to add the rule","labels":["category:runtime","type:fix"]}\n'; fi
         exit 0 ;;
     esac ;;
@@ -137,7 +152,8 @@ echo "ok   a permission refusal aborts with the required permission"
 # 5. audit finds missing/multi/unknown and --strict reds.
 capture audit --repo repo1 --strict
 [[ $RC -ne 0 ]] || fail "audit --strict must exit 1 on findings"
-grep -q 'FINDING opencharly/repo1#10 missing=1' <<<"$OUT" || fail "missing type must be a finding: $OUT"
+grep -q 'FINDING opencharly/repo1#10 missing=2' <<<"$OUT" || fail "a missing type and a missing basis must be a finding: $OUT"
+grep -q 'FINDING opencharly/repo1#13 missing=3' <<<"$OUT" || fail "an issue with no label is missing all three axes: $OUT"
 grep -q 'FINDING opencharly/repo1#11 missing=0 multi=1' <<<"$OUT" || fail "two categories must be a finding: $OUT"
 grep -q 'FINDING opencharly/repo1#12 .*unknown=bug' <<<"$OUT" || fail "a retired label must be a finding: $OUT"
 grep -q 'FINDING opencharly/repo1#12 .*forbidden=priority:high' <<<"$OUT" || fail "a forbidden prefix must be a finding: $OUT"
@@ -147,6 +163,7 @@ echo "ok   audit finds missing, multi-value and unknown labels"
 : > "$STATE/calls"
 capture audit --repo repo1 --apply
 grep -q 'issue edit 10 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "the form answer must be applied"
+grep -q 'issue edit 10 -R opencharly/repo1 --add-label basis:behavior' "$STATE/calls" || fail "the form's basis answer must be applied: every declared axis is read from the form"
 ! grep -q 'issue edit 11' "$STATE/calls" || fail "a multi-value axis must never be auto-picked"
 ! grep -q 'issue edit 12' "$STATE/calls" || fail "a complete axis must not be re-applied"
 echo "ok   audit --apply maps the form answer only"
@@ -157,12 +174,12 @@ capture audit --issue opencharly/repo1#10 --apply
 [[ $RC -eq 0 ]] || fail "audit --issue must succeed: $OUT"
 grep -q 'issue edit 10 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "audit --issue must apply the issue's form answer"
 ! grep -q 'issue edit 13' "$STATE/calls" || fail "audit --issue must not touch another issue"
-[[ "$(grep -c 'issue edit ' "$STATE/calls")" -eq 1 ]] || fail "audit --issue must apply exactly one label"
+[[ "$(grep -c 'issue edit ' "$STATE/calls")" -eq 2 ]] || fail "audit --issue must apply exactly the two missing axes of that issue"
 : > "$STATE/calls"
 capture audit --issue opencharly/repo1#15 --apply
 [[ $RC -eq 0 ]] || fail "audit --issue on a form-less issue must still succeed: $OUT"
 ! grep -q 'issue edit ' "$STATE/calls" || fail "audit --issue must never invent a form answer"
-grep -q 'FINDING opencharly/repo1#15 missing=2' <<<"$OUT" || fail "audit --issue must report the missing axes"
+grep -q 'FINDING opencharly/repo1#15 missing=3' <<<"$OUT" || fail "audit --issue must report the missing axes"
 capture audit --issue nope
 [[ $RC -ne 0 ]] || fail "a malformed --issue must die"
 echo "ok   audit --issue scopes to one issue and applies only its form answer"
@@ -286,19 +303,68 @@ grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named
 rm -f "$STATE/quota_pulls"
 echo "ok   audit --close-pass stops on a quota refusal"
 
-# 10. render emits the four required fields and both closed sets.
+# 10. render emits the five required fields and the three closed sets.
 capture render --out "$STATE/issue.yml"
 [[ $RC -eq 0 ]] || fail "render must succeed: $OUT"
-for f in category type remedy cited; do grep -q "id: $f" "$STATE/issue.yml" || fail "the form must require $f"; done
+for f in category type basis remedy cited; do grep -q "id: $f" "$STATE/issue.yml" || fail "the form must require $f"; done
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
-[[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 types"
-echo "ok   render emits the four fields and the closed sets"
+[[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
+[[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 bases"
+cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
+echo "ok   render emits the five fields and the closed sets, and the committed form is that output"
+
+# 10b. the axes are the taxonomy's: a taxonomy whose form list and labels disagree is refused.
+cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.good"
+jq '.issue_form.basis_values |= .[0:4]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
+capture audit --repo repo1
+[[ $RC -ne 0 ]] || fail "a form list that omits a label of its axis must be refused"
+grep -q "issue_form.basis_values must list exactly the labels of axis 'basis'" <<<"$OUT" || fail "the refusal must name the axis: $OUT"
+jq '.labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"x"}]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
+capture audit --repo repo1
+if [[ $RC -eq 0 ]] || ! grep -q 'label on an axis taxonomy.json does not declare: scope:x' <<<"$OUT"; then
+  fail "a label on an undeclared axis must be refused: $OUT"
+fi
+# A fourth axis is a taxonomy edit only: render emits its dropdown and names it in the intro.
+jq '.axes += [{"name":"scope","required":true,"single":true,"form_description":"The scope; exactly one."}]
+    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"x"},
+                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"y"}]
+    | .issue_form.scope_values = ["scope:x","scope:y"]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
+capture render --out "$STATE/issue4.yml"
+[[ $RC -eq 0 ]] || fail "render must accept a fourth declared axis: $OUT"
+grep -q '^    id: scope$' "$STATE/issue4.yml" || fail "render must emit a dropdown for a fourth axis declared only in the taxonomy"
+grep -q '^        - scope:x$' "$STATE/issue4.yml" || fail "the fourth axis's options must come from its form list"
+grep -q 'one category, one type, one basis and one scope' "$STATE/issue4.yml" || fail "the form's intro must name every declared axis"
+cp "$STATE/taxonomy.good" "$STATE/repo/labels/taxonomy.json"
+echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused, and a fourth axis renders with no script edit"
+
+# 10c. explain proposes the basis from what the issue cites — run, not grepped.
+for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading' '36 request a feature request'; do
+  read -r num want why <<<"$case_"
+  capture explain "opencharly/repo1#$num"
+  [[ $RC -eq 0 ]] || fail "explain must succeed for #$num: $OUT"
+  grep -qxF "basis:    $want" <<<"$OUT" || fail "an issue citing $why must propose basis $want: $OUT"
+done
+echo "ok   explain proposes design for a D-id or a DESIGN shape, rulebook for a rule, and no value when nothing normative is cited"
+# 10e. explain proposes the repo type for an issue whose deliverable is a new repository.
+capture explain opencharly/repo1#36
+grep -qxF 'type:     repo' <<<"$OUT" || fail "an issue asking to create a new repository must propose type repo: $OUT"
+grep -q 'paths:    *$' <<<"$OUT" || fail "a form heading must not be read as a path the issue names: $OUT"
+echo "ok   explain proposes type repo for a new repository, and reads no path from a form heading"
+# 10d. explain exits 0 when its answer is printed, whatever the last path maps to.
+capture explain opencharly/repo1#35
+[[ $RC -eq 0 ]] || fail "explain must exit 0 when the last path it names maps to no category (rc=$RC): $OUT"
+grep -q 'zz-unmapped/notes.txt' <<<"$OUT" || fail "the fixture must reach the path loop with an unmapped last path: $OUT"
+echo "ok   explain exits 0 when the last path it names maps to no category"
 
 # 11. verify-close reds when the PR paths do not match the issue category.
 capture verify-close opencharly/repo1#99 opencharly/repo1#10
 [[ $RC -ne 0 ]] || fail "a category mismatch must exit non-zero"
 grep -q 'MISMATCH' <<<"$OUT" || fail "a category mismatch must be named: $OUT"
 echo "ok   verify-close reds on a category mismatch"
+# 11b. a new-repository issue is closed by a feat or chore PR, never a fix (the mock PR is "fix: x").
+capture verify-close opencharly/repo1#99 opencharly/repo1#37
+grep -q "PR subject type 'fix' does not match issue type 'type:repo'" <<<"$OUT" || fail "a type:repo issue closed by a fix PR must be a mismatch: $OUT"
+echo "ok   verify-close holds a type:repo issue to a feat or chore PR"
 
 # 12. explain resolves a DESIGN amendment to runtime + design.
 capture explain opencharly/repo1#10

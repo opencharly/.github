@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # labels.sh — the ONE org-wide issue-label taxonomy tool (opencharly/opencharly#1238).
 #
-# The taxonomy lives in labels/taxonomy.json (12 closed labels: one category axis + one
-# type axis) and labels/category-rules.json (generic path/action evidence; no
+# The taxonomy lives in labels/taxonomy.json (closed labels on the axes it declares:
+# category, type and basis) and labels/category-rules.json (generic path/action evidence; no
 # repository names and no repo→category defaults). This script owns every
 # mechanical operation: sync, audit, classify, apply, retire, render, verify-close,
 # sample and explain. There is NO fallback label: an issue that cannot be decided is
@@ -46,17 +46,20 @@ validate_spec() {
   need gh
   jq -e . "$SPEC" >/dev/null 2>&1 || die "taxonomy.json is not valid JSON"
   jq -e . "$RULES" >/dev/null 2>&1 || die "category-rules.json is not valid JSON"
-  local n bad dup
-  n="$(jq -r '.labels | length' "$SPEC")"
-  [[ "$n" == "12" ]] || die "taxonomy.json must define exactly 12 labels (found $n)"
+  local bad dup
+  bad="$(jq -r '(.axes | map(.name)) as $axes | .labels[] | select(.axis as $a | $axes | index($a) | not) | .name' "$SPEC")"
+  [[ -z "$bad" ]] || die "label on an axis taxonomy.json does not declare: $bad"
   bad="$(jq -r '.labels[] | select((.description | length) > 100) | .name' "$SPEC")"
   [[ -z "$bad" ]] || die "label description over GitHub's 100-char limit: $bad"
   dup="$(jq -r '.labels[].name' "$SPEC" | sort | uniq -d)"
   [[ -z "$dup" ]] || die "duplicate label name: $dup"
-  for a in category type; do
-    [[ "$(jq -r --arg a "$a" '[.labels[] | select(.axis == $a)] | length' "$SPEC")" == "6" ]] \
-      || die "axis '$a' must have exactly 6 values"
-  done
+  local a
+  while IFS= read -r a; do
+    [[ "$(jq -r --arg a "$a" '[.labels[] | select(.axis == $a)] | length' "$SPEC")" -ge 2 ]] \
+      || die "axis '$a' must have at least two values"
+    [[ "$(jq -c --arg a "$a" '[.labels[] | select(.axis == $a) | .name]' "$SPEC")" == "$(jq -c --arg k "${a}_values" '.issue_form[$k]' "$SPEC")" ]] \
+      || die "issue_form.${a}_values must list exactly the labels of axis '$a', in order"
+  done < <(spec_axes)
 }
 
 # gh_call <outvar> <gh args...> — run gh, capture stdout; return 0 on success, else the
@@ -107,6 +110,14 @@ active_repos() {
   printf '%s\n' "$rows" | awk -F'\t' '$2 == "false" { print $1 }' | sort | select_repos "$allow"
 }
 
+# The axes the taxonomy declares, and the ones every issue must carry. Sync, audit, form
+# application and render iterate these, so an axis is added in taxonomy.json; a per-axis
+# proposer (classify, explain) is added beside it only when the axis should be proposed.
+spec_axes()          { jq -r '.axes[].name' "$SPEC"; }
+spec_required_axes() { jq -r '.axes[] | select(.required) | .name' "$SPEC"; }
+# The form heading of an axis: its name, capitalised (category -> Category).
+axis_heading()       { printf '%s%s' "$(tr '[:lower:]' '[:upper:]' <<<"${1:0:1}")" "${1:1}"; }
+
 spec_labels_tsv() { jq -r '.labels[] | [.name, .axis, .color, .description] | @tsv' "$SPEC"; }
 spec_names()     { jq -r '.labels[].name' "$SPEC"; }
 spec_axis_names(){ jq -r --arg a "$1" '.labels[] | select(.axis == $a) | .name' "$SPEC"; }
@@ -143,7 +154,8 @@ action_hits() {
 
 # extract_paths <text> — the path-like tokens the issue says the remedy will touch.
 extract_paths() {
-  grep -oE '`[^`]+`|[A-Za-z0-9_.-]+/[A-Za-z0-9_./*-]+|[A-Za-z0-9_.-]+\.(go|cue|md|ya?ml|sh|ts|mjs|py|json)|Containerfile[^[:space:]]*' <<<"$1" \
+  # A Markdown heading is the form's own field label, never a path the issue names.
+  grep -vE '^[[:space:]]*#{1,6}[[:space:]]' <<<"$1" | grep -oE '`[^`]+`|[A-Za-z0-9_.-]+/[A-Za-z0-9_./*-]+|[A-Za-z0-9_.-]+\.(go|cue|md|ya?ml|sh|ts|mjs|py|json)|Containerfile[^[:space:]]*' \
     | tr -d '`' \
     | sed -E 's/[),.;:]+$//' \
     | grep -vE '#|^[a-z]+://|^\.\.\.$|^[0-9]+$' \
@@ -185,6 +197,7 @@ propose_type() {
   if grep -qiE 'DESIGN\.(md|cue)|design/|Amend DESIGN|DESIGN decision|D-[A-Z]+-[0-9]+' <<<"$body" \
      && grep -qiE 'amend|add|decision|change' <<<"$body" \
      && ! grep -qiE 'violat|conform|implement' <<<"$body"; then printf 'design\n'; return 0; fi
+  if grep -qiE 'new (repo|repository)|create (a|the) (repo|repository)|gh repo create' <<<"$body"; then printf 'repo\n'; return 0; fi
   if [[ "$all_prose" -eq 1 && -n "$paths" ]]; then
     if grep -qiE 'contradict|violat|stale|wrong|incorrect|does not match|disagree' <<<"$body" \
        && grep -qiE 'AGENTS|DESIGN|schema' <<<"$body"; then printf 'fix\n'; return 0; fi
@@ -209,7 +222,7 @@ form_value() {
 }
 
 # ---------------------------------------------------------------------------
-# sync — create/update the 12 labels in every selected non-archived repo.
+# sync — create/update the taxonomy's labels in every selected non-archived repo.
 # ---------------------------------------------------------------------------
 cmd_sync() {
   local dry=0 allow="" repo rc out out2 name axis color desc found ecolor edesc
@@ -325,6 +338,8 @@ cmd_audit() {
   local forb; forb="$(forbidden_values)"
   local forb_prefixes; forb_prefixes="$(jq -r '.forbidden_prefixes[]' "$SPEC")"
   local retired_names; retired_names="$(jq -r '.retired[].name' "$SPEC")"
+  local axes; axes="$(spec_axes)"
+  local required_axes; required_axes="$(spec_required_axes)"
   while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
     if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
@@ -344,7 +359,7 @@ cmd_audit() {
       issues=$((issues + 1))
       title="$(jq -r '.title' <<<"$line")"
       body="$(jq -r '.body // ""' <<<"$line")"
-      local -a cats=() types=() unknown=() bad=()
+      local -a axl=() unknown=() bad=()
       while IFS= read -r l; do
         [[ -z "$l" ]] && continue
         local pref hit=0
@@ -354,48 +369,36 @@ cmd_audit() {
         done <<<"$forb_prefixes"
         if [[ $hit -eq 1 ]]; then bad+=("$l"); continue; fi
         if grep -qxF "$l" <<<"$forb"; then bad+=("$l"); continue; fi
-        case "$l" in
-          category:*) cats+=("$l") ;;
-          type:*) types+=("$l") ;;
-          *)
-            if grep -qxF "$l" <<<"$retired_names"; then
-              [[ $ignore_retired -eq 1 ]] || unknown+=("$l")
-            elif ! grep -qxF "$l" <<<"$spec_all"; then
-              unknown+=("$l")
-            fi ;;
-        esac
+        if grep -qxF "${l%%:*}" <<<"$axes" && [[ "$l" == *:* ]]; then
+          axl+=("$l")
+        elif grep -qxF "$l" <<<"$retired_names"; then
+          [[ $ignore_retired -eq 1 ]] || unknown+=("$l")
+        elif ! grep -qxF "$l" <<<"$spec_all"; then
+          unknown+=("$l")
+        fi
       done < <(jq -r '.labels[]?' <<<"$line")
-      if [[ $apply -eq 1 ]]; then
-        if [[ ${#cats[@]} -eq 0 ]]; then
-          local v; v="$(form_value "$body" Category)"
-          if [[ -n "$v" ]] && valid_axis_value category "$v"; then
+      # Per axis: apply the form's own answer where the label is missing (--apply), then
+      # count a required axis with no value and any axis with more than one.
+      local miss=0 mult=0 ax n v stop=0
+      while IFS= read -r ax; do
+        [[ -z "$ax" ]] && continue
+        n=0; for l in "${axl[@]}"; do [[ "$l" == "$ax:"* ]] && n=$((n + 1)); done
+        if [[ $apply -eq 1 && $n -eq 0 ]]; then
+          v="$(form_value "$body" "$(axis_heading "$ax")")"
+          if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
             gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
             case $rc in
-              0) cats+=("$v"); applied=$((applied + 1)) ;;
+              0) axl+=("$v"); n=1; applied=$((applied + 1)) ;;
               5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
-              4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; break ;;
+              4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; stop=1; break ;;
               *) failed=$((failed + 1)); warn "apply failed: $repo#$number $v" ;;
             esac
           fi
         fi
-        if [[ ${#types[@]} -eq 0 ]]; then
-          local v; v="$(form_value "$body" Type)"
-          if [[ -n "$v" ]] && valid_axis_value type "$v"; then
-            gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
-            case $rc in
-              0) types+=("$v"); applied=$((applied + 1)) ;;
-              5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
-              4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; break ;;
-              *) failed=$((failed + 1)); warn "apply failed: $repo#$number $v" ;;
-            esac
-          fi
-        fi
-      fi
-      local miss=0 mult=0
-      [[ ${#cats[@]} -eq 0 ]] && miss=$((miss + 1))
-      [[ ${#cats[@]} -gt 1 ]] && mult=$((mult + 1))
-      [[ ${#types[@]} -eq 0 ]] && miss=$((miss + 1))
-      [[ ${#types[@]} -gt 1 ]] && mult=$((mult + 1))
+        [[ $n -eq 0 ]] && grep -qxF "$ax" <<<"$required_axes" && miss=$((miss + 1))
+        [[ $n -gt 1 ]] && mult=$((mult + 1))
+      done <<<"$axes"
+      [[ $stop -eq 1 ]] && break
       if [[ $miss -gt 0 || $mult -gt 0 || ${#bad[@]} -gt 0 || ${#unknown[@]} -gt 0 ]]; then
         findings=$((findings + 1))
         [[ $miss -gt 0 ]] && missing=$((missing + 1))
@@ -405,11 +408,12 @@ cmd_audit() {
         if [[ $json -eq 1 ]]; then
           jq -cn --arg repo "$ORG/$repo" --argjson issue "$number" --arg title "$title" \
             --argjson missing_axes "$miss" --argjson multi_axes "$mult" \
-            --argjson categories "$(printf '%s\n' "${cats[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
-            --argjson types "$(printf '%s\n' "${types[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
+            --argjson categories "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("category:")))')" \
+            --argjson types "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("type:")))')" \
+            --argjson bases "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("basis:")))')" \
             --argjson forbidden "$(printf '%s\n' "${bad[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
             --argjson unknown "$(printf '%s\n' "${unknown[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
-            '{repo:$repo, issue:$issue, title:$title, missing_axes:$missing_axes, multi_axes:$multi_axes, categories:$categories, types:$types, forbidden:$forbidden, unknown:$unknown}'
+            '{repo:$repo, issue:$issue, title:$title, missing_axes:$missing_axes, multi_axes:$multi_axes, categories:$categories, types:$types, bases:$bases, forbidden:$forbidden, unknown:$unknown}'
         else
           say "FINDING $ORG/$repo#$number missing=$miss multi=$mult forbidden=${bad[*]:-} unknown=${unknown[*]:-} — $title"
         fi
@@ -642,34 +646,32 @@ cmd_render() {
     shift
   done
   mkdir -p "$(dirname "$out")"
+  # "one category, one type and one basis" — from the declared axes, in order.
+  local axes_phrase
+  axes_phrase="$(spec_axes | sed 's/^/one /' | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   {
     printf 'name: Issue\n'
-    printf 'description: File an org-wide issue with exactly one category and one type.\n'
+    printf 'description: File an org-wide issue with exactly %s.\n' "$axes_phrase"
     printf 'title: "[issue] "\n'
     printf 'labels: []\n'
     printf 'body:\n'
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
-    printf '        Every issue carries exactly one category and one type. There is no fallback: if the evidence does not decide, improve the issue or split it.\n'
-    printf '  - type: dropdown\n'
-    printf '    id: category\n'
-    printf '    attributes:\n'
-    printf '      label: Category\n'
-    printf '      description: The work category; exactly one.\n'
-    printf '      options:\n'
-    jq -r '.issue_form.category_values[] | "        - " + .' "$SPEC"
-    printf '    validations:\n'
-    printf '      required: true\n'
-    printf '  - type: dropdown\n'
-    printf '    id: type\n'
-    printf '    attributes:\n'
-    printf '      label: Type\n'
-    printf '      description: The remedy class; exactly one.\n'
-    printf '      options:\n'
-    jq -r '.issue_form.type_values[] | "        - " + .' "$SPEC"
-    printf '    validations:\n'
-    printf '      required: true\n'
+    printf '        Every issue carries exactly %s. There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase"
+    # One dropdown per declared axis, in the taxonomy's order: a new axis is a taxonomy edit.
+    local axis
+    while IFS= read -r axis; do
+      printf '  - type: dropdown\n'
+      printf '    id: %s\n' "$axis"
+      printf '    attributes:\n'
+      printf '      label: %s\n' "$(axis_heading "$axis")"
+      printf '      description: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .form_description // ""' "$SPEC")"
+      printf '      options:\n'
+      jq -r --arg a "$axis" '.issue_form[$a + "_values"][] | "        - " + .' "$SPEC"
+      printf '    validations:\n'
+      printf '      required: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .required' "$SPEC")"
+    done < <(spec_axes)
     printf '  - type: textarea\n'
     printf '    id: remedy\n'
     printf '    attributes:\n'
@@ -680,12 +682,25 @@ cmd_render() {
     printf '  - type: input\n'
     printf '    id: cited\n'
     printf '    attributes:\n'
-    printf '      label: Cited DESIGN D-id or AGENTS.md rule (or none)\n'
-    printf '      description: For a violation, name the D-id or rule; otherwise write none.\n'
+    printf '      label: Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n'
+    printf '      description: What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none.\n'
     printf '    validations:\n'
     printf '      required: true\n'
   } > "$out"
   say "render: wrote $out"
+}
+
+# propose_basis <body> — what the issue is measured against, from what it cites; ? when the
+# text does not decide. First match wins, in the taxonomy's order.
+propose_basis() {
+  local body="$1" cited
+  cited="$(form_value "$body" 'Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)')"
+  [[ -n "$cited" ]] || cited="$(awk '/^### Cited/ { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }' <<<"$body")"
+  if grep -qE 'D-[A-Z]+-[0-9]+|DESIGN\.(md|cue)' <<<"$cited"; then printf 'design'
+  elif grep -qE '(^|[^A-Za-z0-9])C[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'
+  elif grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)' <<<"$body"; then printf 'request'
+  else printf '?'
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -736,6 +751,7 @@ verify_close_one() {
   case "$itype" in
     type:fix)   expect='fix' ;;
     type:feat)  expect='feat' ;;
+    type:repo)  expect='feat|chore' ;;
     type:docs)  expect='docs' ;;
     type:chore) expect='chore|ci|refactor|test' ;;
     type:design) expect='design|docs|feat|fix' ;;
@@ -885,11 +901,12 @@ cmd_explain() {
   say "actions:  $(action_hits "$body" | tr '\n' ' ')"
   say "category: $cat"
   say "type:     $typ"
+  say "basis:    $(propose_basis "$body")"
   local p c
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
     c="$(map_path_category "$p")"
-    [[ -n "$c" ]] && say "  $p -> $c"
+    if [[ -n "$c" ]]; then say "  $p -> $c"; fi
   done <<<"$paths"
 }
 

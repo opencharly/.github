@@ -305,20 +305,29 @@ secret never silently degrades to the approval-required loop.
 
 ## Issue-label taxonomy
 
-Every issue in the org carries **exactly one `category:` and exactly one `type:`**
-from the closed sets in `labels/taxonomy.json`. The same 12 labels exist in every
+Every issue in the org carries **exactly one `category:`, one `type:` and one `basis:`**
+from the closed sets in `labels/taxonomy.json`. The same labels exist in every
 non-archived repo; the taxonomy is generic (no repo or product names), and there is
 **no fallback value**: an issue that cannot be decided is improved or split.
 
 | Axis | Values |
 |---|---|
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
-| `type` | fix, feat, design, spec, docs, chore |
+| `type` | fix, repo, feat, design, spec, docs, chore |
+| `basis` | design, rulebook, outdated, behavior, request, debt |
+
+`category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
+the issue is measured against — so a label combination such as `basis:design type:fix` or
+`basis:outdated` is an exact, queryable work order. The axes are declared once, in
+`taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
+a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
+`classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
+of `audit --json` — names its axis.
 
 `labels/category-rules.json` records the **generic** path/action evidence the
 classifier uses. It contains **no repository names and no repo→category defaults**:
 every category is available in every repository, and a new or future repository needs
-no rule change. A new repository inherits the 12 labels from the bootstrap/label-sync;
+no rule change. A new repository inherits the labels from the bootstrap/label-sync;
 no per-repo label config is needed.
 `scripts/labels.sh` owns sync, audit, classify, apply, retire, render, verify-close,
 sample and explain; its offline mock-`gh` test is `scripts/labels-test.sh`.
