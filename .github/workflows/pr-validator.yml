@@ -229,8 +229,14 @@ jobs:
     steps:
       - id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
         with:
           script: |
+            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
+              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
+              return;
+            }
             const { data: pr } = await github.rest.pulls.get({
               ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
             });
