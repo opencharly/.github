@@ -3,8 +3,8 @@
 # WHY THIS EXISTS. W5 of the containerd/libkrun programme publishes twelve `pod-crabbox*` images,
 # and before this file the org had NO image-build workflow at all (`ls .github/workflows | grep -i
 # image` returned nothing), so every one of those repos would have grown its own hand-rolled build.
-# That is the class candy-validate.yml already retired for manifests: one gate, one source, the org
-# variable as the single knob.
+# That is the class an org reusable exists to prevent: one gate, one source, the org variable as
+# the single knob.
 #
 # THE INVARIANT THIS FILE EXISTS TO PROTECT — **image tag == git tag, without the `v`.** A variant's
 # `charly.yml` imports its parent as `@github.com/opencharly/pod-crabbox:<tag>`, and the registry
@@ -74,7 +74,7 @@
 # the box named after the repo), so a caller that follows the convention passes nothing.
 #
 # WHY THE ENGINE PIN IS REFUSED RATHER THAN DEFAULTED. `vars.CHARLY_VERSION` is the org's single
-# engine pin (the same variable the PR validator and candy-validate read). An unset or
+# engine pin (the same variable the PR validator reads). An unset or
 # not-visible-to-this-repo value silently builds with whatever is on the runner — a gate that
 # drifts without reddening. This step fails loud instead, and it is the FIRST thing the job does
 # after checkout.

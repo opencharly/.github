@@ -55,61 +55,6 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   and it carries the per-PR `concurrency` dedupe + `actions: write` (the #163
   constraint — see the file header). This file replacing the per-repo dispatcher
   is why no repo carries validator config of its own.
-- **`.github/workflows/candy-validate.yml`** — the ONE org-level candy/box manifest
-  gate (`on: workflow_call`). It clones `opencharly/charly` at the org variable
-  `vars.CHARLY_VERSION` — the single knob — builds the binary, and runs
-  `charly box validate`, skipping cleanly (green) when a repo has no `charly.yml`.
-  Called from a job named `candy` with this workflow's job `validate`, its check
-  context is `candy / validate`. It replaces the class of ~376 hand-rolled per-repo
-  `.github/workflows/deploy.yml` candy gates (298 frozen at `v2026.238.1242`), whose
-  stale pins failed every schema-versioning-removal PR's OWN repo CI. The pin is
-  mandatory (fail-loud; no bundled fallback). **Activation as a required gate is
-  deliberately deferred** until `vars.CHARLY_VERSION` names a release that reads the
-  routing-only `skill:` shape the org's manifests now declare (see "Activation is
-  deliberately deferred" below).
-- **`scripts/retire-per-repo-candy-gates.sh`** +
-  **`.github/workflows/retire-per-repo-candy-gates.yml`** — the one-shot org cutover
-  that DELETES those stale hand-rolled stubs (the `retire-per-repo-dispatchers.sh`
-  precedent). It runs as a workflow because a delete on a protected `main` needs a
-  ruleset-bypass commit author — the `charly-auto-merge` App (the workflow mints that
-  token). **Safety rule:** a `deploy.yml` is deleted ONLY when its parsed top-level
-  `name:` is exactly `candy`; `name: marketplace`, `name: docs`, and every other real
-  gate are SKIPPED, never touched (the parsed name, not the path, is the gate).
-  Idempotent (absent files skipped); its offline mock-`gh` test is
-  `scripts/retire-per-repo-candy-gates_test.sh`.
-- **`scripts/strip-config-version.sh`** +
-  **`.github/workflows/strip-config-version.yml`** — the one-shot org cutover that
-  DELETES the schema-versioning-removal cutover's retired authored `version:` stamp
-  from EVERY `charly.yml` in every repo, ROOT OR NESTED (the git TREES API enumerates
-  them; the v1 tool fetched only the root manifest, leaving 206 nested `charly.yml`
-  files across 140 repos stamped — measured 2026-09-28; over the org's 423 active
-  `main`-default repos, 396 still carry a `version:` line; 394 roots would be
-  stripped). It runs as a workflow
-  because a commit to a protected `main` needs a ruleset-bypass commit author — the
-  `charly-auto-merge` App (the workflow mints that token), the same authorization the
-  candy-gate retirement uses; charly.yml is not a workflow file, so only the App's
-  `contents: write` is needed. Because no released charly carrying the removal is
-  available yet (the host leg of the removal is not landed) and `charly migrate`
-  reformats the whole
-  file (~100 cosmetic lines of churn, incl. trailing-whitespace changes INSIDE
-  `description:` block scalars), the strip is a MINIMAL-DIFF, parser-safe line filter
-  (`scripts/_strip-filter.py`) that touches ONLY the stamp lines. **Safety rule:** the
-  predicate is STRUCTURAL — a `version:` line is deleted ONLY when it is the indent-0
-  DOCUMENT stamp or a DIRECT child of a `candy:`/`box:`/`deploy:` entity body (indent
-  8, and indent 4 in the two 2-space manifests). Every other `version:` is preserved,
-  in particular a LIVE `distro:` -> `version:` field (`#Distro.version`, e.g.
-  charly/charly.yml's embedded default build vocabulary, asserted by charly's own
-  distro_cascade_test.go — an indent-8 `version:` under `distro:`, which a bare-indent
-  match would wrongly delete); a `version:` line indented 16+ is a fenced YAML
-  example inside a `description: |`
-  block scalar and is PRESERVED (9 repos — deleting it would corrupt documentation,
-  e.g. layer-charly-hermes's `version: 2026.156.1921   # mandatory CalVer`). The
-  filter additionally refuses LOUDLY if a matched line ever sits inside a block
-  scalar. Idempotent (nothing to strip → never written); `DRY_RUN=1` reports what
-  WOULD change (every file, root + nested) without committing; its offline mock-`gh`
-  test is
-  `scripts/strip-config-version_test.sh` (which locks the real layer-charly-hermes
-  charly.yml as a committed fixture in `scripts/fixtures/`).
 - **`.github/workflows/workflow-checks.yml`** checks the action runtime pins and
   executes the pinned Node runtime and artifact upload against GitHub. It also
   runs the existing owner-script policy tests and governance reconciliation.
@@ -131,72 +76,6 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   (measured on opencharly/docs#142). There is **no automatic `rerun`-label channel**
   any more: the `rerun` label + scheduled sweep was RETIRED because a label added for any reason
   — including a comment — re-ran the gate without a body change.
-
-## The candy-manifest gate (ONE reusable, no per-repo copy)
-
-The candy/box validate gate used to be a hand-rolled per-repo
-`.github/workflows/deploy.yml` (`name: candy`, job `build`) that CI-time-cloned
-`opencharly/charly` at a HAND-PINNED tag. ~376 repos carried a copy, 298 frozen at
-`v2026.238.1242`, 16 distinct charly pins (374 at an inline tag — 15 distinct tags —
-plus plugin-herdr/pod-herdr at a submodule gitlink `v2026.251.0841`), nothing advancing
-them — so the schema-versioning-removal cutover left every version-strip PR failing its
-OWN repo CI.
-It is now ONE org-level source:
-
-- **`.github/workflows/candy-validate.yml`** — the reusable (`on: workflow_call`) that
-  clones charly at the org variable `vars.CHARLY_VERSION` (the single knob) and runs
-  `charly box validate`, skipping cleanly when a repo has no `charly.yml`. It is called
-  from a job named `candy`; this workflow's job is `validate`, so the check context is
-  **`candy / validate`** (the name a per-repo caller's job produces). Advancing the gate
-  is one `gh variable set CHARLY_VERSION --org opencharly …`, never a 376-repo sweep.
-- **`scripts/retire-per-repo-candy-gates.sh`** +
-  **`.github/workflows/retire-per-repo-candy-gates.yml`** — the one-shot cutover that
-  deletes the stale stubs. A `deploy.yml` is deleted ONLY when its parsed top-level
-  `name:` is `candy` AND its body carries the `charly box validate` signature;
-  `name: marketplace`, `name: docs`, and every other real gate are SKIPPED. Needs the
-  same `charly-auto-merge` App with `contents: write` **and** `workflows: write`.
-
-```console
-$ gh workflow run retire-per-repo-candy-gates.yml   # delete the per-repo stubs
-```
-
-**Activation is deliberately deferred.** The reusable is NOT yet named by the org ruleset
-as a required workflow, and it has no caller at all — so nothing is red while it waits.
-The precondition is ONE engine property: the knob must name a release that READS the
-routing-only `skill:` shape the org's manifests now declare (a `skill:` node carrying
-only its routing fields — name, family, owner, triggers). An engine whose plugin harness
-predates the spec#247 relaxation REJECTS that shape with `plugin kind:skill: plugin_input
-fails #SkillInput: #SkillInput.description: incomplete value !=""`, so a required gate at
-such a pin would redden every repo declaring it.
-
-Measured 2026-10-27, the knob's value of that day (`v2026.278.0912`) was such a pin:
-that release rejects a pristine shipping manifest declaring that shape, and a release
-carrying the relaxed harness (`plugin-harness-kind` v0.2026288.1214) accepts the same
-content. The knob must therefore name a release whose `plugin-harness-kind` is
-v0.2026288.1214 or later.
-
-The OTHER precondition — that the pin names a release carrying the schema-versioning
-removal, so the engine no longer demands the retired `version:` stamp — is DISCHARGED
-(measured 2026-10-27: a stamp-less manifest validates with "0 warnings, 0 errors"; the
-issue that carried it, `opencharly/.github#162`, is closed). Only the routing-only shape
-was outstanding at that reading, and the knob is one, so the remedy is one variable
-change:
-
-```console
-$ gh variable set CHARLY_VERSION --org opencharly \
-    --body <a release whose plugin-harness-kind is v0.2026288.1214 or later> \
-    --visibility all
-```
-
-`vars.CHARLY_VERSION` is also the org PR-validator's engine pin, so that one change moves
-the review engine for every repo as well — make it deliberately. Once the pin names such
-a release, the reusable may be named org-wide exactly as the validator is (a `workflows`
-ruleset rule pointing at a thin `candy-validate-required.yml` caller, or per-repo
-callers). Until then it is available for explicit opt-in and the retirement of the stale
-pins stands on its own (the deadlock is removed whether or not a new gate is required).
-
-Future org-wide defaults (issue templates, `CONTRIBUTING.md`, `SECURITY.md`) belong
-here too — one source, inherited everywhere.
 
 ## How the gate is installed in an org repo
 
@@ -291,7 +170,6 @@ repo**:
 | Native auto-merge (squash) | Armed by the validator on PASS; needs the per-repo setting `allow_auto_merge=true` (enforced by `scripts/org-ruleset.sh apply`). | nothing (the script sets it) |
 | Remote branch cleanup at merge | `delete_branch_on_merge=true` (enforced by the same script). | nothing |
 | CalVer tag + `CHANGELOG/<CalVer>.md` | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on `workflow_run` of `charly/pr-validator` + `push` to `main`) |
-| Candy/box manifest validation (`candy / validate`) | The org reusable `candy-validate.yml` (clones charly at `vars.CHARLY_VERSION`; skips repos with no `charly.yml`). No per-repo file. | nothing (an optional thin caller if a repo wants the check to run outside the org path) |
 | The repo's own build/deploy CI (a real gate) | — | the repo's `.github/workflows/` (e.g. `deploy.yml` where it is NOT the hand-rolled candy stub) |
 | **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, installed by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
 
@@ -493,7 +371,6 @@ Consequences a repo author must know:
 | Windows jobs (`windows-latest`) | GitHub-hosted | no Windows capacity exists |
 | macOS jobs (`xcode-27`) | GitHub-hosted | no macOS capacity exists |
 | Blacksmith testboxes | GitHub-hosted / Blacksmith | the `useblacksmith/*` actions need Blacksmith's service |
-| `candy-validate` | GitHub-hosted (for now) | builds charly with Go on every call; move it once the fleet has headroom, not before |
 
 **A hosted label cannot be captured by a self-hosted runner.** A job that says
 `runs-on: ubuntu-latest` (or `ubuntu-22.04`/`ubuntu-24.04`) is scheduled on GitHub-hosted
