@@ -62,14 +62,22 @@ permissions:
 jobs:
   detect:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The job's ceiling (opencharly/.github#338): the slowest of 18 successful runs took 18 min
+    # start to finish; 30 leaves headroom and still frees a hung runner.
+    timeout-minutes: 30
     steps:
       - name: Create bot token (charly-auto-merge App)
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # The detector scans every repository and comments org-wide, so this token is org-wide.
+          # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 

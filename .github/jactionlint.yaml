@@ -1,0 +1,10 @@
+# jactionlint — the workflow linter workflow-checks runs on every PR (opencharly/.github#338).
+#
+# The baseline records the findings the org's workflows carried when the linter was adopted;
+# a run fails only on a finding it does not record. It is DEBT, and it may only shrink: an entry
+# that matches nothing any more is an error, so the change that fixes a finding also deletes its
+# entry (`jactionlint --baseline-write`). Never grow it to land a new finding — fix the finding,
+# or, when it is accepted for good, write an ignore comment with its reason beside the line.
+baseline: auto
+rules:
+  unused-baseline-entry: error

@@ -13,6 +13,9 @@ on:
 jobs:
   tag-and-changelog:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
+    # The job's ceiling: a run measured 76 s at most (6 runs on opencharly/opencharly); a
+    # hung API call must not hold a runner for the 6 h default (opencharly/.github#338).
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: read
@@ -27,15 +30,17 @@ jobs:
       # Bot token for the protected-main CHANGELOG write. GITHUB_TOKEN
       # cannot write to branch-protected main (required checks apply), so
       # use the GitHub App token (preferred) with PAT fallback — the same
-      # pattern the org-wide pr-validator uses for its bot pushes.
+      # pattern the org-wide pr-validator uses for its bot pushes. The token is
+      # scoped to what the write needs: THIS repository only (no `owner:`, so the
+      # action defaults to the current repository) and `contents: write` only.
       - name: Create bot token (GitHub App)
         id: bot-token-app
         continue-on-error: true
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          permission-contents: write
 
       - name: Use PAT bot token
         id: bot-token-pat
@@ -339,9 +344,26 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      # The detector reads EVERY repository of the org and comments on a stalled PR wherever it
+      # is, so its token is org-wide — and carries only what the scan and the comment need.
+      - name: Create the stall detector's token (GitHub App, org-wide, read + comment)
+        id: bot-token-detector
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # The detector scans every repository and comments org-wide, so this token is org-wide.
+          # jactionlint ignore=github-app
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: write
+
       - name: Scan the org for silently stalled PRs and tell their owners
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ steps.bot-token-app.outputs.token || steps.bot-token-pat.outputs.token }}
+          GH_TOKEN: ${{ steps.bot-token-detector.outputs.token || steps.bot-token-pat.outputs.token }}
         run: bash .org-stall-detector/scripts/check-stalled-automerge.sh

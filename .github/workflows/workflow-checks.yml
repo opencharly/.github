@@ -8,9 +8,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR supersedes the older run (opencharly/.github#338).
+concurrency:
+  group: workflow-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   harness:
     name: workflow-checks
+    # The slowest of 19 successful runs took 168 s; a hung test must not hold a runner for 6 h.
+    timeout-minutes: 15
     # A FORK PR runs untrusted code. It never lands on the fleet: our runners are long-lived
     # and keep state between jobs, so a fork PR would execute attacker-controlled code on them.
     # Own-code PRs, pushes and dispatches take the fleet; a fork PR stays on GitHub-hosted.
@@ -21,6 +28,31 @@ jobs:
       GIT_CONFIG_VALUE_0: main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+      # Every workflow of the org, linted on every PR (opencharly/.github#338). Both tools are
+      # pinned by version AND checksum, and shellcheck is pinned too because its findings are part
+      # of the baseline: a run without it would judge a different set. The config file
+      # (.github/jactionlint.yaml) applies the baseline and makes a stale entry an error, so this
+      # step fails on a NEW finding and on a FIXED one whose entry was not deleted.
+      - name: Lint the org's workflows (jactionlint; the baseline may only shrink)
+        env:
+          JACTIONLINT_VERSION: "2.7.0"
+          JACTIONLINT_SHA256: a86405db17b2dd04c0b431d07da7c4cc3ff49f13f5b3c0f72d732d72af4bee7a
+          SHELLCHECK_VERSION: "0.11.0"
+          SHELLCHECK_SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/workflow-lint"
+          mkdir -p "$tools"
+          curl -fsSL -o "$tools/jactionlint.tar.gz" \
+            "https://github.com/jdx/jactionlint/releases/download/v${JACTIONLINT_VERSION}/jactionlint_${JACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${JACTIONLINT_SHA256}  $tools/jactionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/jactionlint.tar.gz" -C "$tools" jactionlint
+          curl -fsSL -o "$tools/shellcheck.tar.gz" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz"
+          echo "${SHELLCHECK_SHA256}  $tools/shellcheck.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/shellcheck.tar.gz" -C "$tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          PATH="$tools:$PATH" jactionlint --version
+          PATH="$tools:$PATH" jactionlint --baseline-check
       - name: "Run the image-build tag-derivation test (offline, extracted step text)"
         run: bash scripts/image-build-tag_test.sh
       - name: Run the org-ruleset owner-script test (offline, mock gh)
