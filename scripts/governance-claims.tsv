@@ -123,8 +123,8 @@ validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation
 validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure|an RCA naming the missed control
 validation_failure_rca	validator rulebook	action-review/rulebook/criteria/C1.md	require	names the MISSED CONTROL
 # Informing other sessions: post only to coordinate, and say a block on both threads (umbrella
-# AGENTS.md, "Claim and coordinate"). In the two alternations, the first branch is main's wording
-# and the second the wording of the guidance cutover, opencharly/opencharly#1439.
+# AGENTS.md, "Claim and coordinate"). Two rows accept either of two wordings of that rule; each
+# wording satisfies the claim.
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone|Write only to coordinate
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
 inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Report at every milestone.. with .STATUS.|Write only to coordinate; silence means all is well
