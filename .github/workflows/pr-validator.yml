@@ -332,8 +332,7 @@ jobs:
       # repository, so reading it needs no credential — and reading it with the
       # job's repo-scoped token would ask a question about token scope that the
       # arm does not need to ask. A plain clone leaves no credential in the
-      # checkout at all, and it is the mechanism this repo's own
-      # `candy-validate.yml` already uses to read the pinned charly source. The
+      # checkout at all. The
       # coverage in `scripts/retired-sweep-arm_test.sh` clones the same tag the
       # same way, so the thing under test and the thing that runs are one
       # mechanism.

@@ -14,11 +14,6 @@ Canonical files:
   `validate / validate` check).
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
   org-wide CalVer tag + `CHANGELOG/<CalVer>.md` on merge.
-- `.github/workflows/candy-validate.yml` — the ONE org-level candy/box manifest
-  gate (reusable `on: workflow_call`), run at the org variable
-  `vars.CHARLY_VERSION`; it skips cleanly when a repo has no `charly.yml`. It
-  replaces the retired class of hand-rolled per-repo candy gates
-  (`scripts/retire-per-repo-candy-gates.sh` deletes those).
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
   reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
