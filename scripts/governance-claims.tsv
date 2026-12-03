@@ -122,10 +122,12 @@ read_in_full	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	requ
 validation_failure_rca	umbrella AGENTS.md	AGENTS.md	require	RCA every validation failure
 validation_failure_rca	git-workflow skill source	.agents/skills/git-workflow/SKILL.md	require	RCA every validation failure|an RCA naming the missed control
 validation_failure_rca	validator rulebook	action-review/rulebook/criteria/C1.md	require	names the MISSED CONTROL
-# Keeping other sessions informed (umbrella AGENTS.md Part II #11).
-inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone
+# Informing other sessions: post only to coordinate, and say a block on both threads (umbrella
+# AGENTS.md, "Claim and coordinate"). Two rows accept either of two wordings of that rule; each
+# wording satisfies the claim.
+inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone|Write only to coordinate
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
-inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Report at every milestone.. with .STATUS.
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Report at every milestone.. with .STATUS.|Write only to coordinate; silence means all is well
 inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	A block is one act on both threads
 # The validator enforces only what the rulebook states (its check ids are AGENTS.md's table;
 # scripts/check-validator-rule-map.mjs in the umbrella asserts the id sets match).
