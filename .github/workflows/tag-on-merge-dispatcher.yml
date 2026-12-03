@@ -37,6 +37,10 @@ name: tag-on-merge
 # #10's gap was 3m03s and it tagged. A green run that silently tagged nothing
 # is the worst shape of this defect, so the bound now carries margin over the
 # slowest observed case, and the backstop above recovers what it still misses.
+# workflow_run runs with the default branch's code and a write token. That is the point here:
+# the dispatcher only LISTS and READS pull requests through the API (it checks out nothing the PR
+# wrote), and the tagger it calls writes CHANGELOG/tags from the merged default branch.
+# jactionlint ignore=dangerous-triggers
 on:
   workflow_run:
     workflows: ["charly/pr-validator"]
@@ -50,9 +54,14 @@ on:
     - cron: "*/30 * * * *"
 
 
-permissions:
-  contents: write
-  pull-requests: read
+# Granted per job, never workflow-wide (opencharly/.github#340).
+permissions: {}
+
+# ONE tagging run per repository at a time: two runs would race the same CHANGELOG/tag
+# writes. A queued duplicate is harmless to drop — every run sweeps the whole window.
+concurrency:
+  group: tag-on-merge-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
   wait-for-merge:
@@ -61,6 +70,10 @@ jobs:
       github.event_name == 'schedule' ||
       github.event.workflow_run.conclusion == 'success'
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    permissions:
+      pull-requests: read
+    # The probe's own bound is 20 minutes; the job's ceiling sits just above it.
+    timeout-minutes: 25
     steps:
       - name: Wait for triggering PR to merge (bounded readiness probe)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
@@ -106,5 +119,14 @@ jobs:
       github.event_name == 'schedule' ||
       github.event.workflow_run.conclusion == 'success'
     needs: wait-for-merge
+    permissions:
+      contents: write
+      pull-requests: read
+    # Callers track the main branch ON PURPOSE: a merge to the tagger is every repo's tagger.
+    # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/tag-on-merge.yml@main
-    secrets: inherit
+    # The three secrets the tagger reads, by name (opencharly/.github#340).
+    secrets:
+      CHARLY_AUTO_MERGE_APP_ID: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+      CHARLY_AUTO_MERGE_PRIVATE_KEY: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+      CHARLY_BOT_TOKEN: ${{ secrets.CHARLY_BOT_TOKEN }}

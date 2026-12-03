@@ -9,6 +9,15 @@ name: tag-on-merge
 
 on:
   workflow_call:
+    # The secrets this workflow reads, declared so a caller passes them by NAME rather than
+    # handing over every secret it holds (`secrets: inherit`, opencharly/.github#340).
+    secrets:
+      CHARLY_AUTO_MERGE_APP_ID:
+        required: false
+      CHARLY_AUTO_MERGE_PRIVATE_KEY:
+        required: false
+      CHARLY_BOT_TOKEN:
+        required: false
 
 jobs:
   tag-and-changelog:
