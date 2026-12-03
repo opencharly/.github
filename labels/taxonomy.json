@@ -3,7 +3,8 @@
   "org": "opencharly",
   "axes": [
     { "name": "category", "required": true, "single": true },
-    { "name": "type", "required": true, "single": true }
+    { "name": "type", "required": true, "single": true },
+    { "name": "basis", "required": true, "single": true }
   ],
   "labels": [
     {
@@ -53,7 +54,7 @@
       "axis": "type",
       "color": "B60205",
       "description": "A named defect in existing behavior; a violated rule of the rulebook or design.",
-      "test": "A named defect in existing behavior whose remedy corrects it, reproducible, latent, or non-deterministic, with a concrete wrong output; a silent omission of declared behavior; a stated requirement in the org rulebook or the normative design contract that the implementation (code, config, or skill) violates; or a new mechanism added to correct such a defect. The remedy need not be known at filing."
+      "test": "A named defect in existing behavior whose remedy corrects it, reproducible, latent, or non-deterministic, with a concrete wrong output; a silent omission of declared behavior; a stated requirement in the org rulebook or the normative design contract that the implementation (code, config, or skill) violates; an authored text that states something the tree does not do; or a new mechanism added to correct such a defect. The remedy need not be known at filing."
     },
     {
       "name": "type:feat",
@@ -80,8 +81,8 @@
       "name": "type:docs",
       "axis": "type",
       "color": "006B75",
-      "description": "Prose, Markdown, skill, or site only; a non-violation prose update.",
-      "test": "Every changed file is prose, Markdown, skill, or site; or the only semantic change is a prose-only field in a config/YAML; or a documentation comment inside a source file; except a design-contract amendment, which is design. A prose change documenting another capability is docs; a directly edited checked-in Markdown artifact is docs even if tooling computed its value, while editing the generator is that capability's type; regenerating a checked-in Markdown/skill projection is docs and non-prose generated output is chore. Prose that contradicts a stated org-rulebook, design-contract, or machine-contract requirement is fix, not docs; a non-violation prose update is docs. A prose surface that contradicts only the shipped implementation it documents is docs; a contradiction with a stated rule is fix."
+      "description": "Prose, Markdown, skill, or site only; an update that corrects no contradiction.",
+      "test": "Every changed file is prose, Markdown, skill, or site; or the only semantic change is a prose-only field in a config/YAML; or a documentation comment inside a source file; except a design-contract amendment, which is design. A prose change documenting another capability is docs; a directly edited checked-in Markdown artifact is docs even if tooling computed its value, while editing the generator is that capability's type; regenerating a checked-in Markdown/skill projection is docs and non-prose generated output is chore. Prose that contradicts a stated org-rulebook, design-contract, or machine-contract requirement is fix, not docs; a non-violation prose update is docs. A prose surface that contradicts the shipped implementation it documents violates the present-state rule and is fix; a prose update that corrects nothing is docs."
     },
     {
       "name": "type:chore",
@@ -89,6 +90,41 @@
       "color": "6E7781",
       "description": "No behavior/schema/prose change: deps, pins, CI, generated code, refactor.",
       "test": "No behavior, schema, or prose change: deps, pins, CI/format config, non-prose generated output (code/constants), pure code refactor, or a naming/class-contract cleanup with no behavior change. A stale dependency/version bump is chore unless a behavioral defect is named."
+    },
+    {
+      "name": "basis:design",
+      "axis": "basis",
+      "color": "5319E7",
+      "description": "Measured against DESIGN: a D-id, section or shape the tree contradicts or lacks.",
+      "test": "The issue cites a design requirement (a D-<AREA>-<n> id, a DESIGN.md section or a DESIGN.cue shape) that the tree contradicts or does not implement."
+    },
+    {
+      "name": "basis:rulebook",
+      "axis": "basis",
+      "color": "3D3D3D",
+      "description": "Measured against the rulebook: an AGENTS.md rule, a mandate or a skill is violated.",
+      "test": "The issue cites an org-rulebook rule or mandate, or a skill, that code, config, tooling or process violates."
+    },
+    {
+      "name": "basis:outdated",
+      "axis": "basis",
+      "color": "0EA5E9",
+      "description": "An authored text states something the current tree does not do.",
+      "test": "The issue quotes an authored text (doc, skill, rulebook, README, comment) that states a behaviour, command, path, name or shape the current tree does not have, with the output that contradicts it. It is always category:experience and type:fix; when the code is the wrong side the issue carries another basis."
+    },
+    {
+      "name": "basis:behavior",
+      "axis": "basis",
+      "color": "D93F0B",
+      "description": "An observed wrong or missing product behaviour; no normative text is cited.",
+      "test": "The issue names an observed wrong or missing product behaviour with a reproducing command, and cites no normative text."
+    },
+    {
+      "name": "basis:debt",
+      "axis": "basis",
+      "color": "C5DEF5",
+      "description": "Nothing stated is violated and no output is wrong: duplication, legacy, cleanup.",
+      "test": "None of the other values applies: no stated requirement is violated and no output is wrong: duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave."
     }
   ],
   "retired": [
@@ -117,7 +153,8 @@
   ],
   "forbidden_values": [
     "category:unclassified",
-    "type:unclassified"
+    "type:unclassified",
+    "basis:unclassified"
   ],
   "pr_label_allowlist": [
     "clawsweeper:*",
@@ -141,11 +178,19 @@
       "type:docs",
       "type:chore"
     ],
+    "basis_values": [
+      "basis:design",
+      "basis:rulebook",
+      "basis:outdated",
+      "basis:behavior",
+      "basis:debt"
+    ],
     "fields": [
       { "id": "category", "label": "Category", "kind": "dropdown", "required": true },
       { "id": "type", "label": "Type", "kind": "dropdown", "required": true },
+      { "id": "basis", "label": "Basis", "kind": "dropdown", "required": true },
       { "id": "remedy", "label": "Remedy / files the remedy will touch", "kind": "textarea", "required": true },
-      { "id": "cited", "label": "Cited design decision or org-rulebook rule (or none)", "kind": "input", "required": true }
+      { "id": "cited", "label": "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)", "kind": "input", "required": true }
     ]
   }
 }

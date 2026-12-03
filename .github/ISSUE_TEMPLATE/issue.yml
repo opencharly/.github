@@ -1,12 +1,12 @@
 name: Issue
-description: File an org-wide issue with exactly one category and one type.
+description: File an org-wide issue with exactly one category, one type and one basis.
 title: "[issue] "
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        Every issue carries exactly one category and one type. There is no fallback: if the evidence does not decide, improve the issue or split it.
+        Every issue carries exactly one category, one type and one basis. There is no fallback: if the evidence does not decide, improve the issue or split it.
   - type: dropdown
     id: category
     attributes:
@@ -35,6 +35,19 @@ body:
         - type:chore
     validations:
       required: true
+  - type: dropdown
+    id: basis
+    attributes:
+      label: Basis
+      description: What the issue is measured against; exactly one.
+      options:
+        - basis:design
+        - basis:rulebook
+        - basis:outdated
+        - basis:behavior
+        - basis:debt
+    validations:
+      required: true
   - type: textarea
     id: remedy
     attributes:
@@ -45,7 +58,7 @@ body:
   - type: input
     id: cited
     attributes:
-      label: Cited DESIGN D-id or AGENTS.md rule (or none)
-      description: For a violation, name the D-id or rule; otherwise write none.
+      label: Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)
+      description: What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none.
     validations:
       required: true

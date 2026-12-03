@@ -2,7 +2,7 @@ name: label-sync
 
 # Create/update the org-wide issue-label taxonomy in every non-archived repo.
 # The default is a DRY RUN; `apply` writes. The App token carries issues: write.
-# The 12 labels come from labels/taxonomy.json; there is no fallback value.
+# The labels come from labels/taxonomy.json; there is no fallback value.
 
 on:
   workflow_dispatch:
