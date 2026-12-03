@@ -13,6 +13,12 @@
 # (opencharly/.github#250). Add a row to protect a rule from drifting; a listed
 # surface edited out of compliance FAILS the gate.
 #
+# A row follows its CLAIM, not its file. When a change moves or deletes a listed surface,
+# its rows move in the same landing chain to the file that states the claim on BOTH the
+# umbrella's main and the changed tree, and this reconcile is run with --root on both
+# before either side lands: a pin wave advances this repo independently of the umbrella,
+# so a row that holds on only one side turns the other side's `verify` red.
+#
 claim	surface	path	kind	pattern
 footer_order	umbrella AGENTS.md	AGENTS.md	require	Agent:. FIRST
 footer_order	umbrella AGENTS.md	AGENTS.md	forbid	Assisted-by. trailer followed by a separate
