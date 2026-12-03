@@ -2,9 +2,9 @@
   "version": 1,
   "org": "opencharly",
   "axes": [
-    { "name": "category", "required": true, "single": true },
-    { "name": "type", "required": true, "single": true },
-    { "name": "basis", "required": true, "single": true }
+    { "name": "category", "required": true, "single": true, "form_description": "The work category; exactly one." },
+    { "name": "type", "required": true, "single": true, "form_description": "The remedy class; exactly one." },
+    { "name": "basis", "required": true, "single": true, "form_description": "What the issue is measured against; exactly one." }
   ],
   "labels": [
     {

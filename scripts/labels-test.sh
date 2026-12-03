@@ -95,6 +95,8 @@ case "$cmd" in
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
         elif [[ -n "$cited" ]]; then
           printf '{"title":"t","body":"### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\\n\\n%s\\n","labels":[]}\n' "$cited"
+        elif [[ "${2:-}" == 37 ]]; then
+          printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'
         elif [[ "${2:-}" == 34 ]]; then
           printf '{"title":"t","body":"### Cited\\n\\nDESIGN.cue #Deploy\\n","labels":[]}\n'
         else printf '{"title":"t","body":"Amend DESIGN.md to add the rule","labels":["category:runtime","type:fix"]}\n'; fi
@@ -322,8 +324,18 @@ capture audit --repo repo1
 if [[ $RC -eq 0 ]] || ! grep -q 'label on an axis taxonomy.json does not declare: scope:x' <<<"$OUT"; then
   fail "a label on an undeclared axis must be refused: $OUT"
 fi
+# A fourth axis is a taxonomy edit only: render emits its dropdown and names it in the intro.
+jq '.axes += [{"name":"scope","required":true,"single":true,"form_description":"The scope; exactly one."}]
+    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"x"},
+                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"y"}]
+    | .issue_form.scope_values = ["scope:x","scope:y"]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
+capture render --out "$STATE/issue4.yml"
+[[ $RC -eq 0 ]] || fail "render must accept a fourth declared axis: $OUT"
+grep -q '^    id: scope$' "$STATE/issue4.yml" || fail "render must emit a dropdown for a fourth axis declared only in the taxonomy"
+grep -q '^        - scope:x$' "$STATE/issue4.yml" || fail "the fourth axis's options must come from its form list"
+grep -q 'one category, one type, one basis and one scope' "$STATE/issue4.yml" || fail "the form's intro must name every declared axis"
 cp "$STATE/taxonomy.good" "$STATE/repo/labels/taxonomy.json"
-echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused"
+echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused, and a fourth axis renders with no script edit"
 
 # 10c. explain proposes the basis from what the issue cites — run, not grepped.
 for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading' '36 request a feature request'; do
@@ -349,6 +361,10 @@ capture verify-close opencharly/repo1#99 opencharly/repo1#10
 [[ $RC -ne 0 ]] || fail "a category mismatch must exit non-zero"
 grep -q 'MISMATCH' <<<"$OUT" || fail "a category mismatch must be named: $OUT"
 echo "ok   verify-close reds on a category mismatch"
+# 11b. a new-repository issue is closed by a feat or chore PR, never a fix (the mock PR is "fix: x").
+capture verify-close opencharly/repo1#99 opencharly/repo1#37
+grep -q "PR subject type 'fix' does not match issue type 'type:repo'" <<<"$OUT" || fail "a type:repo issue closed by a fix PR must be a mismatch: $OUT"
+echo "ok   verify-close holds a type:repo issue to a feat or chore PR"
 
 # 12. explain resolves a DESIGN amendment to runtime + design.
 capture explain opencharly/repo1#10

@@ -19,7 +19,8 @@ Canonical files:
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: three closed axes, exactly one `category:`, one
   `type:` and one `basis:` per issue, no fallback value. The axes are declared in
-  `taxonomy.json` and the script iterates them. The rules are generic (no repository names,
+  `taxonomy.json`; sync, audit, form application and render iterate them, and only the
+  per-axis proposals, `verify-close`'s type map and the `audit --json` field names name an axis. The rules are generic (no repository names,
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
   The sync/audit/classify/apply/retire/render/verify-close/sample/explain verbs live
   in the ONE script; its offline mock-`gh` test is `scripts/labels-test.sh`. The

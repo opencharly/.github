@@ -319,7 +319,10 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
 the issue is measured against — so a label combination such as `basis:design type:fix` or
 `basis:outdated` is an exact, queryable work order. The axes are declared once, in
-`taxonomy.json`; `scripts/labels.sh` iterates them.
+`taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
+a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
+`classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
+of `audit --json` — names its axis.
 
 `labels/category-rules.json` records the **generic** path/action evidence the
 classifier uses. It contains **no repository names and no repo→category defaults**:

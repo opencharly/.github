@@ -110,8 +110,9 @@ active_repos() {
   printf '%s\n' "$rows" | awk -F'\t' '$2 == "false" { print $1 }' | sort | select_repos "$allow"
 }
 
-# The axes the taxonomy declares, and the ones every issue must carry. The verbs iterate
-# these, so an axis is added in taxonomy.json and nowhere else.
+# The axes the taxonomy declares, and the ones every issue must carry. Sync, audit, form
+# application and render iterate these, so an axis is added in taxonomy.json; a per-axis
+# proposer (classify, explain) is added beside it only when the axis should be proposed.
 spec_axes()          { jq -r '.axes[].name' "$SPEC"; }
 spec_required_axes() { jq -r '.axes[] | select(.required) | .name' "$SPEC"; }
 # The form heading of an axis: its name, capitalised (category -> Category).
@@ -645,43 +646,32 @@ cmd_render() {
     shift
   done
   mkdir -p "$(dirname "$out")"
+  # "one category, one type and one basis" — from the declared axes, in order.
+  local axes_phrase
+  axes_phrase="$(spec_axes | sed 's/^/one /' | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   {
     printf 'name: Issue\n'
-    printf 'description: File an org-wide issue with exactly one category, one type and one basis.\n'
+    printf 'description: File an org-wide issue with exactly %s.\n' "$axes_phrase"
     printf 'title: "[issue] "\n'
     printf 'labels: []\n'
     printf 'body:\n'
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
-    printf '        Every issue carries exactly one category, one type and one basis. There is no fallback: if the evidence does not decide, improve the issue or split it.\n'
-    printf '  - type: dropdown\n'
-    printf '    id: category\n'
-    printf '    attributes:\n'
-    printf '      label: Category\n'
-    printf '      description: The work category; exactly one.\n'
-    printf '      options:\n'
-    jq -r '.issue_form.category_values[] | "        - " + .' "$SPEC"
-    printf '    validations:\n'
-    printf '      required: true\n'
-    printf '  - type: dropdown\n'
-    printf '    id: type\n'
-    printf '    attributes:\n'
-    printf '      label: Type\n'
-    printf '      description: The remedy class; exactly one.\n'
-    printf '      options:\n'
-    jq -r '.issue_form.type_values[] | "        - " + .' "$SPEC"
-    printf '    validations:\n'
-    printf '      required: true\n'
-    printf '  - type: dropdown\n'
-    printf '    id: basis\n'
-    printf '    attributes:\n'
-    printf '      label: Basis\n'
-    printf '      description: What the issue is measured against; exactly one.\n'
-    printf '      options:\n'
-    jq -r '.issue_form.basis_values[] | "        - " + .' "$SPEC"
-    printf '    validations:\n'
-    printf '      required: true\n'
+    printf '        Every issue carries exactly %s. There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase"
+    # One dropdown per declared axis, in the taxonomy's order: a new axis is a taxonomy edit.
+    local axis
+    while IFS= read -r axis; do
+      printf '  - type: dropdown\n'
+      printf '    id: %s\n' "$axis"
+      printf '    attributes:\n'
+      printf '      label: %s\n' "$(axis_heading "$axis")"
+      printf '      description: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .form_description // ""' "$SPEC")"
+      printf '      options:\n'
+      jq -r --arg a "$axis" '.issue_form[$a + "_values"][] | "        - " + .' "$SPEC"
+      printf '    validations:\n'
+      printf '      required: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .required' "$SPEC")"
+    done < <(spec_axes)
     printf '  - type: textarea\n'
     printf '    id: remedy\n'
     printf '    attributes:\n'
@@ -761,6 +751,7 @@ verify_close_one() {
   case "$itype" in
     type:fix)   expect='fix' ;;
     type:feat)  expect='feat' ;;
+    type:repo)  expect='feat|chore' ;;
     type:docs)  expect='docs' ;;
     type:chore) expect='chore|ci|refactor|test' ;;
     type:design) expect='design|docs|feat|fix' ;;
