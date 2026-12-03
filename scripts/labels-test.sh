@@ -83,7 +83,19 @@ case "$cmd" in
         fi
         printf '1\n'; exit 0 ;;
       view)
+        # The issue number selects the body: 31-34 carry a Cited value for the basis proposal.
+        cited=""
+        case "${2:-}" in
+          31) cited='D-CORE-3' ;;
+          32) cited='AGENTS.md C5' ;;
+          33) cited='none' ;;
+          35) cited='none; the last path it names is zz-unmapped/notes.txt' ;;
+        esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
+        elif [[ -n "$cited" ]]; then
+          printf '{"title":"t","body":"### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\\n\\n%s\\n","labels":[]}\n' "$cited"
+        elif [[ "${2:-}" == 34 ]]; then
+          printf '{"title":"t","body":"### Cited\\n\\nDESIGN.cue #Deploy\\n","labels":[]}\n'
         else printf '{"title":"t","body":"Amend DESIGN.md to add the rule","labels":["category:runtime","type:fix"]}\n'; fi
         exit 0 ;;
     esac ;;
@@ -312,8 +324,19 @@ fi
 cp "$STATE/taxonomy.good" "$STATE/repo/labels/taxonomy.json"
 echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused"
 
-# 10c. explain proposes the basis from what the issue cites.
-grep -q 'propose_basis' "$STATE/repo/scripts/labels.sh" || fail "explain must propose a basis"
+# 10c. explain proposes the basis from what the issue cites — run, not grepped.
+for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading'; do
+  read -r num want why <<<"$case_"
+  capture explain "opencharly/repo1#$num"
+  [[ $RC -eq 0 ]] || fail "explain must succeed for #$num: $OUT"
+  grep -qxF "basis:    $want" <<<"$OUT" || fail "an issue citing $why must propose basis $want: $OUT"
+done
+echo "ok   explain proposes design for a D-id or a DESIGN shape, rulebook for a rule, and no value when nothing normative is cited"
+# 10d. explain exits 0 when its answer is printed, whatever the last path maps to.
+capture explain opencharly/repo1#35
+[[ $RC -eq 0 ]] || fail "explain must exit 0 when the last path it names maps to no category (rc=$RC): $OUT"
+grep -q 'zz-unmapped/notes.txt' <<<"$OUT" || fail "the fixture must reach the path loop with an unmapped last path: $OUT"
+echo "ok   explain exits 0 when the last path it names maps to no category"
 
 # 11. verify-close reds when the PR paths do not match the issue category.
 capture verify-close opencharly/repo1#99 opencharly/repo1#10

@@ -912,7 +912,7 @@ cmd_explain() {
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
     c="$(map_path_category "$p")"
-    [[ -n "$c" ]] && say "  $p -> $c"
+    if [[ -n "$c" ]]; then say "  $p -> $c"; fi
   done <<<"$paths"
 }
 
