@@ -297,9 +297,12 @@ case "$mode" in
       exit 1
     fi
 
+    # A fork's OWN rulesets only: the repo endpoint also returns the rulesets the fork inherits
+    # from the org (includes_parents defaults to true), ruleset B among them, and B is the fork
+    # gate this script maintains, never a repo ruleset to remove (opencharly/.github#357).
     for entry in "${forks[@]+"${forks[@]}"}"; do
       repo="${entry%%$'\t'*}"; fdefault="${entry##*$'\t'}"
-      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets" --jq '.[].id')" \
+      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets?includes_parents=false" --jq '.[].id')" \
         || { echo "FATAL: $repo repo-rulesets read failed" >&2; exit 1; }
       fork_ruleset_ids=()
       [[ -n "$fork_ruleset_ids_raw" ]] && mapfile -t fork_ruleset_ids <<<"$fork_ruleset_ids_raw"
@@ -428,7 +431,7 @@ case "$mode" in
         main|master|stable) ;;
         *) echo "$repo: default branch '$fdefault' is not main/master/stable — the ~DEFAULT_BRANCH fork gate cannot be trusted" >&2; fail=1 ;;
       esac
-      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets" --jq '.[].id')" \
+      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets?includes_parents=false" --jq '.[].id')" \
         || { echo "FATAL: $repo repo-rulesets read failed" >&2; fail=1; fork_ruleset_ids_raw=""; }
       fork_ruleset_ids=()
       [[ -n "$fork_ruleset_ids_raw" ]] && mapfile -t fork_ruleset_ids <<<"$fork_ruleset_ids_raw"

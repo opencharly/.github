@@ -211,11 +211,14 @@ JSON
       printf '%s\n' "$v" >"$STATE/set_${k}_$repo"; printf 'PATCH %s %s\n' "$repo" "$k" >>"$STATE/transcript"; printf '%s\n' "$v"
       return
     fi
-    if [[ "$path" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
+    if [[ "${path%%\?*}" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
       if [[ -f "$STATE/forkrules_$repo" ]]; then
         # The caller's `--jq` is `.[].id`, so the mock returns the POST-JQ value: one id
         # per line (the mock does not run jq for the caller).
         for spec in $(cat "$STATE/forkrules_$repo"); do printf '%s\n' "${spec%%:*}"; done
+        # Like GitHub, the endpoint ALSO returns the org ruleset a fork inherits (777, ruleset
+        # B) unless the query excludes parents (opencharly/.github#357).
+        [[ "$path" == *includes_parents=false* ]] || printf '777\n'
         return 0
       fi
       if [[ "$(cat "$STATE/ruleset_$repo" 2>/dev/null)" == present ]]; then printf '99\n'; fi
@@ -471,6 +474,7 @@ jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" 
 grep -q 'PATCH fork-a allow_auto_merge' "$STATE/transcript" || { echo "FAIL: fork allow_auto_merge not enabled" >&2; exit 1; }
 grep -q 'PATCH fork-b delete_branch_on_merge' "$STATE/transcript" || { echo "FAIL: fork delete_branch_on_merge not enabled" >&2; exit 1; }
 grep -q 'deleted fork-a ruleset 901' "$STATE/transcript" || { echo "FAIL: fork branch repo ruleset not removed" >&2; exit 1; }
+grep -q 'ruleset 777' "$STATE/transcript" && { echo "FAIL: the inherited org fork ruleset (777) must never be deleted through a fork (opencharly/.github#357)" >&2; exit 1; }
 grep -q 'removed legacy branch protection on stable' "$STATE/forkapply.out" \
   || { echo "FAIL: legacy protection must be removed on the fork's DEFAULT branch" >&2; exit 1; }
 grep -q 'keeping tag-target repo ruleset 902' "$STATE/forkapply.out" \
