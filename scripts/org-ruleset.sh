@@ -129,7 +129,8 @@ apply_repo_settings() {
   done <<<"$current"
   [[ ${#fields[@]} -gt 0 ]] || return 0
   gh api --method PATCH "repos/$ORG/$repo" "${fields[@]}" >/dev/null
-  printf '%s: set %s\n' "$repo" "${changes[@]}"
+  local change
+  for change in "${changes[@]}"; do echo "$repo: set $change"; done
 }
 
 verify_repo_settings() {

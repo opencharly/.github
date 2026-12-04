@@ -309,8 +309,10 @@ n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
 # still travel together: apply sends the title's target beside the message, in one PATCH.
 printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_beta"
 printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+# A second field drifts too, so the run reports TWO changes for beta in its log.
+printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
 : >"$STATE/transcript"
-OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/msgonly.err" \
+OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >"$STATE/msgonly.out" 2>"$STATE/msgonly.err" \
   || { echo "FAIL: apply must succeed on a message-only squash drift — $(cat "$STATE/msgonly.err")" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] \
   || { echo "FAIL: a message-only drift must end at PR_BODY" >&2; exit 1; }
@@ -318,6 +320,12 @@ grep -qx 'PATCH beta squash_merge_commit_title' "$STATE/transcript" \
   || { echo "FAIL: a message-only drift must send the title's target in the same PATCH" >&2; exit 1; }
 n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
 [[ "$n_patch" == 1 ]] || { echo "FAIL: a message-only drift must be ONE PATCH (made $n_patch)" >&2; exit 1; }
+# The log is one line per change that was made, never a reused format: exactly these two.
+want_log="$(printf '%s\n' 'beta: set allow_auto_merge=true (was false)' 'beta: set squash_merge_commit_message=PR_BODY (was COMMIT_MESSAGES)')"
+got_log="$(grep '^beta: set ' "$STATE/msgonly.out" || true)"
+[[ "$got_log" == "$want_log" ]] || { echo "FAIL: apply must log one line per change — got: $got_log" >&2; exit 1; }
+[[ "$(grep -c ': set ' "$STATE/msgonly.out" || true)" == 2 ]] \
+  || { echo "FAIL: apply must log exactly the changes it made — $(cat "$STATE/msgonly.out")" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_title_beta")" == PR_TITLE ]] || { echo "FAIL: beta squash title not PR_TITLE" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
