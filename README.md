@@ -10,8 +10,9 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   the exact evidence the fresh `pr-validator` validator needs: the change-class
   C11 gate + pasted output, whether the changed code path ran live (which caps
   the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 12
-  closed labels, exactly one `category:` and one `type:` per issue, with the
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 19
+  closed labels on three axes, exactly one `category:`, one `type:` and one
+  `basis:` per issue, with the
   sync/audit/classify/apply/retire/render/verify-close/sample/explain tooling and
   its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
