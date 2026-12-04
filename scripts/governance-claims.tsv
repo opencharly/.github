@@ -125,10 +125,16 @@ validation_failure_rca	validator rulebook	action-review/rulebook/criteria/C1.md	
 # Informing other sessions: post only to coordinate, and say a block on both threads (umbrella
 # AGENTS.md, "Claim and coordinate"). Two rows accept either of two wordings of that rule; each
 # wording satisfies the claim.
-inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Post .STATUS. at every milestone|Write only to coordinate
+inform_sessions	umbrella AGENTS.md	AGENTS.md	require	Write only to coordinate
 inform_sessions	umbrella AGENTS.md	AGENTS.md	require	HOLDING. if you are the blocking side
-inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Report at every milestone.. with .STATUS.|Write only to coordinate; silence means all is well
+inform_sessions	umbrella AGENTS.md	AGENTS.md	require	post an acknowledgement, .read, nothing for me.
+inform_sessions	umbrella AGENTS.md	AGENTS.md	require	then .From:. your slug, one .To:. line per session
+inform_sessions	umbrella AGENTS.md	AGENTS.md	forbid	Post .STATUS. at every milestone
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Write only to coordinate; silence means all is well
 inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	A block is one act on both threads
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	Never post an acknowledgement, .read, nothing for me.
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	require	.From:. your slug; one .To:. line per session
+inform_sessions	coordination skill source	.agents/skills/coordination/SKILL.md	forbid	Report at every milestone
 # The validator enforces only what the rulebook states (its check ids are AGENTS.md's table;
 # scripts/check-validator-rule-map.mjs in the umbrella asserts the id sets match).
 validator_enforces	umbrella AGENTS.md	AGENTS.md	require	enforces this rulebook; it never instructs
