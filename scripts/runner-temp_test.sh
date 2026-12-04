@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# runner-temp_test.sh — no org workflow keeps job state at a fixed /tmp path (opencharly/.github#364).
+# runner-temp_test.sh — no org workflow keeps job state at a fixed /tmp path.
 #
-# Several runner instances share one host and its /tmp (charly-ci-qo-1 … -4), so a fixed path is
-# shared by every job that runs there at the same time: one job's `rm -rf /tmp/charly-src` deleted
-# another's checkout, and two reviews would read each other's /tmp/review.txt. Job state belongs in
-# $RUNNER_TEMP (`runner.temp` in an expression), which each runner instance owns and empties per job.
+# Several runner instances share one host and its /tmp, so a fixed path is shared by every job that
+# runs there at the same time: a job's `rm -rf /tmp/<dir>` deletes another job's checkout, and two
+# concurrent reviews read each other's output file. Job state belongs in $RUNNER_TEMP (`runner.temp`
+# in an expression), which each runner instance owns and empties per job.
 #
 # The check reads every workflow's non-comment lines and fails on any `/tmp/<name>`. A fixture with
 # a fixed path proves the scan fires, and one with $RUNNER_TEMP proves it stays green.
@@ -25,7 +25,7 @@ printf '      - run: |\n          # /tmp/old is named in a comment only\n       
 
 found="$(scan .github/workflows/*.yml)"
 if [[ -n "$found" ]]; then
-  echo "FAIL: a workflow keeps job state at a fixed /tmp path; use \$RUNNER_TEMP (opencharly/.github#364):" >&2
+  echo "FAIL: a workflow keeps job state at a fixed /tmp path; use \$RUNNER_TEMP, which each runner instance owns:" >&2
   printf '%s\n' "$found" >&2
   exit 1
 fi
