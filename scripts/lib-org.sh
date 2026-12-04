@@ -118,7 +118,7 @@ discover_membership() {
 # WHY THIS MUST BE ENUMERATED AT ALL. The target set is derived from
 # `defaultBranchRef == "main"` and the exclude set is its complement, so a repo that
 # keeps a non-`main` default drops out of the org gate silently: no required
-# `validate / validate` check, no CalVer tag, no CHANGELOG — and the verify loop, which
+# `validate / validate` check, no CalVer tag — and the verify loop, which
 # iterates the TARGET set, can never notice (opencharly/.github#180, measured live:
 # `opencharly/plugin-task-old-16365` reports 0 rules on `main` where `charly` reports 5).
 #

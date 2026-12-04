@@ -13,7 +13,7 @@ Canonical files:
   (a fresh independent `charly review`; `Verdict: PASS|BLOCK`; the required
   `validate / validate` check).
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
-  org-wide CalVer tag + `CHANGELOG/<CalVer>.md` on merge.
+  org-wide CalVer tag at every merge commit.
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
   reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
@@ -145,8 +145,9 @@ Canonical files:
 - PR-only. Every change lands through a pull request; the org-required
   `charly/pr-validator` validates the diff and body and arms native auto-merge on
   PASS. Direct pushes to `main` are blocked.
-- History lives in `CHANGELOG/` (written by `tag-on-merge` at merge time); the PR
-  body IS the changelog.
+- History is `git log` on the default branch: one squash commit per PR, whose
+  message is the PR title and body (`squash_merge_commit_message=PR_BODY`, enforced
+  by `scripts/org-ruleset.sh`), at its CalVer tag. No repository keeps a `CHANGELOG/`.
 - The authoritative rulebook is the umbrella `AGENTS.md` in
   `opencharly/opencharly` and `charly/AGENTS.md` in the charly repo. Do not
   restate its rules here.

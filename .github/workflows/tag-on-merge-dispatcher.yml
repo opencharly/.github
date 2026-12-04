@@ -39,7 +39,7 @@ name: tag-on-merge
 # slowest observed case, and the backstop above recovers what it still misses.
 # workflow_run runs with the default branch's code and a write token. That is the point here:
 # the dispatcher only LISTS and READS pull requests through the API (it checks out nothing the PR
-# wrote), and the tagger it calls writes CHANGELOG/tags from the merged default branch.
+# wrote), and the tagger it calls creates tags at merge commits of the default branch.
 # jactionlint ignore=dangerous-triggers
 on:
   workflow_run:
@@ -57,7 +57,7 @@ on:
 # Granted per job, never workflow-wide (opencharly/.github#340).
 permissions: {}
 
-# ONE tagging run per repository at a time: two runs would race the same CHANGELOG/tag
+# ONE tagging run per repository at a time: two runs would race the same tag
 # writes. A queued duplicate is harmless to drop — every run sweeps the whole window.
 concurrency:
   group: tag-on-merge-${{ github.repository }}
