@@ -208,16 +208,23 @@ JSON
       return
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == PATCH ]]; then
-      # `-f <key>=<value>`: record it, and refuse a combination GitHub refuses (a PR_BODY
-      # message needs a PR_TITLE title), so the table's ORDER is under test.
-      local kv
-      kv="$(grep -oE -- '-f [a-z_]+=[A-Za-z_]+' <<<"$raw" | head -n1)"; kv="${kv#-f }"
-      local k="${kv%%=*}" v="${kv#*=}"
-      if [[ "$k" == squash_merge_commit_message && "$v" == PR_BODY ]] \
-        && [[ "$(cat "$STATE/set_squash_merge_commit_title_$repo" 2>/dev/null || echo COMMIT_OR_PR_TITLE)" != PR_TITLE ]]; then
-        echo "mock gh: HTTP 422 squash_merge_commit_message=PR_BODY needs squash_merge_commit_title=PR_TITLE" >&2; return 1
+      # Every `-f <key>=<value>` of ONE call is applied together. Like GitHub, a PATCH that
+      # carries a squash message other than COMMIT_MESSAGES WITHOUT a title in the same
+      # call is validated against the title's default and refused (HTTP 422,
+      # invalid_squash_commit_setting_combo), whatever title is stored.
+      local kvs kv k v
+      kvs="$(grep -oE -- '-f [a-z_]+=[A-Za-z_]+' <<<"$raw" | sed 's/^-f //')"
+      if grep -q '^squash_merge_commit_message=' <<<"$kvs" \
+        && ! grep -q '^squash_merge_commit_message=COMMIT_MESSAGES$' <<<"$kvs" \
+        && ! grep -q '^squash_merge_commit_title=' <<<"$kvs"; then
+        echo "mock gh: HTTP 422 invalid_squash_commit_setting_combo (a squash message PATCHed without its title)" >&2; return 1
       fi
-      printf '%s\n' "$v" >"$STATE/set_${k}_$repo"; printf 'PATCH %s %s\n' "$repo" "$k" >>"$STATE/transcript"; printf '%s\n' "$v"
+      printf 'PATCHCALL %s\n' "$repo" >>"$STATE/transcript"
+      while read -r kv; do
+        [[ -n "$kv" ]] || continue
+        k="${kv%%=*}" v="${kv#*=}"
+        printf '%s\n' "$v" >"$STATE/set_${k}_$repo"; printf 'PATCH %s %s\n' "$repo" "$k" >>"$STATE/transcript"
+      done <<<"$kvs"
       return
     fi
     if [[ "${path%%\?*}" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
@@ -292,8 +299,33 @@ grep -q 'PATCH beta allow_auto_merge'       "$STATE/transcript" || { echo "FAIL:
 [[ "$(cat "$STATE/set_allow_auto_merge_beta")" == true ]] || { echo "FAIL: beta auto-merge state not true" >&2; exit 1; }
 grep -q 'PATCH beta delete_branch_on_merge'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
 [[ "$(cat "$STATE/set_delete_branch_on_merge_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
-# The squash commit is the record of the merge (opencharly/opencharly#1464): apply sets the
-# title BEFORE the message (the mock refuses PR_BODY under COMMIT_OR_PR_TITLE, as GitHub does).
+# The squash commit is the record of the merge: apply sends every differing setting of a
+# repository in ONE PATCH (the mock refuses a message PATCHed without its title, as GitHub does).
+n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
+[[ "$n_patch" == 1 ]] || { echo "FAIL: apply must PATCH beta's settings in ONE call (made $n_patch)" >&2; exit 1; }
+
+# MESSAGE-ONLY drift: the stored title is already PR_TITLE and only the message differs — the
+# state a run that set the title and died on the message leaves behind. The squash pair must
+# still travel together: apply sends the title's target beside the message, in one PATCH.
+printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_beta"
+printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+# A second field drifts too, so the run reports TWO changes for beta in its log.
+printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
+: >"$STATE/transcript"
+OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >"$STATE/msgonly.out" 2>"$STATE/msgonly.err" \
+  || { echo "FAIL: apply must succeed on a message-only squash drift — $(cat "$STATE/msgonly.err")" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] \
+  || { echo "FAIL: a message-only drift must end at PR_BODY" >&2; exit 1; }
+grep -qx 'PATCH beta squash_merge_commit_title' "$STATE/transcript" \
+  || { echo "FAIL: a message-only drift must send the title's target in the same PATCH" >&2; exit 1; }
+n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
+[[ "$n_patch" == 1 ]] || { echo "FAIL: a message-only drift must be ONE PATCH (made $n_patch)" >&2; exit 1; }
+# The log is one line per change that was made, never a reused format: exactly these two.
+want_log="$(printf '%s\n' 'beta: set allow_auto_merge=true (was false)' 'beta: set squash_merge_commit_message=PR_BODY (was COMMIT_MESSAGES)')"
+got_log="$(grep '^beta: set ' "$STATE/msgonly.out" || true)"
+[[ "$got_log" == "$want_log" ]] || { echo "FAIL: apply must log one line per change — got: $got_log" >&2; exit 1; }
+[[ "$(grep -c ': set ' "$STATE/msgonly.out" || true)" == 2 ]] \
+  || { echo "FAIL: apply must log exactly the changes it made — $(cat "$STATE/msgonly.out")" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_title_beta")" == PR_TITLE ]] || { echo "FAIL: beta squash title not PR_TITLE" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
