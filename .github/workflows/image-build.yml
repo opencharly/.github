@@ -133,15 +133,15 @@ jobs:
         env:
           CHARLY_VERSION: ${{ vars.CHARLY_VERSION }}
         run: |
-          rm -rf /tmp/charly-src
+          rm -rf "$RUNNER_TEMP/charly-src"
           git clone --depth 1 --branch "${CHARLY_VERSION}" \
-            https://github.com/opencharly/charly.git /tmp/charly-src
+            https://github.com/opencharly/charly.git "$RUNNER_TEMP/charly-src"
 
       - name: Set up Go (the engine is a Go build)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0, node24
         with:
-          go-version-file: /tmp/charly-src/charly/go.mod
-          cache-dependency-path: /tmp/charly-src/charly/go.sum
+          go-version-file: ${{ runner.temp }}/charly-src/charly/go.mod
+          cache-dependency-path: ${{ runner.temp }}/charly-src/charly/go.sum
           # THE CACHE IS GITHUB-HOSTED ONLY (opencharly/.github#324). setup-go's cache
           # tars GOMODCACHE + GOCACHE in its post step. On a persistent self-hosted
           # runner those directories already survive between jobs, so the save
@@ -153,7 +153,7 @@ jobs:
 
       - name: Build the engine
         run: |
-          cd /tmp/charly-src
+          cd "$RUNNER_TEMP/charly-src"
           ./scripts/bootstrap-charly.sh
           ./bin/charly version
 
@@ -282,7 +282,7 @@ jobs:
           REPO_NAME: ${{ github.event.repository.name }}
           IMAGE_TAG: ${{ steps.tag.outputs.tag }}
           PUSH_INPUT: ${{ inputs.push }}
-          CHARLY_BIN: /tmp/charly-src/bin/charly
+          CHARLY_BIN: ${{ runner.temp }}/charly-src/bin/charly
         run: |
           # EVERY input is an environment variable, never a GitHub expression in the body: that is
           # what lets scripts/image-build-tag_test.sh extract this step's SHIPPED text and drive it

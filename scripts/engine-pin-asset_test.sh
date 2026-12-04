@@ -166,7 +166,7 @@ run_ensure() {
 # (the required check stays RED); the body is its product.
 run_gate() {
   local label="$1" src="$2" rc=0
-  rm -f /tmp/inconclusive-comment.md
+  rm -f "$STATE/inconclusive-comment.md"
   ENGINE_UNRESOLVED=true \
   PIN_TAG="$TAG" PIN_FROM="vars.CHARLY_VERSION" \
   RELEASE_STATE="$(kv "$src" release_state)" \
@@ -177,13 +177,13 @@ run_gate() {
   ASSET_FORM="$(kv "$src" asset_form)" \
   INCONCLUSIVE_INFRA=true INCONCLUSIVE_CLASS="" PROVIDER_UNANSWERED="" \
   PROVIDER_ERROR="" ENGINE_DEFECTIVE="" DISCARDED_VERDICT="" REVIEW_RC="" \
-  ENGINE_TERMINAL="" ENGINE_REQUEST="" GH_TOKEN="fixture-token" PR_NUMBER=1 REPO=o/r \
+  RUNNER_TEMP="$STATE" ENGINE_TERMINAL="" ENGINE_REQUEST="" GH_TOKEN="fixture-token" PR_NUMBER=1 REPO=o/r \
     bash -e -o pipefail "$STATE/gate.sh" > "$STATE/$label.gate.log" 2>&1 || rc=$?
   [[ "$rc" -eq 3 ]] \
     || { cat "$STATE/$label.gate.log"; fail "the gate step did not exit 3 on an unobtainable engine (got $rc)"; }
-  [[ -s /tmp/inconclusive-comment.md ]] \
+  [[ -s "$STATE/inconclusive-comment.md" ]] \
     || fail "the gate step posted no comment body"
-  cp /tmp/inconclusive-comment.md "$STATE/$label.comment.md"
+  cp "$STATE/inconclusive-comment.md" "$STATE/$label.comment.md"
 }
 kv() { sed -n "s/^$2=//p" "$1" | tail -1; }
 expect() {  # expect <file> <literal> <what>
