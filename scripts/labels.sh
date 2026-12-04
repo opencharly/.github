@@ -166,7 +166,12 @@ extract_paths() {
 # Paths first; only when no path decides, the generic action keywords. The repository
 # name is NEVER consulted, so a new or future repository needs no rule change.
 propose_category() {
-  local body="$1" p c uniq actions
+  local body="$1" p c uniq actions given
+  given="$(form_value "$body" Category)"
+  case "$given" in
+    category:runtime|category:delivery|category:verification|category:experience|category:governance|category:hygiene)
+      printf '%s\n' "${given#category:}"; return 0 ;;
+  esac
   local -a cats=()
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
@@ -187,7 +192,12 @@ propose_category() {
 
 # propose_type <repo> <body> — the mechanical type signals, or ? when nothing decides.
 propose_type() {
-  local body="$1" paths="$2" p all_prose=1 all_spec=1
+  local body="$1" paths="$2" p all_prose=1 all_spec=1 given
+  given="$(form_value "$body" Type)"
+  case "$given" in
+    type:fix|type:repo|type:feat|type:design|type:spec|type:docs|type:chore)
+      printf '%s\n' "${given#type:}"; return 0 ;;
+  esac
   if [[ -z "$paths" ]]; then all_prose=0; all_spec=0; fi
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
@@ -457,8 +467,15 @@ cmd_audit() {
   return 0
 }
 
+# existing_axis_label <issue-json> <axis> — the issue's current label on that axis, or
+# empty. A non-canonical value is NOT returned (the caller proposes ? and a reviewer fixes
+# it): classify must never re-add a legacy spelling as if it were the closed set.
+existing_axis_label() {
+  jq -r --arg p "${2}:" '[.labels[]? | select(startswith($p))] | .[0] // ""' <<<"$1"
+}
+
 # ---------------------------------------------------------------------------
-# classify — propose category/type per open issue, with evidence. Never applies.
+# classify — propose category/type/basis per open issue, with evidence. Never applies.
 # ---------------------------------------------------------------------------
 cmd_classify() {
   local state=open allow="" out_file="-" repo rc out line number title body cls
@@ -475,14 +492,14 @@ cmd_classify() {
   done
   local rows; rows="$(active_repos "$allow")" || die "classify: repo discovery failed"
   local tmp; tmp="$(mktemp)"
-  printf 'repo\tissue\tcategory\ttype\tconfidence\tevidence\ttitle\n' > "$tmp"
+  printf 'repo\tissue\tcategory\ttype\tbasis\tconfidence\tevidence\ttitle\n' > "$tmp"
   local RATE_LIMITED=0
   local -a L_UNEVAL=()
   while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
     if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
     gh_call out api --paginate "repos/$ORG/$repo/issues?state=$state&per_page=100" \
-      --jq '.[] | select(.pull_request == null) | {number, title, body} | @json'
+      --jq '.[] | select(.pull_request == null) | {number, title, body, labels: [.labels[].name]} | @json'
     rc=$?
     if [[ $rc -ne 0 ]]; then
       handle_api_class classify "$repo" "$rc"; cls=$?
@@ -496,15 +513,29 @@ cmd_classify() {
       number="$(jq -r '.number' <<<"$line")"
       title="$(jq -r '.title' <<<"$line")"
       body="$(jq -r '.body // ""' <<<"$line")"
-      local paths cat typ conf ev p cat_lab typ_lab
+      local paths cat typ bas conf ev p cat_lab typ_lab bas_lab cur decided lab
       paths="$(extract_paths "$body")"
       cat="$(propose_category "$body")"
       typ="$(propose_type "$body" "$paths")"
-      cat_lab="$cat"; [[ "$cat" != "?" ]] && cat_lab="category:$cat"
-      typ_lab="$typ"; [[ "$typ" != "?" ]] && typ_lab="type:$typ"
+      bas="$(propose_basis "$body")"
+      # Each axis keeps the issue's EXISTING closed value when it has one; only a missing
+      # axis is proposed. A legacy spelling yields ? so apply never re-adds it.
+      cur="$(existing_axis_label "$line" category)"
+      if [[ -n "$cur" ]]; then
+        if valid_axis_value category "$cur"; then cat_lab="$cur"; else cat_lab="?"; fi
+      else cat_lab="$cat"; [[ "$cat" != "?" ]] && cat_lab="category:$cat"; fi
+      cur="$(existing_axis_label "$line" type)"
+      if [[ -n "$cur" ]]; then
+        if valid_axis_value type "$cur"; then typ_lab="$cur"; else typ_lab="?"; fi
+      else typ_lab="$typ"; [[ "$typ" != "?" ]] && typ_lab="type:$typ"; fi
+      cur="$(existing_axis_label "$line" basis)"
+      if [[ -n "$cur" ]]; then
+        if valid_axis_value basis "$cur"; then bas_lab="$cur"; else bas_lab="?"; fi
+      else bas_lab="$bas"; [[ "$bas" != "?" ]] && bas_lab="basis:$bas"; fi
       ev="paths=$(printf '%s' "$paths" | tr '\n' ',' | sed 's/,$//'); actions=$(action_hits "$body" | tr '\n' ',' | sed 's/,$//')"
-      if [[ "$cat" != "?" && "$typ" != "?" ]]; then conf=high; elif [[ "$cat" != "?" || "$typ" != "?" ]]; then conf=medium; else conf=low; fi
-      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$number" "$cat_lab" "$typ_lab" "$conf" "$ev" "$title" >> "$tmp"
+      decided=0; for lab in "$cat_lab" "$typ_lab" "$bas_lab"; do [[ "$lab" != "?" ]] && decided=$((decided + 1)); done
+      if [[ $decided -eq 3 ]]; then conf=high; elif [[ $decided -gt 0 ]]; then conf=medium; else conf=low; fi
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$number" "$cat_lab" "$typ_lab" "$bas_lab" "$conf" "$ev" "$title" >> "$tmp"
     done <<<"$out"
   done <<<"$rows"
   if [[ ${#L_UNEVAL[@]} -gt 0 ]]; then
@@ -531,19 +562,22 @@ cmd_apply() {
     shift
   done
   [[ -n "$from" && -f "$from" ]] || die "apply: --from FILE is required"
-  local applied=0 skipped=0 failed=0 repo issue cat typ rc
-  while IFS=$'\t' read -r repo issue cat typ _; do
-    [[ "$repo" == "repo" || -z "$repo" ]] && continue
-    if [[ "$cat" == "?" || "$typ" == "?" || -z "$cat" || -z "$typ" ]]; then
+  local applied=0 skipped=0 failed=0 repo issue cat typ bas rc header
+  local expected=$'repo\tissue\tcategory\ttype\tbasis\tconfidence\tevidence\ttitle'
+  IFS= read -r header < "$from"
+  [[ "$header" == "$expected" ]] || die "apply: --from FILE must be the classify TSV header '$expected' (got '$header')"
+  while IFS=$'\t' read -r repo issue cat typ bas _; do
+    [[ -z "$repo" || "$repo" == "repo" ]] && continue
+    if [[ "$cat" == "?" || "$typ" == "?" || "$bas" == "?" || -z "$cat" || -z "$typ" || -z "$bas" ]]; then
       skipped=$((skipped + 1)); continue
     fi
-    if ! valid_axis_value category "$cat" || ! valid_axis_value type "$typ"; then
-      warn "apply: not a taxonomy value: $repo#$issue $cat $typ"; failed=$((failed + 1)); continue
+    if ! valid_axis_value category "$cat" || ! valid_axis_value type "$typ" || ! valid_axis_value basis "$bas"; then
+      warn "apply: not a taxonomy value: $repo#$issue $cat $typ $bas"; failed=$((failed + 1)); continue
     fi
     if [[ $dry -eq 1 ]]; then
-      say "PLAN $repo#$issue $cat $typ"
+      say "PLAN $repo#$issue $cat $typ $bas"
     else
-      gh_call out issue edit "$issue" -R "$ORG/$repo" --add-label "$cat" --add-label "$typ"; rc=$?
+      gh_call out issue edit "$issue" -R "$ORG/$repo" --add-label "$cat" --add-label "$typ" --add-label "$bas"; rc=$?
       case $rc in
         0) applied=$((applied + 1)) ;;
         5) die "apply: permission denied at $repo#$issue — the token needs issues: write" ;;
@@ -690,17 +724,38 @@ cmd_render() {
   say "render: wrote $out"
 }
 
-# propose_basis <body> — what the issue is measured against, from what it cites; ? when the
-# text does not decide. First match wins, in the taxonomy's order.
+# propose_basis <body> — what the issue is measured against; ? when the text does not
+# decide. The form's own answer wins; then the citation; then the body's own words.
+# First match wins, in the taxonomy's order (design, rulebook, outdated, behavior,
+# request, debt).
 propose_basis() {
-  local body="$1" cited
+  local body="$1" cited given prose
+  given="$(form_value "$body" Basis)"
+  case "$given" in
+    basis:design|basis:rulebook|basis:outdated|basis:behavior|basis:request|basis:debt)
+      printf '%s' "${given#basis:}"; return 0 ;;
+  esac
   cited="$(form_value "$body" 'Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)')"
   [[ -n "$cited" ]] || cited="$(awk '/^### Cited/ { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }' <<<"$body")"
-  if grep -qE 'D-[A-Z]+-[0-9]+|DESIGN\.(md|cue)' <<<"$cited"; then printf 'design'
-  elif grep -qE '(^|[^A-Za-z0-9])C[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'
-  elif grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)' <<<"$body"; then printf 'request'
-  else printf '?'
+  if grep -qE 'D-[A-Z]+-[0-9]+|DESIGN\.(md|cue)' <<<"$cited"; then printf 'design'; return 0; fi
+  if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'; return 0; fi
+  if [[ -n "$cited" && "$cited" != none* ]] \
+     && grep -qE '\S+\.(md|cue|go|ya?ml|sh|ts|mjs|py|json)' <<<"$cited" \
+     && grep -qiE 'outdated|stale|wrong|incorrect|contradict|does not match|no longer' <<<"$body"; then
+    printf 'outdated'; return 0
   fi
+  # The body itself may name the contract or the class of work. The form's own
+  # `### Cited …` heading names AGENTS.md and DESIGN, so it is removed first: the
+  # heading is a label, never a citation.
+  prose="$(sed -E '/^### Cited/d' <<<"$body")"
+  if grep -qiE 'DESIGN\.(md|cue)|design/[a-z-]+\.tsv' <<<"$prose" \
+     && grep -qiE 'amend|add|decision|change' <<<"$prose" \
+     && ! grep -qiE 'violat|conform|implement' <<<"$prose"; then printf 'design'; return 0; fi
+  if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$prose"; then printf 'rulebook'; return 0; fi
+  if grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)|new (capability|repository|repo)' <<<"$prose"; then printf 'request'; return 0; fi
+  if grep -qE '^```|^[[:space:]]*\\$ |exit [1-9]|steps to reproduce|reproduc' <<<"$prose"; then printf 'behavior'; return 0; fi
+  if grep -qiE 'duplicat|dead code|legacy|cleanup|refactor|untested|missing coverage|coverage gap|pin wave|dependency wave' <<<"$prose"; then printf 'debt'; return 0; fi
+  printf '?'
 }
 
 # ---------------------------------------------------------------------------
@@ -725,10 +780,10 @@ verify_close_one() {
     [[ $cls -eq 4 ]] && return 4
     return 1
   fi
-  local icat itype ititle ptitle
+  local icat itype ibasis ptitle
   icat="$(jq -r '[.labels[] | select(startswith("category:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
   itype="$(jq -r '[.labels[] | select(startswith("type:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
-  ititle="$(jq -r '.title' <<<"$issue")"
+  ibasis="$(jq -r '[.labels[] | select(startswith("basis:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
   ptitle="$(jq -r '.title' <<<"$pr")"
   local -a cats=() p
   while IFS= read -r p; do
@@ -737,8 +792,8 @@ verify_close_one() {
     [[ -n "$c" ]] && cats+=("$c")
   done < <(jq -r '.files[]' <<<"$pr")
   local bad=0
-  if [[ -z "$icat" || -z "$itype" ]]; then
-    say "MISMATCH $issue_item — the issue must carry exactly one category and one type (has '$icat' / '$itype')"
+  if [[ -z "$icat" || -z "$itype" || -z "$ibasis" ]]; then
+    say "MISMATCH $issue_item — the issue must carry exactly one category, one type and one basis (has '$icat' / '$itype' / '$ibasis')"
     bad=1
   fi
   if [[ -n "$icat" && ${#cats[@]} -gt 0 ]]; then

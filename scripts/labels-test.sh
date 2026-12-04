@@ -198,11 +198,12 @@ echo "ok   an issues-disabled repo is a named property, not a request failure"
 # 6b. classify + apply round-trip (the TSV path).
 capture classify --repo repo1 --out "$STATE/class.tsv"
 [[ $RC -eq 0 ]] || fail "classify must succeed: $OUT"
-grep -q $'repo1\t13\tcategory:runtime\ttype:design' "$STATE/class.tsv" || fail "classify must resolve the DESIGN amendment from the issue text"
+grep -q $'repo1\t13\tcategory:runtime\ttype:design\tbasis:design' "$STATE/class.tsv" || fail "classify must resolve all three axes of the DESIGN amendment from the issue text"
+grep -q $'repo1\t10\tcategory:runtime\ttype:fix\tbasis:behavior' "$STATE/class.tsv" || fail "classify must read the form answers and keep the existing canonical category"
 : > "$STATE/calls"
 capture apply --from "$STATE/class.tsv"
 [[ $RC -eq 0 ]] || fail "apply from classify must succeed: $OUT"
-grep -q 'issue edit 13 -R opencharly/repo1 --add-label category:runtime --add-label type:design' "$STATE/calls" || fail "the classified row must be applied"
+grep -q 'issue edit 13 -R opencharly/repo1 --add-label category:runtime --add-label type:design --add-label basis:design' "$STATE/calls" || fail "the classified row must be applied with all three axes"
 echo "ok   classify + apply round-trip from the issue text"
 
 # 6c. the retire gate ignores retired labels; a real finding still reds it.
@@ -228,14 +229,14 @@ echo "ok   classify stops on a quota refusal and prints the retry set"
 
 # 7. apply reads a reviewed TSV, skips ?, and validates the closed set.
 cat > "$STATE/apply.tsv" <<'TSV'
-repo	issue	category	type	confidence	evidence	title
-repo1	10	category:runtime	type:fix	high	x	y
-repo1	11	?	?	low	x	y
+repo	issue	category	type	basis	confidence	evidence	title
+repo1	10	category:runtime	type:fix	basis:behavior	high	x	y
+repo1	11	?	?	?	low	x	y
 TSV
 : > "$STATE/calls"
 capture apply --from "$STATE/apply.tsv"
 [[ $RC -eq 0 ]] || fail "apply must succeed: $OUT"
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label category:runtime --add-label type:fix' "$STATE/calls" || fail "apply must add both reviewed labels"
+grep -q 'issue edit 10 -R opencharly/repo1 --add-label category:runtime --add-label type:fix --add-label basis:behavior' "$STATE/calls" || fail "apply must add all three reviewed labels"
 ! grep -q 'issue edit 11' "$STATE/calls" || fail "apply must skip ?"
 echo "ok   apply adds reviewed labels and skips under-specified rows"
 
