@@ -36,13 +36,6 @@
       "why": "the same denial, in the skill the plugin owns"
     },
     {
-      "repo": "opencharly/plugin-box",
-      "file": "charly.yml",
-      "identifier": "podman_jobs",
-      "contains": "podman_jobs must be >= 0, got -1",
-      "why": "a comment quoting the pre-rename validation error"
-    },
-    {
       "repo": "opencharly/plugin-migrate",
       "file": "candy/plugin-migrate/migrations.cue",
       "identifier": "podman_jobs",
