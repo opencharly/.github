@@ -91,25 +91,42 @@ repo_settings() {
     squash_merge_commit_message PR_BODY
 }
 
-apply_repo_settings() {
-  local repo="$1" key want got rows
+# read_repo_settings <repo> — ONE GET of the repository, every repo_settings() field at once:
+# prints `<key>\t<want>\t<got>` per row, in table order. A read that returns fewer values than
+# the table has rows FAILS (exit 1) rather than comparing an empty value.
+read_repo_settings() {
+  local repo="$1" rows keys jq_expr vals
   rows="$(repo_settings)"
-  while IFS=$'\t' read -r key want; do
-    got="$(gh api "repos/$ORG/$repo" --jq ".$key")"
+  keys="$(cut -f1 <<<"$rows")"
+  jq_expr="$(sed 's/^/./' <<<"$keys" | paste -sd, -)"
+  vals="$(gh api "repos/$ORG/$repo" --jq "$jq_expr")"
+  if [[ "$(wc -l <<<"$vals")" != "$(wc -l <<<"$rows")" ]]; then
+    echo "FATAL: $repo settings read returned $(wc -l <<<"$vals") value(s) for $(wc -l <<<"$rows") setting(s)" >&2
+    exit 1
+  fi
+  paste <(printf '%s\n' "$rows") <(printf '%s\n' "$vals")
+}
+
+apply_repo_settings() {
+  local repo="$1" key want got current
+  # Checked explicitly: a caller in an `||` list runs this with `set -e` suspended.
+  current="$(read_repo_settings "$repo")" || exit 1
+  while IFS=$'\t' read -r key want got; do
     if [[ "$got" != "$want" ]]; then
       gh api --method PATCH "repos/$ORG/$repo" -f "$key=$want" --jq ".$key" >/dev/null
       echo "$repo: set $key=$want (was $got)"
     fi
-  done <<<"$rows"
+  done <<<"$current"
 }
 
 verify_repo_settings() {
-  local repo="$1" key want got rows rc=0
-  rows="$(repo_settings)"
-  while IFS=$'\t' read -r key want; do
-    got="$(gh api "repos/$ORG/$repo" --jq ".$key")"
+  local repo="$1" key want got current rc=0
+  # Checked explicitly: `verify_repo_settings <repo> || fail=1` runs this with `set -e`
+  # suspended, so an unchecked failed read would compare nothing and pass.
+  current="$(read_repo_settings "$repo")" || return 1
+  while IFS=$'\t' read -r key want got; do
     [[ "$got" == "$want" ]] || { echo "$repo: $key must be $want (is $got)" >&2; rc=1; }
-  done <<<"$rows"
+  done <<<"$current"
   return "$rc"
 }
 

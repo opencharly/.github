@@ -29,7 +29,10 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   state, including the fork set. A repository's OWN rulesets are listed with
   `repos/<repo>/rulesets?includes_parents=false`: without it the endpoint also returns
   the org rulesets the repo inherits, ruleset B among them, which is never a per-repo
-  ruleset to remove. Its offline mock-`gh` test is `scripts/org-ruleset_test.sh`.
+  ruleset to remove. Each repository's settings are read in ONE `gh api` call, because a pass
+  covers every repository of the org and the REST budget (5,000 calls an hour, shared by
+  every session on the account) is the limit. Its offline mock-`gh` test is
+  `scripts/org-ruleset_test.sh`.
 - **`scripts/retire-per-repo-dispatchers.sh`** +
   **`.github/workflows/retire-per-repo-dispatchers.yml`** — the one-shot cutover
   step that DELETES each repo's redundant `.github/workflows/pr-validator.yml`
