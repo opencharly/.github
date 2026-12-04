@@ -21,11 +21,17 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   **forks** on their default branch (`~DEFAULT_BRANCH`, so `stable`/`master` are
   covered). Both carry the `workflows` rule (pointing at this repo's required
   workflow) *and* the ordinary branch rules (strict required status check, no
-  force-push, no deletion, no creation). It also enforces the settings that cannot
-  move to the org (`allow_auto_merge`, `delete_branch_on_merge`, per-repo settings
-  with no org default). `apply` enables both rulesets, deletes the redundant
-  per-repo rulesets, and enforces the settings; `verify` asserts the whole end
-  state, including the fork set. Its offline mock-`gh` test is
+  force-push, no deletion, no creation). It also enforces the per-repo settings that
+  have no org default, from its one `repo_settings()` table (`allow_auto_merge`,
+  `delete_branch_on_merge`, `allow_update_branch`, and the squash title and body that
+  make the squash commit carry the PR body). `apply` enables both rulesets, deletes the
+  redundant per-repo rulesets, and enforces the settings; `verify` asserts the whole end
+  state, including the fork set. A repository's OWN rulesets are listed with
+  `repos/<repo>/rulesets?includes_parents=false`: without it the endpoint also returns
+  the org rulesets the repo inherits, ruleset B among them, which is never a per-repo
+  ruleset to remove. Each repository's settings are read in ONE `gh api` call, because a pass
+  covers every repository of the org and the REST budget (5,000 calls an hour, shared by
+  every session on the account) is the limit. Its offline mock-`gh` test is
   `scripts/org-ruleset_test.sh`.
 - **`scripts/retire-per-repo-dispatchers.sh`** +
   **`.github/workflows/retire-per-repo-dispatchers.yml`** — the one-shot cutover
@@ -169,7 +175,8 @@ repo**:
 | Branch protection (no force-push / delete / create; strict required check) | The ONE org ruleset. | nothing |
 | Native auto-merge (squash) | Armed by the validator on PASS; needs the per-repo setting `allow_auto_merge=true` (enforced by `scripts/org-ruleset.sh apply`). | nothing (the script sets it) |
 | Remote branch cleanup at merge | `delete_branch_on_merge=true` (enforced by the same script). | nothing |
-| CalVer tag + `CHANGELOG/<CalVer>.md` | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on `workflow_run` of `charly/pr-validator` + `push` to `main`) |
+| The merge's record: the squash commit carries the PR title and body | `squash_merge_commit_title=PR_TITLE` + `squash_merge_commit_message=PR_BODY` (enforced by the same script). No `CHANGELOG/` is written. | nothing |
+| CalVer tag at the merge commit | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on `workflow_run` of `charly/pr-validator` + `push` to `main`) |
 | The repo's own build/deploy CI (a real gate) | — | the repo's `.github/workflows/` (e.g. `deploy.yml` where it is NOT the hand-rolled candy stub) |
 | **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, installed by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
 
@@ -178,10 +185,9 @@ repo**:
 1. Create `opencharly/<name>` (non-fork). Bootstrap `main` with
    `bootstrap-repo-main.yml`, then set the default branch (above).
 2. Add `.github/workflows/tag-on-merge.yml` (copy an existing repo's caller) — WITHOUT
-   it the repo merges via the org validator but **never gets a CalVer tag or a
-   CHANGELOG**. Add the repo's own CI (`deploy.yml`) too.
-3. Run `scripts/org-ruleset.sh apply` so `allow_auto_merge` and
-   `delete_branch_on_merge` are enforced for the new repo (the org ruleset itself covers
+   it the repo merges via the org validator but **never gets a CalVer tag**. Add the repo's own CI (`deploy.yml`) too.
+3. Run `scripts/org-ruleset.sh apply` so the per-repo settings of its
+   `repo_settings()` table are enforced for the new repo (the org ruleset itself covers
    it automatically once it is active + non-fork + `main`-default).
 4. Land the first change via a PR; the org validator is the gate (never a direct push).
 5. Add it to the umbrella as a submodule and bump the pin via `charly task sync` + PR.
@@ -282,13 +288,11 @@ statically, accepts an explicit operator sign-off, and passes unless a genuinely
 fixable, non-self-blocking defect remains. This is the only instance where the
 gate's own check is not independently green.
 
-## Bot-token rename push (org secrets)
+## The `charly-auto-merge` App (org secrets)
 
-Every PR must carry a CHANGELOG placeholder renamed to the merge-time
-CalVer. The validator performs that rename **with a bot token, not
-GITHUB_TOKEN**: GitHub requires approval for runs triggered by
-GITHUB_TOKEN pushes, and no event exists that can auto-approve them.
-A bot-token push re-triggers `pull_request: synchronize` normally.
+The App makes the org's protected-main writes (bootstrapping `main`, syncing
+forks) and the validator's bot actions; tags are created with each repository's
+own `GITHUB_TOKEN`.
 
 Setup (already done org-wide):
 
@@ -300,8 +304,6 @@ Setup (already done org-wide):
 - Org secrets `CHARLY_AUTO_MERGE_APP_ID` + `CHARLY_AUTO_MERGE_PRIVATE_KEY`.
   Fallback: `CHARLY_BOT_TOKEN` (fine-grained PAT, Contents: write + Workflows: write).
 
-The rename step hard-fails when neither is configured, so a missing
-secret never silently degrades to the approval-required loop.
 
 ## Issue-label taxonomy
 

@@ -10,10 +10,12 @@ trap 'rm -rf "$STATE"' EXIT
 # (the regressions the script must fix) and true on alpha. `alpha` also carries
 # legacy branch protection (the script must remove it; verify must assert its
 # absence).
-printf 'true\n'  >"$STATE/auto_alpha"
-printf 'false\n' >"$STATE/auto_beta"
-printf 'true\n'  >"$STATE/dbom_alpha"
-printf 'false\n' >"$STATE/dbom_beta"
+printf 'true\n'  >"$STATE/set_allow_auto_merge_alpha"
+printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
+printf 'true\n'  >"$STATE/set_delete_branch_on_merge_alpha"
+printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_alpha"
+printf 'PR_BODY\n'  >"$STATE/set_squash_merge_commit_message_alpha"
+printf 'false\n' >"$STATE/set_delete_branch_on_merge_beta"
 printf 'present\n' >"$STATE/ruleset_alpha"
 printf 'present\n' >"$STATE/disp_alpha"
 printf 'present\n' >"$STATE/legacy_alpha"
@@ -183,29 +185,56 @@ JSON
       return 1
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == GET ]]; then
-      # The per-repo settings are read by their own `--jq`. Return the setting the caller
-      # asked for (default = allow_auto_merge) so a single mock endpoint serves every probe.
-      if [[ "$jqexpr" == *delete_branch_on_merge* ]]; then cat "$STATE/dbom_$repo" 2>/dev/null || printf 'false\n'
-      elif [[ "$jqexpr" == *allow_update_branch* ]]; then cat "$STATE/aub_$repo" 2>/dev/null || printf 'false\n'
-      else cat "$STATE/auto_$repo" 2>/dev/null || printf 'false\n'
-      fi
+      # The settings are read in ONE call: a `--jq` of comma-separated fields (`.a,.b,...`)
+      # prints one value per line, in field order, as the real `gh` does. Each field comes from
+      # set_<key>_<repo>, defaulting to GitHub's own default for a new repository, so one mock
+      # endpoint serves every row of repo_settings(). Every settings read is counted, so the
+      # test can assert ONE read of the repository per pass.
+      printf 'READ %s\n' "$repo" >>"$STATE/settings_reads"
+      local key fields
+      fields="$(tr ',' ' ' <<<"$jqexpr")"
+      # The short-read knob: answer the FIRST field only.
+      [[ -f "$STATE/short_read_$repo" ]] && fields="${fields%% *}"
+      for key in $fields; do
+        key="${key#.}"
+        if [[ -f "$STATE/set_${key}_$repo" ]]; then cat "$STATE/set_${key}_$repo"; continue; fi
+        case "$key" in
+          squash_merge_commit_title) printf 'COMMIT_OR_PR_TITLE\n' ;;
+          squash_merge_commit_message) printf 'COMMIT_MESSAGES\n' ;;
+          allow_auto_merge|delete_branch_on_merge|allow_update_branch) printf 'false\n' ;;
+          *) echo "mock gh: unknown repo setting '$key'" >&2; return 97 ;;
+        esac
+      done
       return
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == PATCH ]]; then
-      if [[ "$raw" == *delete_branch_on_merge* ]]; then
-        printf 'true\n' >"$STATE/dbom_$repo"; printf 'PATCH %s dbom\n' "$repo" >>"$STATE/transcript"; printf 'true\n'
-      elif [[ "$raw" == *allow_update_branch* ]]; then
-        printf 'false\n' >"$STATE/aub_$repo"; printf 'PATCH %s aub\n' "$repo" >>"$STATE/transcript"; printf 'false\n'
-      else
-        printf 'true\n' >"$STATE/auto_$repo"; printf 'PATCH %s auto\n' "$repo" >>"$STATE/transcript"; printf 'true\n'
+      # Every `-f <key>=<value>` of ONE call is applied together. Like GitHub, a PATCH that
+      # carries a squash message other than COMMIT_MESSAGES WITHOUT a title in the same
+      # call is validated against the title's default and refused (HTTP 422,
+      # invalid_squash_commit_setting_combo), whatever title is stored.
+      local kvs kv k v
+      kvs="$(grep -oE -- '-f [a-z_]+=[A-Za-z_]+' <<<"$raw" | sed 's/^-f //')"
+      if grep -q '^squash_merge_commit_message=' <<<"$kvs" \
+        && ! grep -q '^squash_merge_commit_message=COMMIT_MESSAGES$' <<<"$kvs" \
+        && ! grep -q '^squash_merge_commit_title=' <<<"$kvs"; then
+        echo "mock gh: HTTP 422 invalid_squash_commit_setting_combo (a squash message PATCHed without its title)" >&2; return 1
       fi
+      printf 'PATCHCALL %s\n' "$repo" >>"$STATE/transcript"
+      while read -r kv; do
+        [[ -n "$kv" ]] || continue
+        k="${kv%%=*}" v="${kv#*=}"
+        printf '%s\n' "$v" >"$STATE/set_${k}_$repo"; printf 'PATCH %s %s\n' "$repo" "$k" >>"$STATE/transcript"
+      done <<<"$kvs"
       return
     fi
-    if [[ "$path" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
+    if [[ "${path%%\?*}" == "repos/test/$repo/rulesets" && "$method" == GET ]]; then
       if [[ -f "$STATE/forkrules_$repo" ]]; then
         # The caller's `--jq` is `.[].id`, so the mock returns the POST-JQ value: one id
         # per line (the mock does not run jq for the caller).
         for spec in $(cat "$STATE/forkrules_$repo"); do printf '%s\n' "${spec%%:*}"; done
+        # Like GitHub, the endpoint ALSO returns the org ruleset a fork inherits (777, ruleset
+        # B) unless the query excludes parents.
+        [[ "$path" == *includes_parents=false* ]] || printf '777\n'
         return 0
       fi
       if [[ "$(cat "$STATE/ruleset_$repo" 2>/dev/null)" == present ]]; then printf '99\n'; fi
@@ -266,10 +295,39 @@ rm -f "$STATE/disp_alpha"
 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null
 grep -q 'deleted alpha ruleset' "$STATE/transcript" || { echo "FAIL: alpha ruleset not deleted" >&2; exit 1; }
 grep -q 'deleted alpha legacy'  "$STATE/transcript" || { echo "FAIL: alpha legacy protection not removed" >&2; exit 1; }
-grep -q 'PATCH beta auto'       "$STATE/transcript" || { echo "FAIL: beta auto-merge not enabled" >&2; exit 1; }
-[[ "$(cat "$STATE/auto_beta")" == true ]] || { echo "FAIL: beta auto-merge state not true" >&2; exit 1; }
-grep -q 'PATCH beta dbom'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
-[[ "$(cat "$STATE/dbom_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
+grep -q 'PATCH beta allow_auto_merge'       "$STATE/transcript" || { echo "FAIL: beta auto-merge not enabled" >&2; exit 1; }
+[[ "$(cat "$STATE/set_allow_auto_merge_beta")" == true ]] || { echo "FAIL: beta auto-merge state not true" >&2; exit 1; }
+grep -q 'PATCH beta delete_branch_on_merge'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
+[[ "$(cat "$STATE/set_delete_branch_on_merge_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
+# The squash commit is the record of the merge: apply sends every differing setting of a
+# repository in ONE PATCH (the mock refuses a message PATCHed without its title, as GitHub does).
+n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
+[[ "$n_patch" == 1 ]] || { echo "FAIL: apply must PATCH beta's settings in ONE call (made $n_patch)" >&2; exit 1; }
+
+# MESSAGE-ONLY drift: the stored title is already PR_TITLE and only the message differs — the
+# state a run that set the title and died on the message leaves behind. The squash pair must
+# still travel together: apply sends the title's target beside the message, in one PATCH.
+printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_beta"
+printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+# A second field drifts too, so the run reports TWO changes for beta in its log.
+printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
+: >"$STATE/transcript"
+OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >"$STATE/msgonly.out" 2>"$STATE/msgonly.err" \
+  || { echo "FAIL: apply must succeed on a message-only squash drift — $(cat "$STATE/msgonly.err")" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] \
+  || { echo "FAIL: a message-only drift must end at PR_BODY" >&2; exit 1; }
+grep -qx 'PATCH beta squash_merge_commit_title' "$STATE/transcript" \
+  || { echo "FAIL: a message-only drift must send the title's target in the same PATCH" >&2; exit 1; }
+n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
+[[ "$n_patch" == 1 ]] || { echo "FAIL: a message-only drift must be ONE PATCH (made $n_patch)" >&2; exit 1; }
+# The log is one line per change that was made, never a reused format: exactly these two.
+want_log="$(printf '%s\n' 'beta: set allow_auto_merge=true (was false)' 'beta: set squash_merge_commit_message=PR_BODY (was COMMIT_MESSAGES)')"
+got_log="$(grep '^beta: set ' "$STATE/msgonly.out" || true)"
+[[ "$got_log" == "$want_log" ]] || { echo "FAIL: apply must log one line per change — got: $got_log" >&2; exit 1; }
+[[ "$(grep -c ': set ' "$STATE/msgonly.out" || true)" == 2 ]] \
+  || { echo "FAIL: apply must log exactly the changes it made — $(cat "$STATE/msgonly.out")" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_title_beta")" == PR_TITLE ]] || { echo "FAIL: beta squash title not PR_TITLE" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
 
 # The posted payload must render the `repository_name.exclude` set as `[]`, not
@@ -281,8 +339,33 @@ jq -e '.conditions.repository_name.exclude == []' "$STATE/payload_A.json" >/dev/
 jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" >/dev/null \
   || { echo "FAIL: ruleset must include ~ALL" >&2; exit 1; }
 
-# verify passes on the fully-migrated state.
+# verify passes on the fully-migrated state — and reads each repository's settings ONCE:
+# every repo_settings() field comes from one GET, never one GET per field.
+: >"$STATE/settings_reads"
 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null
+for r in alpha beta; do
+  n="$(grep -cx "READ $r" "$STATE/settings_reads" || true)"
+  [[ "$n" == 1 ]] || { echo "FAIL: verify must read $r's settings in ONE GET (read $n time(s))" >&2; exit 1; }
+done
+
+# A settings read that returns fewer values than the table has rows must FAIL loud, never
+# compare an empty value: verify reaches it through `verify_repo_settings <repo> || fail=1`,
+# where `set -e` is suspended.
+: >"$STATE/short_read_beta"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/short.err"; then
+  echo "FAIL: verify must fail when a settings read is short" >&2; exit 1
+fi
+grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short.err" \
+  || { echo "FAIL: a short settings read must be NAMED — $(cat "$STATE/short.err")" >&2; exit 1; }
+# … and apply must stop on it too, before it PATCHes anything for that repository.
+: >"$STATE/transcript"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/short-apply.err"; then
+  echo "FAIL: apply must fail when a settings read is short" >&2; exit 1
+fi
+grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short-apply.err" \
+  || { echo "FAIL: apply must NAME a short settings read — $(cat "$STATE/short-apply.err")" >&2; exit 1; }
+grep -q '^PATCH beta ' "$STATE/transcript" && { echo "FAIL: apply must not PATCH a repository whose settings read was short" >&2; exit 1; }
+rm -f "$STATE/short_read_beta"
 
 
 # The OTHER direction must NOT abort: a listing that returns one MORE repo than the org
@@ -312,11 +395,18 @@ fi
 rm -f "$STATE/legacy_beta"
 
 # A regression — delete_branch_on_merge drifts false — must fail verify.
-printf 'false\n' >"$STATE/dbom_beta"
+printf 'false\n' >"$STATE/set_delete_branch_on_merge_beta"
 if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when delete_branch_on_merge is not true" >&2; exit 1
 fi
-printf 'true\n' >"$STATE/dbom_beta"
+printf 'true\n' >"$STATE/set_delete_branch_on_merge_beta"
+
+# A regression — the squash message drifts back to the commit list — must fail verify.
+printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+  echo "FAIL: verify must fail when squash_merge_commit_message is not PR_BODY" >&2; exit 1
+fi
+printf 'PR_BODY\n' >"$STATE/set_squash_merge_commit_message_beta"
 
 # A scope regression — the ruleset's exclude set drifts — must fail verify.
 printf 'true\n' >"$STATE/scope_mismatch"
@@ -416,8 +506,8 @@ jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a"]' "$STATE/p
 # tag-target repo ruleset (902) that must be KEPT, and no validator copy; fork-b
 # (stable) carries legacy protection on `stable` (the default, not `main`). Both
 # carry the tag caller. No per-fork pr-validator.yml exists, so apply must proceed.
-printf 'false\n' >"$STATE/auto_fork-a"; printf 'false\n' >"$STATE/dbom_fork-a"
-printf 'false\n' >"$STATE/auto_fork-b"; printf 'false\n' >"$STATE/dbom_fork-b"
+printf 'false\n' >"$STATE/set_allow_auto_merge_fork-a"; printf 'false\n' >"$STATE/set_delete_branch_on_merge_fork-a"
+printf 'false\n' >"$STATE/set_allow_auto_merge_fork-b"; printf 'false\n' >"$STATE/set_delete_branch_on_merge_fork-b"
 printf 'present\n' >"$STATE/tagcaller_fork-a"; printf 'present\n' >"$STATE/tagcaller_fork-b"
 printf '901:branch 902:tag\n' >"$STATE/forkrules_fork-a"
 printf 'present\n' >"$STATE/legacy_fork-b"
@@ -447,9 +537,10 @@ jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" 
   || { echo "FAIL: the target ruleset must still include ~ALL" >&2; exit 1; }
 # Fork settings are set BEFORE the gate exists (#212), the branch repo ruleset is
 # swept, and the tag-target repo ruleset is kept.
-grep -q 'PATCH fork-a auto' "$STATE/transcript" || { echo "FAIL: fork allow_auto_merge not enabled" >&2; exit 1; }
-grep -q 'PATCH fork-b dbom' "$STATE/transcript" || { echo "FAIL: fork delete_branch_on_merge not enabled" >&2; exit 1; }
+grep -q 'PATCH fork-a allow_auto_merge' "$STATE/transcript" || { echo "FAIL: fork allow_auto_merge not enabled" >&2; exit 1; }
+grep -q 'PATCH fork-b delete_branch_on_merge' "$STATE/transcript" || { echo "FAIL: fork delete_branch_on_merge not enabled" >&2; exit 1; }
 grep -q 'deleted fork-a ruleset 901' "$STATE/transcript" || { echo "FAIL: fork branch repo ruleset not removed" >&2; exit 1; }
+grep -q 'ruleset 777' "$STATE/transcript" && { echo "FAIL: the inherited org fork ruleset (777) must never be deleted through a fork" >&2; exit 1; }
 grep -q 'removed legacy branch protection on stable' "$STATE/forkapply.out" \
   || { echo "FAIL: legacy protection must be removed on the fork's DEFAULT branch" >&2; exit 1; }
 grep -q 'keeping tag-target repo ruleset 902' "$STATE/forkapply.out" \

@@ -32,23 +32,26 @@ set -euo pipefail
 # script REFUSES to apply until retire-per-repo-dispatchers.yml (SCOPE=forks) removed it.
 # Nothing else is copied into a fork.
 #
-# THE SETTINGS THAT CANNOT MOVE TO THE ORG: `allow_auto_merge` and
-# `delete_branch_on_merge` are per-repository settings with no org-level default
-# (the org endpoint exposes neither). `allow_auto_merge` is load-bearing: the
-# validator enables GitHub native auto-merge on a PASS, which fails and leaves the
-# check red when the repo setting is off. `delete_branch_on_merge` keeps `feat/`
-# branches from accumulating after their squash merge (the git-workflow contract:
-# `feat/` is deleted at merge). Both are enforced per repo — there is no org-wide
-# toggle for either, so this script is their single owner.
+# THE SETTINGS THAT CANNOT MOVE TO THE ORG are per-repository settings with no
+# org-level default (the org endpoint exposes none of them). repo_settings() is their
+# ONE table, applied and verified identically on every target and every fork:
+#   allow_auto_merge=true        load-bearing: the validator enables native auto-merge on
+#                                a PASS, which fails and leaves the check red when off.
+#   delete_branch_on_merge=true  `feat/` is deleted at its squash merge.
+#   allow_update_branch=false    a BEHIND branch takes the base by a local merge, never
+#                                by GitHub's update-branch (git-workflow).
+#   squash_merge_commit_title=PR_TITLE, squash_merge_commit_message=PR_BODY
+#                                the squash commit IS the record of the merge: its message
+#                                is the PR title and body (DESIGN D-CODE-4). No file is
+#                                written to main after a merge (opencharly/opencharly#1464).
 #
-# THE RULESET CARRIES ONLY THE SAME BYPASS THE OLD PER-REPO RULESETS DID: the
-# `charly-auto-merge` app, whose protected-main CHANGELOG writes must land. It
+# THE RULESET CARRIES ONE BYPASS: the `charly-auto-merge` app, for the protected-main
+# writes only it can make (bootstrap-repo-main.yml creating `main`, sync-forks.yml). It
 # deliberately adds NO human bypass, so main protection is not loosened.
 #
 # usage: $0 {apply|verify}
 #   apply  — enable the org ruleset, delete the now-redundant per-repo rulesets, and
-#            enforce the per-repo `allow_auto_merge` AND `delete_branch_on_merge`
-#            settings. Idempotent.
+#            enforce the per-repo settings of repo_settings(). Idempotent.
 #   verify — read-only; assert the whole end state.
 
 readonly RULESET_NAME="org-wide required workflow & main protection"
@@ -75,9 +78,75 @@ command -v gh >/dev/null
 
 SOURCE_ID="$(gh api "repos/$ORG/$SOURCE_REPO" --jq .id)"
 
-# The GitHub App that runs the org's tag-on-merge changelog writes and the
-# validator's bot pushes. It is a scoped BYPASS actor of the org ruleset so its
-# protected-main writes can land (the legacy branch-protection API dropped bypass
+# The per-repository settings, as `<key>\t<value>` rows. apply sends every field that differs
+# in ONE PATCH, and the two squash fields always together: GitHub validates a PATCH that carries
+# one squash field against the OTHER field's default, so `squash_merge_commit_message=PR_BODY`
+# alone is refused (HTTP 422, invalid_squash_commit_setting_combo) even when the stored title is
+# already PR_TITLE.
+repo_settings() {
+  printf '%s\t%s\n' \
+    allow_auto_merge true \
+    delete_branch_on_merge true \
+    allow_update_branch false \
+    squash_merge_commit_title PR_TITLE \
+    squash_merge_commit_message PR_BODY
+}
+
+# read_repo_settings <repo> — ONE GET of the repository, every repo_settings() field at once:
+# prints `<key>\t<want>\t<got>` per row, in table order. A read that returns fewer values than
+# the table has rows FAILS (exit 1) rather than comparing an empty value.
+read_repo_settings() {
+  local repo="$1" rows keys jq_expr vals
+  rows="$(repo_settings)"
+  keys="$(cut -f1 <<<"$rows")"
+  jq_expr="$(sed 's/^/./' <<<"$keys" | paste -sd, -)"
+  vals="$(gh api "repos/$ORG/$repo" --jq "$jq_expr")"
+  if [[ "$(wc -l <<<"$vals")" != "$(wc -l <<<"$rows")" ]]; then
+    echo "FATAL: $repo settings read returned $(wc -l <<<"$vals") value(s) for $(wc -l <<<"$rows") setting(s)" >&2
+    exit 1
+  fi
+  paste <(printf '%s\n' "$rows") <(printf '%s\n' "$vals")
+}
+
+apply_repo_settings() {
+  local repo="$1" key want got current
+  local -a fields=() changes=()
+  # Checked explicitly: a caller in an `||` list runs this with `set -e` suspended.
+  current="$(read_repo_settings "$repo")" || exit 1
+  local squash_drift=0
+  while IFS=$'\t' read -r key want got; do
+    [[ "$key" == squash_merge_commit_* && "$got" != "$want" ]] && squash_drift=1
+  done <<<"$current"
+  while IFS=$'\t' read -r key want got; do
+    if [[ "$got" != "$want" ]]; then
+      fields+=(-f "$key=$want")
+      changes+=("$key=$want (was $got)")
+    elif [[ "$key" == squash_merge_commit_* && "$squash_drift" == 1 ]]; then
+      # The squash pair is always sent together: either field alone is validated against
+      # the other's default and refused, so a drift in one carries the other's target too.
+      fields+=(-f "$key=$want")
+    fi
+  done <<<"$current"
+  [[ ${#fields[@]} -gt 0 ]] || return 0
+  gh api --method PATCH "repos/$ORG/$repo" "${fields[@]}" >/dev/null
+  local change
+  for change in "${changes[@]}"; do echo "$repo: set $change"; done
+}
+
+verify_repo_settings() {
+  local repo="$1" key want got current rc=0
+  # Checked explicitly: `verify_repo_settings <repo> || fail=1` runs this with `set -e`
+  # suspended, so an unchecked failed read would compare nothing and pass.
+  current="$(read_repo_settings "$repo")" || return 1
+  while IFS=$'\t' read -r key want got; do
+    [[ "$got" == "$want" ]] || { echo "$repo: $key must be $want (is $got)" >&2; rc=1; }
+  done <<<"$current"
+  return "$rc"
+}
+
+# The GitHub App that makes the org's protected-main writes (bootstrapping `main`,
+# syncing forks) and the validator's bot pushes. It is a scoped BYPASS actor of the
+# org ruleset so those writes can land (the legacy branch-protection API dropped bypass
 # fields; the ruleset API carries them).
 app_id() {
   if [[ -n "${OPENCHARLY_APP_ID:-}" ]]; then
@@ -246,22 +315,7 @@ case "$mode" in
     #      forks -> delete B rather than leave a ruleset targeting nothing.
     for entry in "${forks[@]+"${forks[@]}"}"; do
       repo="${entry%%$'\t'*}"
-      auto="$(gh api "repos/$ORG/$repo" --jq '.allow_auto_merge')"
-      if [[ "$auto" != "true" ]]; then
-        gh api --method PATCH "repos/$ORG/$repo" -f allow_auto_merge=true --jq .allow_auto_merge >/dev/null
-        echo "$repo: enabled repo-level allow_auto_merge"
-      fi
-      dbom="$(gh api "repos/$ORG/$repo" --jq '.delete_branch_on_merge')"
-      if [[ "$dbom" != "true" ]]; then
-        gh api --method PATCH "repos/$ORG/$repo" -f delete_branch_on_merge=true --jq .delete_branch_on_merge >/dev/null
-        echo "$repo: enabled repo-level delete_branch_on_merge"
-      fi
-      # Mirror the org targets: allow_update_branch is false there, so it is false here.
-      aub="$(gh api "repos/$ORG/$repo" --jq '.allow_update_branch')"
-      if [[ "$aub" != "false" ]]; then
-        gh api --method PATCH "repos/$ORG/$repo" -f allow_update_branch=false --jq .allow_update_branch >/dev/null
-        echo "$repo: aligned allow_update_branch=false with the org targets"
-      fi
+      apply_repo_settings "$repo"
     done
 
     fork_stragglers=0
@@ -274,9 +328,12 @@ case "$mode" in
       exit 1
     fi
 
+    # A fork's OWN rulesets only: the repo endpoint also returns the rulesets the fork inherits
+    # from the org (includes_parents defaults to true), ruleset B among them, and B is the fork
+    # gate this script maintains, never a repo ruleset to remove.
     for entry in "${forks[@]+"${forks[@]}"}"; do
       repo="${entry%%$'\t'*}"; fdefault="${entry##*$'\t'}"
-      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets" --jq '.[].id')" \
+      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets?includes_parents=false" --jq '.[].id')" \
         || { echo "FATAL: $repo repo-rulesets read failed" >&2; exit 1; }
       fork_ruleset_ids=()
       [[ -n "$fork_ruleset_ids_raw" ]] && mapfile -t fork_ruleset_ids <<<"$fork_ruleset_ids_raw"
@@ -329,8 +386,8 @@ case "$mode" in
     done
 
     for repo in "${repos[@]}"; do
-      # The classic protection blocks the app's changelog write (no bypass) — remove
-      # it wherever it survives. This must classify the HTTP status exactly like
+      # The classic protection has no bypass slot for the app — remove it wherever it
+      # survives. This must classify the HTTP status exactly like
       # has_dispatcher: a plain `if gh api …` is exempt from `set -e`, so a 401/403/5xx
       # would read as "absent" and silently skip the removal. 404 = absent (no-op);
       # 200 = present (remove); anything else = FATAL.
@@ -345,16 +402,7 @@ case "$mode" in
     done
 
     for repo in "${repos[@]}"; do
-      auto="$(gh api "repos/$ORG/$repo" --jq '.allow_auto_merge')"
-      if [[ "$auto" != "true" ]]; then
-        gh api --method PATCH "repos/$ORG/$repo" -f allow_auto_merge=true --jq .allow_auto_merge >/dev/null
-        echo "$repo: enabled repo-level allow_auto_merge"
-      fi
-      dbom="$(gh api "repos/$ORG/$repo" --jq '.delete_branch_on_merge')"
-      if [[ "$dbom" != "true" ]]; then
-        gh api --method PATCH "repos/$ORG/$repo" -f delete_branch_on_merge=true --jq .delete_branch_on_merge >/dev/null
-        echo "$repo: enabled repo-level delete_branch_on_merge"
-      fi
+      apply_repo_settings "$repo"
     done
 
     fid="$(ruleset_id_by_name "$FORK_RULESET_NAME")"
@@ -401,10 +449,7 @@ case "$mode" in
       fi
       legacy="$(api_status "repos/$ORG/$repo/branches/main/protection")"
       [[ "$legacy" == "404" ]] || { echo "$repo: legacy branch protection still present (HTTP $legacy)" >&2; fail=1; }
-      auto="$(gh api "repos/$ORG/$repo" --jq '.allow_auto_merge')"
-      [[ "$auto" == "true" ]] || { echo "$repo: allow_auto_merge must be true" >&2; fail=1; }
-      dbom="$(gh api "repos/$ORG/$repo" --jq '.delete_branch_on_merge')"
-      [[ "$dbom" == "true" ]] || { echo "$repo: delete_branch_on_merge must be true" >&2; fail=1; }
+      verify_repo_settings "$repo" || fail=1
     done
 
     # THE FORK SET. The same contract, judged over discover_forks: the ruleset covers it,
@@ -417,7 +462,7 @@ case "$mode" in
         main|master|stable) ;;
         *) echo "$repo: default branch '$fdefault' is not main/master/stable — the ~DEFAULT_BRANCH fork gate cannot be trusted" >&2; fail=1 ;;
       esac
-      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets" --jq '.[].id')" \
+      fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets?includes_parents=false" --jq '.[].id')" \
         || { echo "FATAL: $repo repo-rulesets read failed" >&2; fail=1; fork_ruleset_ids_raw=""; }
       fork_ruleset_ids=()
       [[ -n "$fork_ruleset_ids_raw" ]] && mapfile -t fork_ruleset_ids <<<"$fork_ruleset_ids_raw"
@@ -436,12 +481,7 @@ case "$mode" in
         404) echo "$repo: no tag-on-merge caller ($FORK_CALLER_PATH)" >&2; fail=1 ;;
         *) echo "FATAL: $repo caller probe -> HTTP $code" >&2; fail=1 ;;
       esac
-      auto="$(gh api "repos/$ORG/$repo" --jq '.allow_auto_merge')"
-      [[ "$auto" == "true" ]] || { echo "$repo: allow_auto_merge must be true" >&2; fail=1; }
-      dbom="$(gh api "repos/$ORG/$repo" --jq '.delete_branch_on_merge')"
-      [[ "$dbom" == "true" ]] || { echo "$repo: delete_branch_on_merge must be true" >&2; fail=1; }
-      aub="$(gh api "repos/$ORG/$repo" --jq '.allow_update_branch')"
-      [[ "$aub" == "false" ]] || { echo "$repo: allow_update_branch must be false (mirrors the org targets)" >&2; fail=1; }
+      verify_repo_settings "$repo" || fail=1
       legacy="$(api_status "repos/$ORG/$repo/branches/$fdefault/protection")"
       [[ "$legacy" == "404" ]] || { echo "$repo: legacy branch protection still present on $fdefault (HTTP $legacy)" >&2; fail=1; }
     done
@@ -455,7 +495,7 @@ case "$mode" in
     # MEMBERSHIP INTEGRITY (opencharly/.github#180). The loop above asserts the contract
     # over the TARGET set — and the target set is DEFINED by `defaultBranchRef == "main"`,
     # so a repo that keeps a non-`main` default is silently outside it: no required
-    # `validate / validate` check, no CalVer tag, no CHANGELOG — and this verify, iterating
+    # `validate / validate` check, no CalVer tag — and this verify, iterating
     # the target set, could never say so. Measured on the live org while this arm was
     # written: `plugin-task-old-16365` and `plugin-task-zzbootstrap` default to
     # `feat/plugin-task` and carry ZERO rules on `main`, where `charly` carries five.

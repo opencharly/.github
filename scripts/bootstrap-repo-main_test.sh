@@ -113,8 +113,8 @@ grep -qx 'PUT /contents/.github/workflows/tag-on-merge.yml' "$STATE/transcript" 
 # the machine-readable summary — the omission must not be silent in either surface.
 grep -q 'default_branch=main' "$STATE/err" \
   || { echo "FAIL: the operator remedy must name the default-branch PATCH" >&2; exit 1; }
-grep -q 'allow_auto_merge=true' "$STATE/err" \
-  || { echo "FAIL: the operator remedy must name the auto-merge PATCH" >&2; exit 1; }
+grep -q 'scripts/org-ruleset.sh apply' "$STATE/err" \
+  || { echo "FAIL: the operator remedy must name org-ruleset.sh apply for the other settings" >&2; exit 1; }
 grep -q 'needs_operator_settings=2' "$STATE/out" \
   || { echo "FAIL: the summary must count the repos awaiting operator settings" >&2; exit 1; }
 
