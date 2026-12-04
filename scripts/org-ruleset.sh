@@ -78,10 +78,10 @@ command -v gh >/dev/null
 
 SOURCE_ID="$(gh api "repos/$ORG/$SOURCE_REPO" --jq .id)"
 
-# The per-repository settings, as `<key>\t<value>` rows, applied and verified in this
-# ORDER: GitHub accepts squash_merge_commit_message=PR_BODY only with
-# squash_merge_commit_title=PR_TITLE (COMMIT_OR_PR_TITLE allows COMMIT_MESSAGES alone), so
-# the title row precedes the message row.
+# The per-repository settings, as `<key>\t<value>` rows. apply sends every field that differs
+# in ONE PATCH: GitHub validates a PATCH that carries one squash field against the OTHER field's
+# default, so `squash_merge_commit_message=PR_BODY` alone is refused (HTTP 422,
+# invalid_squash_commit_setting_combo) even when the stored title is already PR_TITLE.
 repo_settings() {
   printf '%s\t%s\n' \
     allow_auto_merge true \
@@ -109,14 +109,18 @@ read_repo_settings() {
 
 apply_repo_settings() {
   local repo="$1" key want got current
+  local -a fields=() changes=()
   # Checked explicitly: a caller in an `||` list runs this with `set -e` suspended.
   current="$(read_repo_settings "$repo")" || exit 1
   while IFS=$'\t' read -r key want got; do
     if [[ "$got" != "$want" ]]; then
-      gh api --method PATCH "repos/$ORG/$repo" -f "$key=$want" --jq ".$key" >/dev/null
-      echo "$repo: set $key=$want (was $got)"
+      fields+=(-f "$key=$want")
+      changes+=("$key=$want (was $got)")
     fi
   done <<<"$current"
+  [[ ${#fields[@]} -gt 0 ]] || return 0
+  gh api --method PATCH "repos/$ORG/$repo" "${fields[@]}" >/dev/null
+  printf '%s: set %s\n' "$repo" "${changes[@]}"
 }
 
 verify_repo_settings() {
