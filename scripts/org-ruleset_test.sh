@@ -185,12 +185,11 @@ JSON
       return 1
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == GET ]]; then
-      # Each per-repo setting is read by its own `--jq .<key>`. The mock answers the key the
-      # caller asked for from set_<key>_<repo>, defaulting to GitHub's own default for a new
-      # repository, so one mock endpoint serves every row of repo_settings().
-      # A `--jq` of comma-separated fields (`.a,.b,...`) prints one value per line, in
-      # order, as the real `gh` does. Every settings read is counted, so the test can
-      # assert ONE read of the repository per pass.
+      # The settings are read in ONE call: a `--jq` of comma-separated fields (`.a,.b,...`)
+      # prints one value per line, in field order, as the real `gh` does. Each field comes from
+      # set_<key>_<repo>, defaulting to GitHub's own default for a new repository, so one mock
+      # endpoint serves every row of repo_settings(). Every settings read is counted, so the
+      # test can assert ONE read of the repository per pass.
       printf 'READ %s\n' "$repo" >>"$STATE/settings_reads"
       local key fields
       fields="$(tr ',' ' ' <<<"$jqexpr")"
@@ -326,6 +325,14 @@ if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STAT
 fi
 grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short.err" \
   || { echo "FAIL: a short settings read must be NAMED — $(cat "$STATE/short.err")" >&2; exit 1; }
+# … and apply must stop on it too, before it PATCHes anything for that repository.
+: >"$STATE/transcript"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/short-apply.err"; then
+  echo "FAIL: apply must fail when a settings read is short" >&2; exit 1
+fi
+grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short-apply.err" \
+  || { echo "FAIL: apply must NAME a short settings read — $(cat "$STATE/short-apply.err")" >&2; exit 1; }
+grep -q '^PATCH beta ' "$STATE/transcript" && { echo "FAIL: apply must not PATCH a repository whose settings read was short" >&2; exit 1; }
 rm -f "$STATE/short_read_beta"
 
 
