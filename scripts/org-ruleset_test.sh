@@ -185,17 +185,26 @@ JSON
       return 1
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == GET ]]; then
-      # Each per-repo setting is read by its own `--jq .<key>`. The mock answers the key the
-      # caller asked for from set_<key>_<repo>, defaulting to GitHub's own default for a new
-      # repository, so one mock endpoint serves every row of repo_settings().
-      local key="${jqexpr#.}"
-      if [[ -f "$STATE/set_${key}_$repo" ]]; then cat "$STATE/set_${key}_$repo"; return; fi
-      case "$key" in
-        squash_merge_commit_title) printf 'COMMIT_OR_PR_TITLE\n' ;;
-        squash_merge_commit_message) printf 'COMMIT_MESSAGES\n' ;;
-        allow_auto_merge|delete_branch_on_merge|allow_update_branch) printf 'false\n' ;;
-        *) echo "mock gh: unknown repo setting '$key'" >&2; return 97 ;;
-      esac
+      # The settings are read in ONE call: a `--jq` of comma-separated fields (`.a,.b,...`)
+      # prints one value per line, in field order, as the real `gh` does. Each field comes from
+      # set_<key>_<repo>, defaulting to GitHub's own default for a new repository, so one mock
+      # endpoint serves every row of repo_settings(). Every settings read is counted, so the
+      # test can assert ONE read of the repository per pass.
+      printf 'READ %s\n' "$repo" >>"$STATE/settings_reads"
+      local key fields
+      fields="$(tr ',' ' ' <<<"$jqexpr")"
+      # The short-read knob: answer the FIRST field only.
+      [[ -f "$STATE/short_read_$repo" ]] && fields="${fields%% *}"
+      for key in $fields; do
+        key="${key#.}"
+        if [[ -f "$STATE/set_${key}_$repo" ]]; then cat "$STATE/set_${key}_$repo"; continue; fi
+        case "$key" in
+          squash_merge_commit_title) printf 'COMMIT_OR_PR_TITLE\n' ;;
+          squash_merge_commit_message) printf 'COMMIT_MESSAGES\n' ;;
+          allow_auto_merge|delete_branch_on_merge|allow_update_branch) printf 'false\n' ;;
+          *) echo "mock gh: unknown repo setting '$key'" >&2; return 97 ;;
+        esac
+      done
       return
     fi
     if [[ "$path" == "repos/test/$repo" && "$method" == PATCH ]]; then
@@ -298,8 +307,33 @@ jq -e '.conditions.repository_name.exclude == []' "$STATE/payload_A.json" >/dev/
 jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" >/dev/null \
   || { echo "FAIL: ruleset must include ~ALL" >&2; exit 1; }
 
-# verify passes on the fully-migrated state.
+# verify passes on the fully-migrated state — and reads each repository's settings ONCE:
+# every repo_settings() field comes from one GET, never one GET per field.
+: >"$STATE/settings_reads"
 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null
+for r in alpha beta; do
+  n="$(grep -cx "READ $r" "$STATE/settings_reads" || true)"
+  [[ "$n" == 1 ]] || { echo "FAIL: verify must read $r's settings in ONE GET (read $n time(s))" >&2; exit 1; }
+done
+
+# A settings read that returns fewer values than the table has rows must FAIL loud, never
+# compare an empty value: verify reaches it through `verify_repo_settings <repo> || fail=1`,
+# where `set -e` is suspended.
+: >"$STATE/short_read_beta"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/short.err"; then
+  echo "FAIL: verify must fail when a settings read is short" >&2; exit 1
+fi
+grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short.err" \
+  || { echo "FAIL: a short settings read must be NAMED — $(cat "$STATE/short.err")" >&2; exit 1; }
+# … and apply must stop on it too, before it PATCHes anything for that repository.
+: >"$STATE/transcript"
+if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/short-apply.err"; then
+  echo "FAIL: apply must fail when a settings read is short" >&2; exit 1
+fi
+grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short-apply.err" \
+  || { echo "FAIL: apply must NAME a short settings read — $(cat "$STATE/short-apply.err")" >&2; exit 1; }
+grep -q '^PATCH beta ' "$STATE/transcript" && { echo "FAIL: apply must not PATCH a repository whose settings read was short" >&2; exit 1; }
+rm -f "$STATE/short_read_beta"
 
 
 # The OTHER direction must NOT abort: a listing that returns one MORE repo than the org
