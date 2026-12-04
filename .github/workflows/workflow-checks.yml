@@ -55,6 +55,10 @@ jobs:
           PATH="$tools:$PATH" jactionlint
       - name: "Run the image-build tag-derivation test (offline, extracted step text)"
         run: bash scripts/image-build-tag_test.sh
+      # Runner instances share one host and its /tmp, so job state at a fixed /tmp path is shared
+      # by concurrent jobs: every workflow keeps it under $RUNNER_TEMP.
+      - name: "Run the runner-temp test (offline: no workflow names a fixed /tmp path)"
+        run: bash scripts/runner-temp_test.sh
       - name: Run the org-ruleset owner-script test (offline, mock gh)
         run: bash scripts/org-ruleset_test.sh
       - name: Run the dispatcher-retirement script test (offline, mock gh)

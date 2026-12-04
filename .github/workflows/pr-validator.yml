@@ -703,7 +703,7 @@ jobs:
           # Session affinity (the pinned engine's x-opencode-session header).
           AI_REVIEW_SESSION_ID: ${{ vars.AI_REVIEW_SESSION_ID || '' }}
           # NOTE: AI_REVIEW_OUT is deliberately NOT forwarded — the review step
-          # passes `--out /tmp/review.txt` explicitly, which the engine honours.
+          # passes `--out $RUNNER_TEMP/review.txt` explicitly, which the engine honours.
           # (No attempt/turn/tool-result knobs are forwarded: the engine makes ONE
           # model call and never retries, so AI_REVIEW_MAX_ATTEMPTS, _MAX_TURNS and
           # _TOOL_RESULT_MAX_BYTES have no reader — C6.)
@@ -712,20 +712,20 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/runner-config"
 
-          # /tmp/review.txt is written ONLY by a fully successful review (the
+          # $RUNNER_TEMP/review.txt is written ONLY by a fully successful review (the
           # engine writes OutPath on the success path, after a verdict) — so clear
           # it first: a stale file must never be parsed as THIS run's verdict.
-          rm -f /tmp/review.txt /tmp/review.log
+          rm -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.log"
 
           # bash -e must NOT abort here: a verdict-less run is a CLASS to report,
           # not a crash. Capture the exit code instead. NO RETRY: a retry re-runs
           # the same doomed generation (C5).
           rc=0
-          charly review --out /tmp/review.txt > /tmp/review.log 2>&1 || rc=$?
+          charly review --out "$RUNNER_TEMP/review.txt" > "$RUNNER_TEMP/review.log" 2>&1 || rc=$?
           echo "review rc=$rc"
           token="$(cat /proc/sys/kernel/random/uuid)"
           echo "::stop-commands::$token"
-          cat /tmp/review.log
+          cat "$RUNNER_TEMP/review.log"
           echo "::$token::"
 
           # The engine names its terminal class in ONE line (`inconclusive: …`, from
@@ -736,8 +736,8 @@ jobs:
           # the notice then DEFERS to the engine's own line instead of inventing a cause. The
           # line, and the engine's `request —` line (the bounds in force), are carried to the
           # notice as MEASURED evidence — two bounded lines, never the log.
-          terminal=$(grep -m1 -oE 'inconclusive: .*' /tmp/review.log | cut -c1-500 || true)
-          request=$(grep -m1 -oE 'request — reasoning_effort=.*' /tmp/review.log | cut -c1-400 || true)
+          terminal=$(grep -m1 -oE 'inconclusive: .*' "$RUNNER_TEMP/review.log" | cut -c1-500 || true)
+          request=$(grep -m1 -oE 'request — reasoning_effort=.*' "$RUNNER_TEMP/review.log" | cut -c1-400 || true)
           inconclusive_class=""
           if [ -n "$terminal" ]; then
             case "$terminal" in
@@ -756,13 +756,13 @@ jobs:
           if [ "$inconclusive_class" = "provider-unanswered" ]; then
             provider_unanswered=true
           elif [ -z "$terminal" ] &&
-             grep -qiE 'provider unanswered|Client[.]Timeout exceeded|context deadline exceeded' /tmp/review.log; then
+             grep -qiE 'provider unanswered|Client[.]Timeout exceeded|context deadline exceeded' "$RUNNER_TEMP/review.log"; then
             provider_unanswered=true
           fi
 
           verdict=""
-          if [ -f /tmp/review.txt ]; then
-            verdict=$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' /tmp/review.txt | sed -E 's/^Verdict: (BLOCK|PASS).*/\1/' | sort -u || true)
+          if [ -f "$RUNNER_TEMP/review.txt" ]; then
+            verdict=$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' "$RUNNER_TEMP/review.txt" | sed -E 's/^Verdict: (BLOCK|PASS).*/\1/' | sort -u || true)
           fi
 
           # FAIL-CLOSED on the review exit code (T3/T4): capturing rc must
@@ -781,7 +781,7 @@ jobs:
             untrusted=$(printf '%s' "$verdict" | tr '\n' '+')
             echo "::warning::review rc=$rc wrote $untrusted — FAIL-CLOSED"
             echo "  discarded: a non-zero review exit may only carry BLOCK"
-            mv /tmp/review.txt /tmp/review.untrusted.txt
+            mv "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt"
             verdict=""
           fi
 
@@ -789,7 +789,7 @@ jobs:
           # (e.g. "### [step: review]"): GitHub's $GITHUB_OUTPUT heredoc parser
           # rejects such lines with 'Invalid format' (live distro-omarchy#49
           # evidence) — so the text is NEVER routed through GITHUB_OUTPUT.
-          # Same-job consumers (Parse verdict / Gates) read /tmp/review.txt.
+          # Same-job consumers (Parse verdict / Gates) read $RUNNER_TEMP/review.txt.
           # braced group: shellcheck SC2129 (individual appends to one file).
           # engine-defective (opencharly/.github#97): the engine COMPLETED a first turn
           # (the endpoint answered) and failed a LATER turn / produced empty content —
@@ -798,7 +798,7 @@ jobs:
           # provider-unanswered run (and points at the T13 exception above).
           engine_defective=false
           if [ "$provider_unanswered" = "true" ] &&
-             grep -qE 'turn 1: [0-9]+ tool call' /tmp/review.log; then
+             grep -qE 'turn 1: [0-9]+ tool call' "$RUNNER_TEMP/review.log"; then
             engine_defective=true
           fi
 
@@ -814,7 +814,7 @@ jobs:
           # status line as a confident provider REJECTION and, because this branch is checked
           # FIRST, preempts the engine-defective class — the same misattribution this notice
           # exists to remove, inverted.
-          if pe=$(grep -m1 -oE 'LLM [45][0-9][0-9]|LLM: POST "[^"]+": [45][0-9][0-9]' /tmp/review.log); then
+          if pe=$(grep -m1 -oE 'LLM [45][0-9][0-9]|LLM: POST "[^"]+": [45][0-9][0-9]' "$RUNNER_TEMP/review.log"); then
             provider_error="${pe##* }"
           fi
 
@@ -896,8 +896,8 @@ jobs:
             exit 0
           fi
           found=""
-          if [ -f /tmp/review.txt ]; then
-            found=$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' /tmp/review.txt || true)
+          if [ -f "$RUNNER_TEMP/review.txt" ]; then
+            found=$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' "$RUNNER_TEMP/review.txt" || true)
           fi
           n=0
           if [ -n "$found" ]; then
@@ -1222,7 +1222,7 @@ jobs:
             # neither of which a later review reads. Keeping this notice short is the durable
             # fix for the loop; see opencharly/charly#712.
             echo "_Full diagnostics: this run's **evidence artifact** + job log (not embedded here — embedding a runaway log would feed it into the next review and deepen the collapse)._"
-          } > /tmp/inconclusive-comment.md
+          } > "$RUNNER_TEMP/inconclusive-comment.md"
           echo "::error::validator INCONCLUSIVE — no review verdict was produced (not a BLOCK; no code finding) — see the PR comment"
           exit 3
 
@@ -1237,7 +1237,7 @@ jobs:
             await github.rest.issues.createComment({
               ...context.repo,
               issue_number: Number(process.env.PR_NUMBER),
-              body: fs.readFileSync('/tmp/inconclusive-comment.md', 'utf8'),
+              body: fs.readFileSync(`${process.env.RUNNER_TEMP}/inconclusive-comment.md`, 'utf8'),
             });
 
       - name: Gate (ambiguous)
@@ -1310,11 +1310,11 @@ jobs:
             echo "runner_name=${RUNNER_NAME:-<unset>}"
             echo "step_outcome_review=${REVIEW_OUTCOME:-<unset>}"
           } > "$D/manifest.txt"
-          for f in /tmp/review.log /tmp/review.txt /tmp/review.untrusted.txt; do
+          for f in "$RUNNER_TEMP/review.log" "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt"; do
             b=$(basename "$f")
             if [ -f "$f" ]; then cp "$f" "$D/$b"; else echo "(absent)" > "$D/$b.absent"; fi
           done
-          wc -l /tmp/review.log 2>/dev/null > "$D/review.log.lines" || echo "0" > "$D/review.log.lines"
+          wc -l "$RUNNER_TEMP/review.log" 2>/dev/null > "$D/review.log.lines" || echo "0" > "$D/review.log.lines"
           echo "evidence dir:"; ls -la "$D"
           if [ -n "$GITHUB_STEP_SUMMARY" ]; then
             {

@@ -97,19 +97,19 @@ run_ensure() {
 # merges. The body is the only thing an author sees, so it is printed in full.
 run_gate() {
   local label="$1" src="$TMP/$1.out" rc=0
-  rm -f /tmp/inconclusive-comment.md
+  rm -f "$TMP/inconclusive-comment.md"
   ENGINE_UNRESOLVED=true PIN_TAG="$(kv "$src" pin_tag)" PIN_FROM="$(kv "$src" pin_from)" \
   RELEASE_STATE="$(kv "$src" release_state)" ASSET_STATE="$(kv "$src" asset_state)" \
   ASSET_URL="$(kv "$src" asset_url)" ASSET_HTTP="$(kv "$src" asset_http)" \
   ASSET_BYTES="$(kv "$src" asset_bytes)" ASSET_FORM="$(kv "$src" asset_form)" \
   INCONCLUSIVE_INFRA=true INCONCLUSIVE_CLASS="" PROVIDER_UNANSWERED="" \
   PROVIDER_ERROR="" ENGINE_DEFECTIVE="" DISCARDED_VERDICT="" REVIEW_RC="" \
-  ENGINE_TERMINAL="" ENGINE_REQUEST="" PR_NUMBER=0 REPO=opencharly/.github GH_TOKEN="$GH_TOKEN" \
+  RUNNER_TEMP="$TMP" ENGINE_TERMINAL="" ENGINE_REQUEST="" PR_NUMBER=0 REPO=opencharly/.github GH_TOKEN="$GH_TOKEN" \
     bash -e -o pipefail "$TMP/gate.sh" > "$TMP/$label.gate.log" 2>&1 || rc=$?
   echo "--- the gate step, and the comment it would post (step exit=$rc; 3 is fail-closed) ---"
-  [[ -s /tmp/inconclusive-comment.md ]] || { echo "no comment body written"; return; }
-  sed -n '1,10p' /tmp/inconclusive-comment.md
-  grep -E '^[0-9]+\. ' /tmp/inconclusive-comment.md || true
+  [[ -s "$TMP/inconclusive-comment.md" ]] || { echo "no comment body written"; return; }
+  sed -n '1,10p' "$TMP/inconclusive-comment.md"
+  grep -E '^[0-9]+\. ' "$TMP/inconclusive-comment.md" || true
 }
 
 # serve <status> <file> <portfile> — a REAL local HTTP endpoint returning <status> and
@@ -139,8 +139,7 @@ PY
   # READINESS, not a retry: python binds and listens BEFORE it writes the port file, so
   # the wait is only for that write to land — a bounded poll for a socket this harness
   # just created, and the one synchronous primitive bash offers for it.
-  local i
-  for i in $(seq 1 100); do [[ -s "$portfile" ]] && return 0; sleep 0.05; done
+  for _ in $(seq 1 100); do [[ -s "$portfile" ]] && return 0; sleep 0.05; done
   echo "FATAL: the replay endpoint did not start" >&2; return 1
 }
 
@@ -195,13 +194,13 @@ run_ensure e504 "$TMP/ensure.504.sh" "$GOOD_TAG"
 [[ "$(kv "$TMP/e504.out" asset_http)" = "504" ]] || fail "the 504 status was not captured"
 [[ "$(kv "$TMP/e504.out" asset_bytes)" = "92" ]] || fail "the gateway page's size was not captured"
 run_gate e504
-grep -q 'class: asset unreachable — http://127.0.0.1:' /tmp/inconclusive-comment.md \
+grep -q 'class: asset unreachable — http://127.0.0.1:' "$TMP/inconclusive-comment.md" \
   || fail "the posted class does not name 'asset unreachable' with the URL"
-grep -q 'answered HTTP 504' /tmp/inconclusive-comment.md \
+grep -q 'answered HTTP 504' "$TMP/inconclusive-comment.md" \
   || fail "the posted class does not name the HTTP status"
-grep -q 'Verdict class: infra' /tmp/inconclusive-comment.md \
+grep -q 'Verdict class: infra' "$TMP/inconclusive-comment.md" \
   || fail "the class is no longer excluded from the auto-close count"
-grep -q 'Do NOT move the pin' /tmp/inconclusive-comment.md \
+grep -q 'Do NOT move the pin' "$TMP/inconclusive-comment.md" \
   || fail "the transient class does not name the RE-RUN remedy"
 echo "OK: 504 -> 'asset unreachable' with the URL and the HTTP status, infra, RE-RUN."
 
@@ -215,7 +214,7 @@ run_ensure e200 "$TMP/ensure.200.sh" "$GOOD_TAG"
 [[ -s "$TMP/e200.out" ]] || fail "a 200 HTML page was accepted as the engine (only a status check is not a check)"
 [[ "$(kv "$TMP/e200.out" asset_state)" = "wrong-body" ]] || fail "a 200 HTML page was not classified wrong-body"
 run_gate e200
-grep -q 'class: asset unreadable' /tmp/inconclusive-comment.md || fail "a 200 HTML page was not reported as unreadable"
+grep -q 'class: asset unreadable' "$TMP/inconclusive-comment.md" || fail "a 200 HTML page was not reported as unreadable"
 echo "OK: 200 + HTML -> 'asset unreadable' (the case a status-only detector accepts)."
 
 echo
@@ -229,8 +228,8 @@ run_ensure e404 "$TMP/ensure.404.sh" "$GOOD_TAG"
 [[ "$(kv "$TMP/e404.out" asset_state)" = "absent" ]] || fail "a 404 on a published release was not classified absent"
 [[ "$(kv "$TMP/e404.out" release_state)" = "published" ]] || fail "the release state was lost on a 404"
 run_gate e404
-grep -q 'class: asset absent' /tmp/inconclusive-comment.md || fail "a 404 was not reported as an absent asset"
-grep -q 'gh release upload' /tmp/inconclusive-comment.md || fail "the absent class does not name the publish remedy"
+grep -q 'class: asset absent' "$TMP/inconclusive-comment.md" || fail "a 404 was not reported as an absent asset"
+grep -q 'gh release upload' "$TMP/inconclusive-comment.md" || fail "the absent class does not name the publish remedy"
 echo "OK: 404 -> 'asset absent' with the publish remedy."
 kill "$GW404_PID" 2>/dev/null || true
 
