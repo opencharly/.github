@@ -79,9 +79,10 @@ command -v gh >/dev/null
 SOURCE_ID="$(gh api "repos/$ORG/$SOURCE_REPO" --jq .id)"
 
 # The per-repository settings, as `<key>\t<value>` rows. apply sends every field that differs
-# in ONE PATCH: GitHub validates a PATCH that carries one squash field against the OTHER field's
-# default, so `squash_merge_commit_message=PR_BODY` alone is refused (HTTP 422,
-# invalid_squash_commit_setting_combo) even when the stored title is already PR_TITLE.
+# in ONE PATCH, and the two squash fields always together: GitHub validates a PATCH that carries
+# one squash field against the OTHER field's default, so `squash_merge_commit_message=PR_BODY`
+# alone is refused (HTTP 422, invalid_squash_commit_setting_combo) even when the stored title is
+# already PR_TITLE.
 repo_settings() {
   printf '%s\t%s\n' \
     allow_auto_merge true \
@@ -112,10 +113,18 @@ apply_repo_settings() {
   local -a fields=() changes=()
   # Checked explicitly: a caller in an `||` list runs this with `set -e` suspended.
   current="$(read_repo_settings "$repo")" || exit 1
+  local squash_drift=0
+  while IFS=$'\t' read -r key want got; do
+    [[ "$key" == squash_merge_commit_* && "$got" != "$want" ]] && squash_drift=1
+  done <<<"$current"
   while IFS=$'\t' read -r key want got; do
     if [[ "$got" != "$want" ]]; then
       fields+=(-f "$key=$want")
       changes+=("$key=$want (was $got)")
+    elif [[ "$key" == squash_merge_commit_* && "$squash_drift" == 1 ]]; then
+      # The squash pair is always sent together: either field alone is validated against
+      # the other's default and refused, so a drift in one carries the other's target too.
+      fields+=(-f "$key=$want")
     fi
   done <<<"$current"
   [[ ${#fields[@]} -gt 0 ]] || return 0

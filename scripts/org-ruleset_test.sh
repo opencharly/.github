@@ -300,10 +300,24 @@ grep -q 'PATCH beta allow_auto_merge'       "$STATE/transcript" || { echo "FAIL:
 grep -q 'PATCH beta delete_branch_on_merge'       "$STATE/transcript" || { echo "FAIL: beta delete-branch-on-merge not enabled" >&2; exit 1; }
 [[ "$(cat "$STATE/set_delete_branch_on_merge_beta")" == true ]] || { echo "FAIL: beta delete-branch-on-merge state not true" >&2; exit 1; }
 # The squash commit is the record of the merge: apply sends every differing setting of a
-# repository in ONE PATCH, so the squash title and message travel together (the mock refuses a
-# message PATCHed without its title, as GitHub does).
+# repository in ONE PATCH (the mock refuses a message PATCHed without its title, as GitHub does).
 n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
 [[ "$n_patch" == 1 ]] || { echo "FAIL: apply must PATCH beta's settings in ONE call (made $n_patch)" >&2; exit 1; }
+
+# MESSAGE-ONLY drift: the stored title is already PR_TITLE and only the message differs — the
+# state a run that set the title and died on the message leaves behind. The squash pair must
+# still travel together: apply sends the title's target beside the message, in one PATCH.
+printf 'PR_TITLE\n' >"$STATE/set_squash_merge_commit_title_beta"
+printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
+: >"$STATE/transcript"
+OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/msgonly.err" \
+  || { echo "FAIL: apply must succeed on a message-only squash drift — $(cat "$STATE/msgonly.err")" >&2; exit 1; }
+[[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] \
+  || { echo "FAIL: a message-only drift must end at PR_BODY" >&2; exit 1; }
+grep -qx 'PATCH beta squash_merge_commit_title' "$STATE/transcript" \
+  || { echo "FAIL: a message-only drift must send the title's target in the same PATCH" >&2; exit 1; }
+n_patch="$(grep -cx 'PATCHCALL beta' "$STATE/transcript" || true)"
+[[ "$n_patch" == 1 ]] || { echo "FAIL: a message-only drift must be ONE PATCH (made $n_patch)" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_title_beta")" == PR_TITLE ]] || { echo "FAIL: beta squash title not PR_TITLE" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
