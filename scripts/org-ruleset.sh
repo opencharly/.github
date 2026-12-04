@@ -299,7 +299,7 @@ case "$mode" in
 
     # A fork's OWN rulesets only: the repo endpoint also returns the rulesets the fork inherits
     # from the org (includes_parents defaults to true), ruleset B among them, and B is the fork
-    # gate this script maintains, never a repo ruleset to remove (opencharly/.github#357).
+    # gate this script maintains, never a repo ruleset to remove.
     for entry in "${forks[@]+"${forks[@]}"}"; do
       repo="${entry%%$'\t'*}"; fdefault="${entry##*$'\t'}"
       fork_ruleset_ids_raw="$(gh api "repos/$ORG/$repo/rulesets?includes_parents=false" --jq '.[].id')" \

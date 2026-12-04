@@ -21,12 +21,15 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   **forks** on their default branch (`~DEFAULT_BRANCH`, so `stable`/`master` are
   covered). Both carry the `workflows` rule (pointing at this repo's required
   workflow) *and* the ordinary branch rules (strict required status check, no
-  force-push, no deletion, no creation). It also enforces the settings that cannot
-  move to the org (`allow_auto_merge`, `delete_branch_on_merge`, per-repo settings
-  with no org default). `apply` enables both rulesets, deletes the redundant
-  per-repo rulesets, and enforces the settings; `verify` asserts the whole end
-  state, including the fork set. Its offline mock-`gh` test is
-  `scripts/org-ruleset_test.sh`.
+  force-push, no deletion, no creation). It also enforces the per-repo settings that
+  have no org default, from its one `repo_settings()` table (`allow_auto_merge`,
+  `delete_branch_on_merge`, `allow_update_branch`, and the squash title and body that
+  make the squash commit carry the PR body). `apply` enables both rulesets, deletes the
+  redundant per-repo rulesets, and enforces the settings; `verify` asserts the whole end
+  state, including the fork set. A repository's OWN rulesets are listed with
+  `repos/<repo>/rulesets?includes_parents=false`: without it the endpoint also returns
+  the org rulesets the repo inherits, ruleset B among them, which is never a per-repo
+  ruleset to remove. Its offline mock-`gh` test is `scripts/org-ruleset_test.sh`.
 - **`scripts/retire-per-repo-dispatchers.sh`** +
   **`.github/workflows/retire-per-repo-dispatchers.yml`** — the one-shot cutover
   step that DELETES each repo's redundant `.github/workflows/pr-validator.yml`
