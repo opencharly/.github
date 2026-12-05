@@ -4,16 +4,18 @@
 # The taxonomy lives in labels/taxonomy.json (closed labels on the axes it declares:
 # category, type and basis) and labels/category-rules.json (generic path/action evidence; no
 # repository names and no repo→category defaults). This script owns every
-# mechanical operation: sync, audit, classify, apply, retire, render, verify-close,
-# sample and explain. There is NO fallback label: an issue that cannot be decided is
+# mechanical operation: sync, audit, classify, apply, migrate, validate, retire, render,
+# verify-close, sample and explain. There is NO fallback label: an issue that cannot be decided is
 # under-specified or split, never stamped with a guess.
 #
 # Usage:
 #   bash scripts/labels.sh sync       [--org] [--repo <name>]... [--repos "<a b>"] [--dry-run]
 #   bash scripts/labels.sh audit      [--org] [--repo ...] [--state open|closed|all] [--issue <owner/repo#N>] [--apply]
-#                                     [--strict] [--json] [--close-pass]
+#                                     [--strict] [--json] [--close-pass] [--dry-run]
 #   bash scripts/labels.sh classify   [--org] [--repo ...] [--state open] [--out FILE]
-#   bash scripts/labels.sh apply      --from FILE [--dry-run]
+#   bash scripts/labels.sh apply      --from FILE [--dry-run] [--replace-axis AXIS]...
+#   bash scripts/labels.sh migrate    [--from OLD --to NEW | --all] [--org] [--repo ...] [--repos "..."] [--dry-run]
+#   bash scripts/labels.sh validate
 #   bash scripts/labels.sh retire     [--org] [--repo ...] [--after-backfill] [--snapshot-out FILE] [--dry-run]
 #   bash scripts/labels.sh render     [--out FILE]
 #   bash scripts/labels.sh verify-close <owner/repo#pr> <owner/repo#issue>
@@ -53,6 +55,33 @@ validate_spec() {
   [[ -z "$bad" ]] || die "label description over GitHub's 100-char limit: $bad"
   dup="$(jq -r '.labels[].name' "$SPEC" | sort | uniq -d)"
   [[ -z "$dup" ]] || die "duplicate label name: $dup"
+  # A bare value names exactly one axis. Without this gate a type value and a basis
+  # value could share a bare word, and a query on that word would be ambiguous.
+  local collision
+  collision="$(jq -r '
+    [.labels[] | {axis, value: (.name | split(":")[1])}]
+    | group_by(.value)
+    | map(select((map(.axis) | unique | length) > 1))
+    | .[] | "\(.[0].value) (axes: \((map(.axis) | unique | join(", "))))"
+  ' "$SPEC")"
+  [[ -z "$collision" ]] || die "cross-axis value collision: $collision"
+  # Every label's name starts with its declared axis.
+  bad="$(jq -r '.labels[] | select((.name | split(":")[0]) != .axis) | .name' "$SPEC")"
+  [[ -z "$bad" ]] || die "label name does not start with its axis: $bad"
+  # renames[] maps one current label to another on the same axis, and records it retired.
+  bad="$(jq -r '. as $root | $root.renames[]? | . as $r
+    | select((.from|type)!="string" or (.to|type)!="string"
+        or (.from|length)==0 or (.to|length)==0 or .from==.to
+        or ((.from|split(":")[0]) != (.to|split(":")[0])))
+    | "\($r.from // "?") -> \($r.to // "?")"' "$SPEC")"
+  [[ -z "$bad" ]] || die "invalid rename (one axis, two different names required): $bad"
+  local names_json
+  names_json="$(spec_names | jq -R . | jq -s .)"
+  bad="$(jq -r --argjson names "$names_json" '. as $root | $root.renames[]? | . as $r
+    | select((($names | index($r.to)) == null)
+        or ([$root.retired[]? | select(.name == $r.from and .replacement == $r.to)] | length) == 0)
+    | "\($r.from) -> \($r.to)"' "$SPEC")"
+  [[ -z "$bad" ]] || die "rename target is not current or has no matching retired entry: $bad"
   local a
   while IFS= read -r a; do
     [[ "$(jq -r --arg a "$a" '[.labels[] | select(.axis == $a)] | length' "$SPEC")" -ge 2 ]] \
@@ -105,7 +134,7 @@ split_item() {
 # active_repos [allow-list] — every non-archived repo (forks included), filtered by the
 # space/comma allow-list. Archived repos are read-only and cannot be written.
 active_repos() {
-  local allow="${1:-}" rows
+  local allow="${1:-${LABELS_REPOS:-}}" rows
   rows="$(discover_all)" || return 1
   printf '%s\n' "$rows" | awk -F'\t' '$2 == "false" { print $1 }' | sort | select_repos "$allow"
 }
@@ -122,7 +151,6 @@ spec_labels_tsv() { jq -r '.labels[] | [.name, .axis, .color, .description] | @t
 spec_names()     { jq -r '.labels[].name' "$SPEC"; }
 spec_axis_names(){ jq -r --arg a "$1" '.labels[] | select(.axis == $a) | .name' "$SPEC"; }
 retired_tsv()    { jq -r '.retired[] | [.name, (.replacement // ""), .reason] | @tsv' "$SPEC"; }
-forbidden_values(){ jq -r '.forbidden_values[]' "$SPEC"; }
 
 valid_axis_value() {
   local axis="$1" value="$2"
@@ -195,7 +223,7 @@ propose_type() {
   local body="$1" paths="$2" p all_prose=1 all_spec=1 given
   given="$(form_value "$body" Type)"
   case "$given" in
-    type:fix|type:repo|type:feat|type:design|type:spec|type:docs|type:chore)
+    type:fix|type:repo|type:feat|type:decision|type:spec|type:docs|type:chore)
       printf '%s\n' "${given#type:}"; return 0 ;;
   esac
   if [[ -z "$paths" ]]; then all_prose=0; all_spec=0; fi
@@ -206,7 +234,7 @@ propose_type() {
   done <<<"$paths"
   if grep -qiE 'DESIGN\.(md|cue)|design/|Amend DESIGN|DESIGN decision|D-[A-Z]+-[0-9]+' <<<"$body" \
      && grep -qiE 'amend|add|decision|change' <<<"$body" \
-     && ! grep -qiE 'violat|conform|implement' <<<"$body"; then printf 'design\n'; return 0; fi
+     && ! grep -qiE 'violat|conform|implement' <<<"$body"; then printf 'decision\n'; return 0; fi
   if grep -qiE 'new (repo|repository)|create (a|the) (repo|repository)|gh repo create' <<<"$body"; then printf 'repo\n'; return 0; fi
   if [[ "$all_prose" -eq 1 && -n "$paths" ]]; then
     if grep -qiE 'contradict|violat|stale|wrong|incorrect|does not match|disagree' <<<"$body" \
@@ -329,6 +357,7 @@ cmd_audit() {
       --json) json=1 ;;
       --close-pass) close_pass=1 ;;
       --ignore-retired) ignore_retired=1 ;;
+      --dry-run) ;;   # audit writes only with --apply; accepted so a runbook can always pass it
       *) die "audit: unknown flag '$1'" ;;
     esac
     shift
@@ -345,7 +374,6 @@ cmd_audit() {
   local RATE_LIMITED=0
   local -a L_UNEVAL=()
   local spec_all; spec_all="$(spec_names)"
-  local forb; forb="$(forbidden_values)"
   local forb_prefixes; forb_prefixes="$(jq -r '.forbidden_prefixes[]' "$SPEC")"
   local retired_names; retired_names="$(jq -r '.retired[].name' "$SPEC")"
   local axes; axes="$(spec_axes)"
@@ -378,11 +406,10 @@ cmd_audit() {
           if [[ "$l" == "$pref"* ]]; then hit=1; break; fi
         done <<<"$forb_prefixes"
         if [[ $hit -eq 1 ]]; then bad+=("$l"); continue; fi
-        if grep -qxF "$l" <<<"$forb"; then bad+=("$l"); continue; fi
-        if grep -qxF "${l%%:*}" <<<"$axes" && [[ "$l" == *:* ]]; then
-          axl+=("$l")
-        elif grep -qxF "$l" <<<"$retired_names"; then
+        if grep -qxF "$l" <<<"$retired_names"; then
           [[ $ignore_retired -eq 1 ]] || unknown+=("$l")
+        elif grep -qxF "${l%%:*}" <<<"$axes" && [[ "$l" == *:* ]]; then
+          if valid_axis_value "${l%%:*}" "$l"; then axl+=("$l"); else unknown+=("$l"); fi
         elif ! grep -qxF "$l" <<<"$spec_all"; then
           unknown+=("$l")
         fi
@@ -393,7 +420,9 @@ cmd_audit() {
       while IFS= read -r ax; do
         [[ -z "$ax" ]] && continue
         n=0; for l in "${axl[@]}"; do [[ "$l" == "$ax:"* ]] && n=$((n + 1)); done
-        if [[ $apply -eq 1 && $n -eq 0 ]]; then
+        local bad_on_axis=0
+        for l in "${unknown[@]}" "${bad[@]}"; do [[ "$l" == "$ax:"* ]] && bad_on_axis=1; done
+        if [[ $apply -eq 1 && $n -eq 0 && $bad_on_axis -eq 0 ]]; then
           v="$(form_value "$body" "$(axis_heading "$ax")")"
           if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
             gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
@@ -549,20 +578,29 @@ cmd_classify() {
 }
 
 # ---------------------------------------------------------------------------
-# apply — add the reviewed labels from a classify TSV. Idempotent; skips ?.
+# apply — add the reviewed labels from a classify TSV. With --replace-axis, remove every
+# other value on that axis first, so a reviewed reclassification leaves exactly one value.
+# Idempotent; skips ?.
 # ---------------------------------------------------------------------------
 cmd_apply() {
-  local from="" dry=0
+  local from="" dry=0 replace_axes="" rc header
   while (($#)); do
     case "$1" in
       --from) shift; from="${1:-}" ;;
+      --replace-axis) shift; replace_axes+=" ${1:-}" ;;
       --dry-run) dry=1 ;;
       *) die "apply: unknown flag '$1'" ;;
     esac
     shift
   done
   [[ -n "$from" && -f "$from" ]] || die "apply: --from FILE is required"
-  local applied=0 skipped=0 failed=0 repo issue cat typ bas rc header
+  local -a repl=() cur=() rm=() args=()
+  local ax want l
+  for ax in $replace_axes; do
+    grep -qxF "$ax" <<<"$(spec_axes)" || die "apply: --replace-axis '$ax' is not a taxonomy axis"
+    repl+=("$ax")
+  done
+  local applied=0 skipped=0 failed=0 repo issue cat typ bas curjson
   local expected=$'repo\tissue\tcategory\ttype\tbasis\tconfidence\tevidence\ttitle'
   IFS= read -r header < "$from"
   [[ "$header" == "$expected" ]] || die "apply: --from FILE must be the classify TSV header '$expected' (got '$header')"
@@ -574,10 +612,29 @@ cmd_apply() {
     if ! valid_axis_value category "$cat" || ! valid_axis_value type "$typ" || ! valid_axis_value basis "$bas"; then
       warn "apply: not a taxonomy value: $repo#$issue $cat $typ $bas"; failed=$((failed + 1)); continue
     fi
+    rm=()
+    if [[ ${#repl[@]} -gt 0 ]]; then
+      gh_call curjson api "repos/$ORG/$repo/issues/$issue" --jq '.labels[].name'; rc=$?
+      case $rc in
+        0) ;;
+        5) die "apply: permission denied at $repo#$issue — the token needs issues: read" ;;
+        4) warn "API RATE LIMITED at $repo#$issue — the quota is exhausted; stop and retry this set"; exit 1 ;;
+        *) failed=$((failed + 1)); warn "apply: cannot read labels at $repo#$issue"; continue ;;
+      esac
+      cur=(); while IFS= read -r l; do [[ -n "$l" ]] && cur+=("$l"); done <<<"$curjson"
+      for ax in "${repl[@]}"; do
+        case "$ax" in category) want="$cat" ;; type) want="$typ" ;; basis) want="$bas" ;; esac
+        for l in "${cur[@]}"; do
+          [[ "$l" == "$ax:"* && "$l" != "$want" ]] && rm+=("$l")
+        done
+      done
+    fi
     if [[ $dry -eq 1 ]]; then
-      say "PLAN $repo#$issue $cat $typ $bas"
+      say "PLAN $repo#$issue $cat $typ $bas${rm[*]:+ remove=${rm[*]}}"
     else
-      gh_call out issue edit "$issue" -R "$ORG/$repo" --add-label "$cat" --add-label "$typ" --add-label "$bas"; rc=$?
+      args=(issue edit "$issue" -R "$ORG/$repo" --add-label "$cat" --add-label "$typ" --add-label "$bas")
+      for l in "${rm[@]}"; do args+=(--remove-label "$l"); done
+      gh_call out "${args[@]}"; rc=$?
       case $rc in
         0) applied=$((applied + 1)) ;;
         5) die "apply: permission denied at $repo#$issue — the token needs issues: write" ;;
@@ -587,6 +644,127 @@ cmd_apply() {
     fi
   done < "$from"
   say "apply: applied=$applied skipped=$skipped failed=$failed"
+  [[ $failed -eq 0 ]] || exit 1
+}
+
+# ---------------------------------------------------------------------------
+# migrate — rename a label in place, preserving every issue/PR association; when both
+# names exist, move every carrier then delete the old label. --all reads renames[].
+# ---------------------------------------------------------------------------
+cmd_migrate() {
+  local allow="" dry=0 all=0 from="" to="" repo rc out out2 cls num kind stop f t i
+  local renamed=0 backfilled=0 deleted=0 absent=0 failed=0
+  while (($#)); do
+    case "$1" in
+      --org) ;;
+      --repo)  shift; allow+=" ${1:-}" ;;
+      --repos) shift; allow+=" ${1:-}" ;;
+      --from)  shift; from="${1:-}" ;;
+      --to)    shift; to="${1:-}" ;;
+      --all)   all=1 ;;
+      --dry-run) dry=1 ;;
+      *) die "migrate: unknown flag '$1'" ;;
+    esac
+    shift
+  done
+  local -a pairs=()
+  if [[ $all -eq 1 ]]; then
+    [[ -z "$from$to" ]] || die "migrate: --all reads renames[]; do not combine it with --from/--to"
+    while IFS=$'\t' read -r f t; do
+      [[ -z "$f" ]] && continue
+      pairs+=("$f" "$t")
+    done < <(jq -r '.renames[]? | [.from, .to] | @tsv' "$SPEC")
+  else
+    [[ -n "$from" && -n "$to" ]] || die "migrate: pass --from <old> --to <new> or --all"
+    pairs+=("$from" "$to")
+  fi
+  ((${#pairs[@]} > 0)) || die "migrate: the taxonomy declares no renames[] entry"
+  for ((i=0; i<${#pairs[@]}; i+=2)); do
+    f="${pairs[i]}"; t="${pairs[i+1]}"
+    [[ "${f%%:*}" == "${t%%:*}" ]] || die "migrate: $f -> $t crosses axes"
+    grep -qxF "$t" <<<"$(spec_names)" || die "migrate: '$t' is not a current label"
+    jq -e --arg f "$f" --arg t "$t" '.retired[] | select(.name == $f and .replacement == $t)' "$SPEC" >/dev/null \
+      || die "migrate: retired[] does not map $f -> $t"
+  done
+  local rows; rows="$(active_repos "$allow")" || die "migrate: repo discovery failed"
+  local RATE_LIMITED=0
+  local -a L_UNEVAL=()
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
+    gh_call out api --paginate "repos/$ORG/$repo/labels?per_page=100" --jq '.[].name'; rc=$?
+    case $rc in
+      0) ;;
+      4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED at $repo — later repos NOT evaluated"; continue ;;
+      5) die "migrate: permission denied at $repo — the token needs issues: write" ;;
+      *) failed=$((failed + 1)); warn "labels unreadable: $repo"; continue ;;
+    esac
+    for ((i=0; i<${#pairs[@]}; i+=2)); do
+      f="${pairs[i]}"; t="${pairs[i+1]}"; stop=0
+      if ! grep -qxF "$f" <<<"$out"; then absent=$((absent + 1)); say "migrate: $repo $f absent"; continue; fi
+      if ! grep -qxF "$t" <<<"$out"; then
+        if [[ $dry -eq 1 ]]; then
+          say "PLAN RENAME $repo $f -> $t"
+        else
+          gh_call out2 label edit "$f" -R "$ORG/$repo" --name "$t"; rc=$?
+          case $rc in
+            0) renamed=$((renamed + 1)) ;;
+            4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED renaming $f in $repo"; stop=1; break ;;
+            5) die "migrate: permission denied at $repo — the token needs issues: write" ;;
+            *) failed=$((failed + 1)); warn "rename failed: $repo $f -> $t" ;;
+          esac
+        fi
+        [[ $stop -eq 1 ]] && break
+        continue
+      fi
+      # Both names exist: move every carrier (open/closed, issue/PR), then delete the old.
+      local enc_f; enc_f="$(jq -rn --arg s "$f" '$s|@uri')"
+      gh_call out2 api --paginate "repos/$ORG/$repo/issues?state=all&labels=$enc_f&per_page=100" \
+        --jq '.[] | [.number, (if .pull_request then "pr" else "issue" end)] | @tsv'; rc=$?
+      case $rc in
+        0) ;;
+        4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED listing $f carriers in $repo"; stop=1; break ;;
+        5) die "migrate: permission denied at $repo — the token needs issues: write" ;;
+        *) failed=$((failed + 1)); warn "carriers unreadable: $repo $f"; continue ;;
+      esac
+      while IFS=$'\t' read -r num kind; do
+        [[ -z "$num" ]] && continue
+        if [[ $dry -eq 1 ]]; then
+          say "PLAN BACKFILL $repo #$num $kind $f -> $t"; backfilled=$((backfilled + 1)); continue
+        fi
+        gh_call out2 api -X POST "repos/$ORG/$repo/issues/$num/labels" -f "labels[]=$t"; rc=$?
+        case $rc in
+          0) ;;
+          4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED adding $t at $repo#$num"; stop=1; break ;;
+          5) die "migrate: permission denied at $repo#$num — the token needs issues: write" ;;
+          *) failed=$((failed + 1)); warn "add failed: $repo#$num $t"; continue ;;
+        esac
+        gh_call out2 api -X DELETE "repos/$ORG/$repo/issues/$num/labels/$enc_f"; rc=$?
+        case $rc in
+          0) backfilled=$((backfilled + 1)) ;;
+          4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED removing $f at $repo#$num"; stop=1; break ;;
+          5) die "migrate: permission denied at $repo#$num — the token needs issues: write" ;;
+          *) failed=$((failed + 1)); warn "remove failed: $repo#$num $f" ;;
+        esac
+      done <<<"$out2"
+      [[ $stop -eq 1 ]] && break
+      if [[ $dry -eq 1 ]]; then
+        say "PLAN DELETE $repo $f"
+      else
+        gh_call out2 label delete "$f" -R "$ORG/$repo" --yes; rc=$?
+        case $rc in
+          0) deleted=$((deleted + 1)) ;;
+          3) absent=$((absent + 1)) ;;
+          4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED deleting $f in $repo"; stop=1; break ;;
+          5) die "migrate: permission denied deleting $f in $repo — the token needs issues: write" ;;
+          *) failed=$((failed + 1)); warn "delete failed: $repo $f" ;;
+        esac
+      fi
+      [[ $stop -eq 1 ]] && break
+    done
+  done <<<"$rows"
+  say "migrate: mode=$([[ $dry -eq 1 ]] && echo plan || echo apply) renamed=$renamed backfilled=$backfilled deleted=$deleted absent=$absent failed=$failed"
+  [[ ${#L_UNEVAL[@]} -gt 0 ]] && { say "  NOT EVALUATED (${#L_UNEVAL[@]}): ${L_UNEVAL[*]}"; say "  retry with : LABELS_REPOS=\"${L_UNEVAL[*]}\" bash scripts/labels.sh migrate --all $([[ $dry -eq 1 ]] && echo --dry-run)"; exit 1; }
   [[ $failed -eq 0 ]] || exit 1
 }
 
@@ -724,37 +902,39 @@ cmd_render() {
   say "render: wrote $out"
 }
 
-# propose_basis <body> — what the issue is measured against; ? when the text does not
-# decide. The form's own answer wins; then the citation; then the body's own words.
-# First match wins, in the taxonomy's order (design, rulebook, outdated, behavior,
-# request, debt).
+# propose_basis <body> — why the issue exists; ? when the text does not decide. The form's
+# own answer wins; then the citation; then the body's own words. A D-id citation is
+# evidence, not a basis: it corroborates behavior, request or debt. Explicit debt/gap
+# words are matched before behavior so a design-debt issue is not read as a live defect.
 propose_basis() {
   local body="$1" cited given prose
   given="$(form_value "$body" Basis)"
   case "$given" in
-    basis:design|basis:rulebook|basis:outdated|basis:behavior|basis:request|basis:debt)
+    basis:rulebook|basis:outdated|basis:behavior|basis:request|basis:debt)
       printf '%s' "${given#basis:}"; return 0 ;;
   esac
   cited="$(form_value "$body" 'Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)')"
   [[ -n "$cited" ]] || cited="$(awk '/^### Cited/ { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }' <<<"$body")"
-  if grep -qE 'D-[A-Z]+-[0-9]+|DESIGN\.(md|cue)' <<<"$cited"; then printf 'design'; return 0; fi
   if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'; return 0; fi
   if [[ -n "$cited" && "$cited" != none* ]] \
      && grep -qE '\S+\.(md|cue|go|ya?ml|sh|ts|mjs|py|json)' <<<"$cited" \
      && grep -qiE 'outdated|stale|wrong|incorrect|contradict|does not match|no longer' <<<"$body"; then
     printf 'outdated'; return 0
   fi
-  # The body itself may name the contract or the class of work. The form's own
-  # `### Cited …` heading names AGENTS.md and DESIGN, so it is removed first: the
-  # heading is a label, never a citation.
+  # The form's own `### Cited …` heading names AGENTS.md and DESIGN, so it is removed
+  # first: the heading is a label, never a citation.
   prose="$(sed -E '/^### Cited/d' <<<"$body")"
+  if grep -qiE 'design debt|non-conforming|did not touch|untouched|pre-existing|filed from|has no |lacks|no DESIGN|undesigned|not DESIGN|duplicat|dead code|legacy|cleanup|refactor|untested|missing coverage|coverage gap|pin wave|dependency wave' <<<"$prose"; then
+    printf 'debt'; return 0
+  fi
   if grep -qiE 'DESIGN\.(md|cue)|design/[a-z-]+\.tsv' <<<"$prose" \
      && grep -qiE 'amend|add|decision|change' <<<"$prose" \
-     && ! grep -qiE 'violat|conform|implement' <<<"$prose"; then printf 'design'; return 0; fi
+     && ! grep -qiE 'violat|conform|implement|debt|gap|missing' <<<"$prose"; then
+    printf 'request'; return 0
+  fi
   if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$prose"; then printf 'rulebook'; return 0; fi
   if grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)|new (capability|repository|repo)' <<<"$prose"; then printf 'request'; return 0; fi
   if grep -qE '^```|^[[:space:]]*\\$ |exit [1-9]|steps to reproduce|reproduc' <<<"$prose"; then printf 'behavior'; return 0; fi
-  if grep -qiE 'duplicat|dead code|legacy|cleanup|refactor|untested|missing coverage|coverage gap|pin wave|dependency wave' <<<"$prose"; then printf 'debt'; return 0; fi
   printf '?'
 }
 
@@ -809,7 +989,7 @@ verify_close_one() {
     type:repo)  expect='feat|chore' ;;
     type:docs)  expect='docs' ;;
     type:chore) expect='chore|ci|refactor|test' ;;
-    type:design) expect='design|docs|feat|fix' ;;
+    type:decision) expect='decision|design|docs|feat|fix' ;;
     type:spec)   expect='spec|fix|feat|refactor' ;;
   esac
   local ptype; ptype="$(sed -nE 's/^([a-z]+)(\([^)]*\))?!?:.*/\1/p' <<<"$ptitle" | head -1)"
@@ -965,8 +1145,14 @@ cmd_explain() {
   done <<<"$paths"
 }
 
+# validate — the taxonomy's own invariants (axes, uniqueness, renames). No network.
+cmd_validate() {
+  validate_spec
+  say "taxonomy: OK — $(spec_names | wc -l) labels on $(spec_axes | wc -l) axes"
+}
+
 usage() {
-  sed -n '3,22p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
+  sed -n '3,28p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
 }
 
 main() {
@@ -976,6 +1162,8 @@ main() {
     audit) validate_spec; cmd_audit "$@" ;;
     classify) validate_spec; cmd_classify "$@" ;;
     apply) validate_spec; cmd_apply "$@" ;;
+    migrate) validate_spec; cmd_migrate "$@" ;;
+    validate) cmd_validate "$@" ;;
     retire) validate_spec; cmd_retire "$@" ;;
     render) validate_spec; cmd_render "$@" ;;
     verify-close) validate_spec; cmd_verify_close "$@" ;;

@@ -10,11 +10,11 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   the exact evidence the fresh `pr-validator` validator needs: the change-class
   C11 gate + pasted output, whether the changed code path ran live (which caps
   the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 19
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 18
   closed labels on three axes, exactly one `category:`, one `type:` and one
-  `basis:` per issue, with the
-  sync/audit/classify/apply/retire/render/verify-close/sample/explain tooling and
-  its offline mock-`gh` test `scripts/labels-test.sh`.
+  `basis:` per issue, with no bare value naming two axes, and the
+  sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
+  tooling and its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
   required `validate / validate` check AND branch protection. On GitHub Team it
   creates **two org rulesets from ONE payload builder**, with identical rules: the
@@ -316,12 +316,15 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 | Axis | Values |
 |---|---|
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
-| `type` | fix, repo, feat, design, spec, docs, chore |
-| `basis` | design, rulebook, outdated, behavior, request, debt |
+| `type` | fix, repo, feat, decision, spec, docs, chore |
+| `basis` | rulebook, outdated, behavior, request, debt |
 
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
-the issue is measured against — so a label combination such as `basis:design type:fix` or
-`basis:outdated` is an exact, queryable work order. The axes are declared once, in
+the issue is measured against — so a label combination such as `basis:behavior type:fix` or
+`basis:outdated` is an exact, queryable work order. The bare value sets are disjoint: no
+value names two axes. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
+amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id stays
+in the cited field. The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
 a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
 `classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
@@ -332,8 +335,11 @@ classifier uses. It contains **no repository names and no repo→category defaul
 every category is available in every repository, and a new or future repository needs
 no rule change. A new repository inherits the labels from the bootstrap/label-sync;
 no per-repo label config is needed.
-`scripts/labels.sh` owns sync, audit, classify, apply, retire, render, verify-close,
-sample and explain; its offline mock-`gh` test is `scripts/labels-test.sh`.
+`scripts/labels.sh` owns sync, audit, classify, apply, migrate, validate, retire,
+render, verify-close, sample and explain; its offline mock-`gh` test is
+`scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
+issue/PR carrier before deleting the old label when both names exist; `validate`
+enforces the cross-axis uniqueness of bare values and the renames[] contract.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default);
 `.github/workflows/label-audit.yml` reports missing, multi-value, forbidden and
 unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`

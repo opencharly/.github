@@ -71,11 +71,11 @@
       "test": "The remedy adds behavior, coverage, or a mechanism that is not yet implemented, whether or not the design contract states the intent; a capability the tree entirely lacks, unless the change is declaration-only (then spec); no defect named. A bed/check that never landed is feat unless a specific architecture decision requires it and the tree violates that requirement. A gap in an existing gate's tests, checks, or arms where the production behavior is already correct is feat, not fix; an arm whose absence lets wrong output through is still feat unless a concrete wrong output is named in the same issue."
     },
     {
-      "name": "type:design",
+      "name": "type:decision",
       "axis": "type",
       "color": "5319E7",
-      "description": "A design-contract amendment that is the primary deliverable.",
-      "test": "The remedy edits the normative design contract to add or amend an architecture decision as the primary deliverable. When the design contract is amended producer-first as a dependency of implementing a capability, the type is the capability's remedy (fix or feat) and the design edit is a dependent. Implementing an existing decision is never design; a code/config violation of an existing design requirement is fix or spec."
+      "description": "An architecture-decision amendment that is the primary deliverable.",
+      "test": "The remedy edits the normative design contract to add or amend an architecture decision as the primary deliverable. When the design contract is amended producer-first as a dependency of implementing a capability, the type is the capability's remedy (fix or feat) and the design edit is a dependent. Implementing an existing decision is never decision; a code/config violation of an existing design requirement is fix or spec; design debt filed from an unrelated change is basis:debt."
     },
     {
       "name": "type:spec",
@@ -89,7 +89,7 @@
       "axis": "type",
       "color": "006B75",
       "description": "Prose, Markdown, skill, or site only; an update that corrects no contradiction.",
-      "test": "Every changed file is prose, Markdown, skill, or site; or the only semantic change is a prose-only field in a config/YAML; or a documentation comment inside a source file; except a design-contract amendment, which is design. A prose change documenting another capability is docs; a directly edited checked-in Markdown artifact is docs even if tooling computed its value, while editing the generator is that capability's type; regenerating a checked-in Markdown/skill projection is docs and non-prose generated output is chore. Prose that contradicts a stated org-rulebook, design-contract, or machine-contract requirement is fix, not docs; a non-violation prose update is docs. A prose surface that contradicts the shipped implementation it documents violates the present-state rule and is fix; a prose update that corrects nothing is docs."
+      "test": "Every changed file is prose, Markdown, skill, or site; or the only semantic change is a prose-only field in a config/YAML; or a documentation comment inside a source file; except a design-contract amendment, which is decision. A prose change documenting another capability is docs; a directly edited checked-in Markdown artifact is docs even if tooling computed its value, while editing the generator is that capability's type; regenerating a checked-in Markdown/skill projection is docs and non-prose generated output is chore. Prose that contradicts a stated org-rulebook, design-contract, or machine-contract requirement is fix, not docs; a non-violation prose update is docs. A prose surface that contradicts the shipped implementation it documents violates the present-state rule and is fix; a prose update that corrects nothing is docs."
     },
     {
       "name": "type:chore",
@@ -99,18 +99,11 @@
       "test": "No behavior, schema, or prose change: deps, pins, CI/format config, non-prose generated output (code/constants), pure code refactor, or a naming/class-contract cleanup with no behavior change. A stale dependency/version bump is chore unless a behavioral defect is named."
     },
     {
-      "name": "basis:design",
-      "axis": "basis",
-      "color": "5319E7",
-      "description": "Measured against DESIGN: a D-id, section or shape the tree contradicts or lacks.",
-      "test": "The issue cites a design requirement (a D-<AREA>-<n> id, a DESIGN.md section or a DESIGN.cue shape) that the tree contradicts or does not implement."
-    },
-    {
       "name": "basis:rulebook",
       "axis": "basis",
       "color": "3D3D3D",
       "description": "Measured against the rulebook: an AGENTS.md rule, a mandate or a skill is violated.",
-      "test": "The issue cites an org-rulebook rule or mandate, or a skill, that code, config, tooling or process violates."
+      "test": "The issue cites an org-rulebook rule or mandate, or a skill/process, that code, config, tooling or process violates. A DESIGN requirement is not a rulebook rule: a live DESIGN-cited defect is basis:behavior, a deliberate DESIGN amendment is basis:request, and a DESIGN gap/design debt is basis:debt."
     },
     {
       "name": "basis:outdated",
@@ -123,22 +116,22 @@
       "name": "basis:behavior",
       "axis": "basis",
       "color": "D93F0B",
-      "description": "An observed wrong or missing product behaviour; no normative text is cited.",
-      "test": "The issue names an observed wrong or missing product behaviour with a reproducing command, and cites no normative text."
+      "description": "An observed wrong output with a reproducing command; a D-id may corroborate.",
+      "test": "The issue names an observed wrong output with a reproducing command. A cited D-id or rule may corroborate it, but the basis is the observed behaviour; a capability that does not exist and has no wrong output is basis:request, and a known non-conformance with no current wrong output is basis:debt."
     },
     {
       "name": "basis:request",
       "axis": "basis",
       "color": "BFD4F2",
-      "description": "A requested capability: a stated need, with nothing violated and no output wrong.",
-      "test": "The issue asks for a capability, a repository or an addition that someone needs, states who needs it and why, and names no violated requirement and no wrong output. A missing capability that a cited requirement demands is design or rulebook instead."
+      "description": "A requested capability or DESIGN amendment; nothing violated, no output wrong.",
+      "test": "The issue asks for a capability, a repository or an addition someone needs, states who needs it and why, and names no violated requirement and no wrong output. A deliberate DESIGN amendment is request; a missing capability a cited requirement already demands is basis:debt; a live wrong output is basis:behavior."
     },
     {
       "name": "basis:debt",
       "axis": "basis",
       "color": "C5DEF5",
-      "description": "Nothing stated is violated and no output is wrong: duplication, legacy, cleanup.",
-      "test": "None of the other values applies: no stated requirement is violated, no output is wrong and nobody requests a new capability: duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave."
+      "description": "Known debt: design debt, duplication, legacy, cleanup, missing coverage.",
+      "test": "Known non-conformance or cleanup with nothing observed wrong: design debt (non-conforming code a change did not touch; DESIGN lacks a shape the tree has, or the tree lacks what DESIGN requires), duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave. A live wrong output is basis:behavior; a requested addition or DESIGN amendment is basis:request."
     }
   ],
   "retired": [
@@ -168,7 +161,12 @@
     { "name": "category:architecture", "replacement": "category:runtime", "reason": "Architecture is the design contract: category:runtime." },
     { "name": "category:schema", "replacement": "category:runtime", "reason": "Shared schema compilation is runtime; a capability's own schema takes that capability." },
     { "name": "category:cdi", "replacement": "category:runtime", "reason": "The CDI contract is a cross-cutting host contract: category:runtime." },
-    { "name": "category:application", "replacement": "category:delivery", "reason": "An application definition is a delivery capability." }
+    { "name": "category:application", "replacement": "category:delivery", "reason": "An application definition is a delivery capability." },
+    { "name": "type:design", "replacement": "type:decision", "reason": "Renamed: the type names an architecture-decision amendment; design was also a basis value, a cross-axis collision." },
+    { "name": "basis:design", "replacement": null, "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the cited D-id stays in the Cited field." }
+  ],
+  "renames": [
+    { "from": "type:design", "to": "type:decision" }
   ],
   "forbidden_prefixes": [
     "session:",
@@ -180,11 +178,6 @@
     "sev:",
     "size:",
     "status:"
-  ],
-  "forbidden_values": [
-    "category:unclassified",
-    "type:unclassified",
-    "basis:unclassified"
   ],
   "pr_label_allowlist": [
     "clawsweeper:*",
@@ -204,13 +197,12 @@
       "type:fix",
       "type:repo",
       "type:feat",
-      "type:design",
+      "type:decision",
       "type:spec",
       "type:docs",
       "type:chore"
     ],
     "basis_values": [
-      "basis:design",
       "basis:rulebook",
       "basis:outdated",
       "basis:behavior",
