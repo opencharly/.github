@@ -36,6 +36,13 @@
       "why": "the same denial, in the skill the plugin owns"
     },
     {
+      "repo": "opencharly/plugin-box",
+      "file": ".agents/skills/build/references/merge-engine.md",
+      "identifier": "engine.build",
+      "contains": "There is no `engine.build`",
+      "why": "the same denial, in the merge-engine reference that explains which engine actually builds"
+    },
+    {
       "repo": "opencharly/plugin-migrate",
       "file": "candy/plugin-migrate/migrations.cue",
       "identifier": "podman_jobs",
