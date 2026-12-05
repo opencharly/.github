@@ -21,7 +21,7 @@
 # `absent` is REPORTED, never installed IN THE DEFAULT (targets) SCOPE: a non-fork repo with
 # no caller has not drifted — it never had one, and installing a dispatcher there changes
 # that repo's behaviour. SCOPE=forks is the ONE scope that INSTALLS an absent caller, because
-# the operator's rollout decision (opencharly/.github#320) is that every first-party fork
+# the keeper's rollout decision (opencharly/.github#320) is that every first-party fork
 # mints CalVer. The two scopes are separate call sites, never one policy. A fork write
 # targets the fork's DEFAULT branch (`stable`/`master` included), and a copy that pins the
 # reusable to a 40-hex SHA keeps that policy: the reconciler substitutes the CURRENT

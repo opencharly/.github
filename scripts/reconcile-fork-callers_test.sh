@@ -2,7 +2,7 @@
 # reconcile-fork-callers_test.sh — the SCOPE=forks arm of the tag-caller reconcile.
 #
 # It proves the properties the fork rollout depends on, each of which can fail here:
-#   1. an ABSENT fork caller is INSTALLED (the operator decision), on the fork's DEFAULT
+#   1. an ABSENT fork caller is INSTALLED (the keeper's decision), on the fork's DEFAULT
 #      branch — `stable` for fork-a, never a hard-coded `main`;
 #   2. the install is a BIRTH commit, so it is NOT tagged (the CalVer record tags a
 #      landing, not the initial install);

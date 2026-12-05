@@ -2,16 +2,16 @@
 #
 # The ONE org ruleset (scripts/org-ruleset.sh) targets `refs/heads/main` and carries
 # the `creation` rule, so a brand-new repo cannot create its first `main` by ANY
-# operator path: `git push`, the contents API, repo auto_init, and branch rename are
+# keeper path: `git push`, the contents API, repo auto_init, and branch rename are
 # all rejected ("Cannot create ref due to creations being restricted" / "repository
 # rules do not permit renaming branch ... to 'main'"). The ruleset's only bypass
 # actor is the `charly-auto-merge` App, so this workflow mints that App token and
 # creates `refs/heads/main` via the git-data refs API — the API with no
 # branch-must-exist precondition.
 #
-# WHY IT IS A WORKFLOW (not an operator script): creating a ref under the `creation`
+# WHY IT IS A WORKFLOW (not a keeper script): creating a ref under the `creation`
 # rule needs a ruleset BYPASS actor. The `charly-auto-merge` App IS that actor; as in
-# retire-per-repo-dispatchers.yml, the operator-run scripts deliberately add NO human
+# retire-per-repo-dispatchers.yml, the keeper-run scripts deliberately add NO human
 # bypass to the ruleset. The workflow mints the App token and exports it as GH_TOKEN.
 #
 # TWO THINGS THE REF IS NOT ENOUGH FOR (opencharly/.github#180).
@@ -29,7 +29,7 @@
 #    actions/contents/deployments/issues/merge_queues/metadata/packages/pages/
 #    pull_requests/repository_custom_properties/workflows, and never administration), so
 #    `PATCH /repos/...` is 403 "Resource not accessible by integration". The script prints
-#    the exact operator commands for every repo it bootstrapped:
+#    the exact keeper commands for every repo it bootstrapped:
 #
 #      gh api --method PATCH repos/opencharly/<repo> -f default_branch=main
 #      scripts/org-ruleset.sh apply   # every other per-repo setting, from its ONE table

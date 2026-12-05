@@ -41,7 +41,7 @@ Canonical files:
   would delete the installed fork callers.
 - `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=targets|forks`) — brings the
   tag-on-merge caller to canonical. The fork scope INSTALLS an absent caller (the
-  operator decision, opencharly/.github#320), on the fork's default branch, and a
+  keeper's decision, opencharly/.github#320), on the fork's default branch, and a
   copy that pins the reusable to a SHA keeps that policy with the CURRENT sha.
 - `scripts/sync-forks.sh` + `.github/workflows/sync-forks.yml` — fast-forwards a
   fork from its upstream with the App token (the ruleset bypass actor), because
@@ -98,7 +98,7 @@ Canonical files:
   PATH failing (the pin and the release are both fine — the remedy is a RE-RUN), a 4xx is
   the release not serving the asset (re-upload), and a dead tag is the pin itself. It
   exists because the gate called every one of those "a partial upload" and sent the
-  operator to move a pin that was already correct (opencharly/.github#285). Its coverage
+  keeper to move a pin that was already correct (opencharly/.github#285). Its coverage
   is `scripts/engine-pin-asset_test.sh` — it extracts the shipped step and runs THAT
   against a stubbed `curl`, because the live endpoint is intermittent and a live-driven
   discrimination could not be deterministic — and `scripts/proof-engine-pin.sh` runs the
@@ -137,10 +137,10 @@ Canonical files:
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is the gate ITSELF (T4): it needs a
-  MAINTAINER-ACCOUNT SIGN-OFF on the PR, and the sign-off goes up BEFORE the run that
+  KEEPER SIGN-OFF on the PR, and the sign-off goes up BEFORE the run that
   is expected to produce a verdict** — the posting ACCOUNT is the gate
-  (`atrawog`/`aitrawog`), the sign-off names the head, and an agent may post it only at
-  the operator's explicit direction and saying so. Without it the review BLOCKs on T4
+  (`atrawog`/`aitrawog`, the keeper set), the sign-off names the head, and a sign-off
+  posted at the keeper's direction says so. Without it the review BLOCKs on T4
   alone, whatever the diff proves (`opencharly/.github#196` was first BLOCKed on exactly
   this; `#287` repeats the shape). Raise it when you START the change, not after the
   first BLOCK: the gate cannot merge a promise of a future sign-off.

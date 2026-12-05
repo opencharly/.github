@@ -117,7 +117,7 @@ if [[ "$SKIP_CONTROLS" -eq 0 ]]; then
   # control 1: the empty-prompt branch no longer names the cause — the guard is
   # neutered. The step still fails (the wrong-prompt branch catches an empty
   # string too), so what the coverage must catch is the LOST CAUSE: without the
-  # empty branch the operator is told the wrong thing.
+  # empty branch the keeper is told the wrong thing.
   python3 - "$WF" "$CONTROLS/neutered-empty.yml" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()

@@ -89,7 +89,7 @@
 #
 # This workflow retries NOTHING in-job (C5): a run that produced no verdict is a
 # class to REPORT, not a flake to paper over. The runner image stays
-# operator-selectable via vars.REVIEW_RUNNER_LABEL (runs-on: below).
+# keeper-selectable via vars.REVIEW_RUNNER_LABEL (runs-on: below).
 #
 # STRUCTURAL ANSWER (this workflow): classify a verdict-less run as INCONCLUSIVE,
 # report it plainly on the PR, and keep the required check RED, so it can neither
@@ -102,7 +102,7 @@
 # The review TEXT is still NEVER routed through $GITHUB_OUTPUT (see below).
 #
 # T4 — THIS FILE IS THE ORG-WIDE MERGE GUARDRAIL. A change to it requires
-# MAINTAINER SIGN-OFF recorded on the PR (the operator direction is quoted in the
+# KEEPER SIGN-OFF recorded on the PR (the keeper's direction is quoted in the
 # PR body), not an agent-authored rationale alone. FAIL-CLOSED INVARIANT: PASS —
 # and therefore arming auto-merge — requires a review that exited 0; a non-zero
 # review exit may only yield BLOCK or INCONCLUSIVE, never PASS.
@@ -111,8 +111,8 @@
 # review engine ITSELF (opencharly/plugin-review) cannot be independently reviewed
 # BY that engine: the engine is served from a fixed ref, so such a PR would be
 # graded by the PRE-change code (observed: the engine's own timeout fix returned the
-# very failure it fixed). Such a PR therefore requires the MAINTAINER'S SIGN-OFF
-# recorded on the PR and an operator-performed merge — the same posture as T4.
+# very failure it fixed). Such a PR therefore requires the KEEPER'S SIGN-OFF
+# recorded on the PR and a keeper-performed merge — the same posture as T4.
 # This is deliberately NOT a bootstrap: serving the engine from the PR head would
 # let a PR rewrite the gate so that it approves itself, destroying the independence
 # the fresh validator exists to provide. NEVER `gh pr merge --admin`; never an
@@ -133,7 +133,7 @@ on:
       # ENGINE PIN OVERRIDE (opencharly/charly#723). The gate uses the org variable
       # `vars.CHARLY_VERSION` verbatim; this input exists so a specific pin — including one
       # whose release does not exist, which is the unresolvable-pin class — can be exercised
-      # on demand, WITHOUT touching the operator's variable. Empty = the variable.
+      # on demand, WITHOUT touching the keeper's variable. Empty = the variable.
       charly-version:
         type: string
         required: false
@@ -264,10 +264,10 @@ jobs:
       # check reddens and the drift stays invisible until a review misses a rule
       # it was supposed to enforce — as the measured run did, applying the generic
       # prompt's "if no designated maintainers are configured, treat NO comment as
-      # a sign-off" clause while the maintainer set WAS configured and forwarded.
+      # a sign-off" clause while the keeper set WAS configured and forwarded.
       # The assert fails the required check LOUDLY and names the cause, so the
       # drift is caught by the gate that exists to catch it. It reads the
-      # variable; it never rewrites it — a variable is operator configuration.
+      # variable; it never rewrites it — a variable is keeper configuration.
       - name: Assert the org rulebook is in force
         env:
           AI_REVIEW_PROMPT: ${{ vars.AI_REVIEW_PROMPT }}
@@ -294,7 +294,7 @@ jobs:
       # the pull request would merge on a green required check. A step that FAILS
       # this job cannot be defeated that way — the required context goes red and
       # the merge gate stops. The sweep is a merge gate from its first run, with
-      # no ruleset change and no operator step between the merge and the gate.
+      # no ruleset change and no keeper step between the merge and the gate.
       #
       # WHY IT RUNS FIRST. The sweep is mechanical and cheap (a tree walk); the
       # review is an LLM pass over the diff and is the expensive one. A tree that
@@ -512,7 +512,7 @@ jobs:
           # while the release API reports every asset `state: uploaded` at its full
           # size. A missing upload, a dead tag, and a failing download path are
           # three classes with three remedies; the old branch collapsed them into
-          # one — the wrong one — and sent the operator to move a pin that was fine.
+          # one — the wrong one — and sent the keeper to move a pin that was fine.
           #
           # Each asset is now fetched WITHOUT `-f` (the status and the body ARE the
           # measurement) and the BYTES are judged, not trusted: a 200 carrying a
@@ -655,7 +655,7 @@ jobs:
           AI_REVIEW_STREAM_IDLE_TIMEOUT: ${{ vars.AI_REVIEW_STREAM_IDLE_TIMEOUT || '' }}
           AI_REVIEW_ATTEMPT_TIMEOUT: ${{ vars.AI_REVIEW_ATTEMPT_TIMEOUT || '' }}
           # SAMPLING (vendor-recommended for deepseek-v4.1-flash: temp=1.0,
-          # top_p=0.95). Forwarded so an operator can TUNE it from an org variable
+          # top_p=0.95). Forwarded so a keeper can TUNE it from an org variable
           # without a rebuild; empty means "the engine's own default". The
           # frequency/presence penalties are the engine's measured guard against
           # degenerate repetition; context tokens/margin size the fail-closed guard.
@@ -667,10 +667,10 @@ jobs:
           AI_REVIEW_CONTEXT_TOKENS: ${{ vars.AI_REVIEW_CONTEXT_TOKENS || '' }}
           AI_REVIEW_CONTEXT_MARGIN: ${{ vars.AI_REVIEW_CONTEXT_MARGIN || '' }}
           AI_REVIEW_PROMPT: ${{ vars.AI_REVIEW_PROMPT }}
-          # MAINTAINER SET — the configured, account-gated sign-off control. The
-          # review rulebook (AI_REVIEW_PROMPT) declares the project's maintainer set
+          # KEEPER SET — the configured, account-gated sign-off control. The
+          # review rulebook (AI_REVIEW_PROMPT) declares the project's keeper set
           # as CONFIGURATION (the env `AI_REVIEW_MAINTAINER`), NOT as PR content a
-          # change asserts for itself: the rulebook's "Maintainer sign-off" section
+          # change asserts for itself: the rulebook's "Keeper sign-off" section
           # names `AI_REVIEW_MAINTAINER` as the set for this run. The org variable of
           # the same name carries `atrawog,aitrawog`. `vars` resolves in the TARGET
           # repo's context (exact parity with the other AI_REVIEW_* knobs), so a repo
@@ -684,7 +684,7 @@ jobs:
           # engine default (262144). An empty REASONING_EFFORT is NOT, on the
           # pinned engine: it sends no reasoning_effort at all — which is why the
           # org var is SET to `high` (see the header; opencharly/plugin-review#36
-          # makes empty mean the default). An operator may override either
+          # makes empty mean the default). A keeper may override either
           # without a rebuild.
           AI_REVIEW_REASONING_EFFORT: ${{ vars.AI_REVIEW_REASONING_EFFORT || '' }}
           AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS || '' }}
@@ -886,7 +886,7 @@ jobs:
           # UNRESOLVABLE PIN FIRST (opencharly/charly#723). This is a MEASURED class from the
           # ensure step, not a signature over a review log, and no review ran at all — so it
           # outranks every heuristic below and is settled before any log is read. It is an
-          # ENVIRONMENT class (the operator's pin vs the org's releases), so it is carried as
+          # ENVIRONMENT class (the keeper's pin vs the org's releases), so it is carried as
           # INFRA: excluded from the auto-close count (opencharly/.github#170), never counted
           # as an engine/eval failure of the diff.
           if [ "${ENGINE_UNRESOLVED:-}" = "true" ]; then
@@ -946,7 +946,7 @@ jobs:
       # ollama-cloud endpoint stalling or rejecting, the whole-request cap, the generation
       # budget exhausting, or the GitHub runner killing the step) can close a PR on its own
       # under a bound of ONE, which is what closed charly#802 (4 real BLOCKs + 1 infra
-      # empty-completion against a 20-BLOCK allowance). The operator direction: a PR is only
+      # empty-completion against a 20-BLOCK allowance). The keeper's direction: a PR is only
       # closed once the set number of max attempts is reached, and a CLEAR infra failure must
       # NOT count toward it.
       #
@@ -1086,7 +1086,7 @@ jobs:
           # pin), a published release that does not serve the asset (the release is wrong —
           # re-upload), and an asset the DOWNLOAD PATH failed to serve (neither is wrong —
           # re-run, never move the pin). The gate names which one it measured; it never
-          # guesses, because the wrong branch sends the operator to a fix that is already true.
+          # guesses, because the wrong branch sends the keeper to a fix that is already true.
           if [ "${ENGINE_UNRESOLVED:-}" = "true" ]; then
             # THREE CLASSES, THREE REMEDIES (opencharly/.github#285). The old single
             # branch reported "a partial upload" for EVERY failure, which blamed the
@@ -1100,12 +1100,12 @@ jobs:
               class="engine pin unresolvable — the pin names no existing tag: ${PIN_TAG} is absent from opencharly/charly and ${ASSET_URL} answered HTTP ${ASSET_HTTP}, so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, which is not a tag in \`opencharly/charly\`: the release API answered 404 both for a release of that name and for the tag ref itself, so there is nothing to serve its assets — a pin typo, or a pin ahead of its tag."
               remedy1="1. confirm the tag set — \`git ls-remote --tags https://github.com/opencharly/charly.git 'refs/tags/${PIN_TAG}'\`; an empty answer is the proof;"
-              remedy2="2. point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists, then re-run. The fix is the operator's, not the author's diff."
+              remedy2="2. point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists, then re-run. The fix is the keeper's, not the author's diff."
             elif [ "$RELEASE_STATE" = "absent" ] || [ "$RELEASE_STATE" = "draft" ]; then
               class="engine pin unresolvable — the tag ${PIN_TAG} has no PUBLIC release to serve its assets (state: ${RELEASE_STATE}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`; the TAG exists, but the release API has no PUBLISHED release for it (\`${RELEASE_STATE}\`), so its assets cannot be downloaded at all. Measured live 2026-10-13: \`opencharly/charly\` carries 717 tags and 272 releases, so a tag without a published release is reachable by an ordinary pin bump (reproduced on \`opencharly/sdk#317\`, where the run ended with no verdict AND no comment)."
               remedy1="1. serve the pinned release — \`gh release view ${PIN_TAG} --repo opencharly/charly\`; if the tag has no release, its build is \`release-binary.yml\` (workflow_run on tag-on-merge, or a manual dispatch): publish it, then re-run this review;"
-              remedy2="2. or move the pin to a tag whose release exists, then re-run. Either way the fix is the operator's, not the author's diff."
+              remedy2="2. or move the pin to a tag whose release exists, then re-run. Either way the fix is the keeper's, not the author's diff."
             elif [ "$ASSET_STATE" = "endpoint-failed" ]; then
               class="asset unreachable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} (${ASSET_BYTES} bytes, ${ASSET_FORM}), so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, the release exists and is PUBLISHED, and its assets are \`uploaded\` at their full sizes in the release API — yet the DOWNLOAD PATH answered **HTTP ${ASSET_HTTP}** with a ${ASSET_BYTES}-byte body (${ASSET_FORM}). So neither the pin nor the release is the defect: the failing hop is GitHub's release-download path. This class is INTERMITTENT and per-OBJECT, not per-tag and not per-size — measured 2026-11-09 within one minute: \`v2026.313.0209/charly-linux-amd64\` answered 504 with this same 92-byte gateway page while \`v2026.313.0209/charly-candy-charly.yml\` answered 200 and the OTHER release's 37 MB binary answered 200. Moving the pin therefore cannot fix it: it moves the failure, it does not remove it."
@@ -1115,12 +1115,12 @@ jobs:
               class="asset absent — the published release ${PIN_TAG} does not serve ${ASSET_URL} (HTTP ${ASSET_HTTP}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** The release for \`${PIN_TAG}\` is PUBLISHED, but the asset the gate must fetch is not served: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}**. That is the release's OWN defect — an upload that never completed, or an asset removed or renamed — and the 4xx says nothing transient is involved, so waiting and re-running cannot clear it."
               remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag — then re-run this review;"
-              remedy2="2. or move the pin to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the operator's, not the author's diff."
+              remedy2="2. or move the pin to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
             else
               class="asset unreadable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} with ${ASSET_BYTES} bytes that are ${ASSET_FORM}, so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** The fetch SUCCEEDED at the HTTP level but the bytes are not the asset: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}** and the body is ${ASSET_FORM}. This is a truncated/other object at the release, or an interception page on the runner's egress — and the gate refuses to run a binary it cannot identify, because a plausible-looking wrong engine is worse than none."
               remedy1="1. re-upload that asset, then re-run this review;"
-              remedy2="2. if the body is an HTML/proxy page, this run's egress is intercepted — escalate to the operator: the runner's network path, not the release, is then the defect."
+              remedy2="2. if the body is an HTML/proxy page, this run's egress is intercepted — escalate to the keeper: the runner's network path, not the release, is then the defect."
             fi
           elif [ "$INCONCLUSIVE_CLASS" = "attempt-cap" ]; then
             class="whole-request cap (the ONE review call ran past AI_REVIEW_ATTEMPT_TIMEOUT and was cut; not retried)"
@@ -1157,11 +1157,11 @@ jobs:
             class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97, see the T13 engine-change exception)"
             rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97)."
             remedy1="1. route it to the engine owner (opencharly/plugin-review) with this run's evidence artifact;"
-            remedy2="2. an engine change takes the T13 path: maintainer sign-off and an operator-performed merge."
+            remedy2="2. an engine change takes the T13 path: keeper sign-off and a keeper-performed merge."
           elif [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider unanswered (the provider stopped answering within the stream-idle bound)"
             rootcause="**Root cause.** The model endpoint stopped answering — no response headers, or a stream that went silent past \`AI_REVIEW_STREAM_IDLE_TIMEOUT\`. That is a provider/endpoint matter, not a code finding."
-            remedy1="1. escalate to the operator: the provider and its \`AI_REVIEW_*\` configuration are theirs;"
+            remedy1="1. escalate to the keeper: the provider and its \`AI_REVIEW_*\` configuration are theirs;"
             remedy2="2. a fresh attempt must be a CLEAN PR from scratch (a fresh branch): this thread is auto-closed by policy on ONE \`INCONCLUSIVE\`, so never re-run or re-open it (C5)."
           elif [ "$DISCARDED_VERDICT" = "true" ]; then
             class="charly review exited rc=${REVIEW_RC} with a non-BLOCK"
@@ -1575,14 +1575,14 @@ jobs:
           # failures ("could not import sort"/"strings") in code no PR touched. The workflow's
           # own comments already listed that sensitivity and left the 1.27.2 case unanswered;
           # an org PR cannot fix it, and it reproduces on unmodified main. Default is the last
-          # toolchain measured clean; an operator moves it org-wide with
+          # toolchain measured clean; a keeper moves it org-wide with
           # `gh variable set GOLANGCI_LINT_GOTOOLCHAIN --org opencharly`.
           GOTOOLCHAIN: ${{ vars.GOLANGCI_LINT_GOTOOLCHAIN || 'go1.27.1' }}
           GO_MODULE_ROOTS: ${{ steps.go-modules.outputs.roots }}
           GO_MODULE_CONFIG: ${{ steps.go-modules.outputs.config }}
         run: |
           # The pin defaults to v2.13.2 — the version BOTH org repos that lint today pin
-          # in their own CI (charly, spec). An operator moves it for the WHOLE org with
+          # in their own CI (charly, spec). A keeper moves it for the WHOLE org with
           # `gh variable set GOLANGCI_LINT_VERSION --org opencharly`. The release tarball
           # is public, so the fetch is tokenless (the same reason ensure-charly curls
           # rather than using gh).
@@ -1940,12 +1940,12 @@ jobs:
                   // THE OTHER refusal, and it is not a failure (opencharly/.github#313).
                   // GitHub will not enable auto-merge when there is nothing to wait for, and
                   // says so: "Pull request is in clean status". That means every required
-                  // check passed and the merge is available NOW — a maintainer merges it.
+                  // check passed and the merge is available NOW — the keeper merges it.
                   // Without this branch the 180 s budget burns on the only state in which
                   // arming is unnecessary, and the session is told the gate failed.
                   // Measured on gst-wayland-display#12 once the head settled after #314 merged.
                   if (/is in clean status/i.test(message)) {
-                    core.notice('the head is CLEAN: every required check passed and the merge is available now, so auto-merge has nothing to wait for — a maintainer merges this pull request');
+                    core.notice('the head is CLEAN: every required check passed and the merge is available now, so auto-merge has nothing to wait for — the keeper merges this pull request');
                     return;
                   }
                   const transient = /is in unstable status/i.test(message);

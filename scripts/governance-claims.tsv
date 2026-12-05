@@ -53,7 +53,7 @@ rerun_manual	org-wide required workflow	dotgithub/.github/workflows/org-wide-pr-
 rerun_manual	dotgithub README	dotgithub/README.md	require	actions/runs/.*/rerun
 rerun_manual	dotgithub README	dotgithub/README.md	forbid	gh run rerun <run-id>
 rerun_manual	org-wide required workflow	dotgithub/.github/workflows/org-wide-pr-validator-required.yml	forbid	gh run rerun <run-id>
-# Operator direction (2026-10-06, opencharly/.github#170): the auto-close bound is ONE
+# Keeper direction (2026-10-06, opencharly/.github#170): the auto-close bound is ONE
 # count-based number again — AI_REVIEW_AUTO_CLOSE_AFTER (org default 5) — over the
 # validator's `BLOCK` verdicts PLUS its engine/EVAL `INCONCLUSIVE` verdicts. A verdict-less
 # run that is a CLEAR INFRASTRUCTURE failure (the provider endpoint or the GitHub runner —
@@ -65,7 +65,7 @@ auto_close_threshold	validator workflow	dotgithub/.github/workflows/pr-validator
 auto_close_infra_excluded	validator workflow	dotgithub/.github/workflows/pr-validator.yml	require	Verdict class: infra
 auto_close_no_one_shot	validator workflow	dotgithub/.github/workflows/pr-validator.yml	forbid	INCONCLUSIVE_THRESHOLD
 # The close notice must carry the remedy, not just the fact: a fresh branch and a fresh
-# thread, with every finding already fixed (the operator's instruction verbatim), AND state
+# thread, with every finding already fixed (the keeper's instruction verbatim), AND state
 # that clear infra failures did not count toward the bound.
 auto_close_threshold	validator workflow	dotgithub/.github/workflows/pr-validator.yml	require	open a clean (pull request|PR) from scratch
 auto_close_infra_excluded	validator workflow	dotgithub/.github/workflows/pr-validator.yml	require	excluded as clear .*infrastructure

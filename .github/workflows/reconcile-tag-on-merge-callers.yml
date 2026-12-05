@@ -28,7 +28,7 @@
 # empty `repos` for the rest. The script stops on the first read-back mismatch, so a broken
 # sweep cannot continue silently.
 #
-# SCOPE=forks is the fork half: an ABSENT fork caller IS installed (the operator decision,
+# SCOPE=forks is the fork half: an ABSENT fork caller IS installed (the keeper's decision,
 # opencharly/.github#320), on the fork's DEFAULT branch (`stable`/`master` included), and a
 # copy that pins the reusable to a SHA keeps that policy with the CURRENT opencharly/.github
 # `main` SHA, read at run time. The targets scope keeps "absent is reported, never installed".

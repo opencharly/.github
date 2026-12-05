@@ -136,7 +136,7 @@ checklist is in `/charly-internals:repo-setup`.
 ## New repos: bootstrap the initial `main`
 
 The org ruleset carries the `creation` rule on `refs/heads/main`, so a **brand-new
-repo cannot create its first `main` by any operator path** — `git push`, the
+repo cannot create its first `main` by any keeper path** — `git push`, the
 contents API, repo `auto_init`, and branch rename are all rejected (measured:
 `GH013 Cannot create ref due to creations being restricted` on a push; the contents
 API returns `409 Cannot create ref due to creations being restricted` on a repo with
@@ -161,7 +161,7 @@ exist). It **never** moves an existing `main` and skips a repo with nothing to s
 from, so it is safe and idempotent. The ref creation needs only the App's
 `contents: write` bypass; setting the repo's **default branch** is a repo-settings
 change the App cannot make (`403 Resource not accessible by integration`), so that
-final step uses the operator's admin token.
+final step uses the keeper's admin token.
 
 ## Setting up a new repository — what is automatic, what you add
 
@@ -258,7 +258,7 @@ the release API reports every asset `uploaded` at its full size — so the API c
 condition at all, and only a real fetch can. The same bytes answer over the API asset route
 (`GET /repos/opencharly/charly/releases/assets/<id>` with `Accept: application/octet-stream`);
 the gate deliberately does NOT fall back to that route, because a silent second fetch would
-hide the class instead of naming it (C5). It is the operator's diagnostic when the path is
+hide the class instead of naming it (C5). It is the keeper's diagnostic when the path is
 down.
 
 ## Scope & evidence baseline (honest capability statement)
@@ -285,7 +285,7 @@ is overclaimed.
 On the PR that first installs this gate, the gate's end-to-end green check is not
 observable before the gate itself merges (a self-install). The validator guidance
 accordingly never treats that as a blocking finding: it verifies the mechanism
-statically, accepts an explicit operator sign-off, and passes unless a genuinely
+statically, accepts an explicit keeper sign-off, and passes unless a genuinely
 fixable, non-self-blocking defect remains. This is the only instance where the
 gate's own check is not independently green.
 
