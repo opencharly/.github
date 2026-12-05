@@ -167,8 +167,8 @@ jobs:
         run: python3 scripts/check-action-runtimes.py --self-test
       # The org-required caller is judged by the caller on `main`, never by the one a pull
       # request changes, so a caller grant below a scope the reusable's jobs declare reaches
-      # `main` unexercised and then fails every org run at startup (opencharly/.github#379).
-      # This is the pre-merge control for that class.
+      # `main` unexercised and then fails every org run at startup. This is the pre-merge
+      # control for that class.
       - name: Check every same-repo caller grants what its reusable's jobs declare
         run: python3 scripts/check-caller-permissions.py
       - name: Prove the caller-permission check fires on a read grant under a write declaration
