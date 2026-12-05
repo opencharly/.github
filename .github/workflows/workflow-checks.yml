@@ -165,6 +165,14 @@ jobs:
         run: python3 scripts/check-action-runtimes.py
       - name: Prove the action runtime checker rejects Node 20
         run: python3 scripts/check-action-runtimes.py --self-test
+      # The org-required caller is judged by the caller on `main`, never by the one a pull
+      # request changes, so a caller grant below a scope the reusable's jobs declare reaches
+      # `main` unexercised and then fails every org run at startup (opencharly/.github#379).
+      # This is the pre-merge control for that class.
+      - name: Check every same-repo caller grants what its reusable's jobs declare
+        run: python3 scripts/check-caller-permissions.py
+      - name: Prove the caller-permission check fires on a read grant under a write declaration
+        run: python3 scripts/check-caller-permissions.py --self-test
       - name: Exercise the pinned github-script runtime
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:
