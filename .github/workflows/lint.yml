@@ -1,0 +1,44 @@
+# ORG-WIDE GOLANGCI-LINT (reusable via workflow_call) — the ONE lint gate every Go repo calls.
+#
+# A repo that ships only the org-wide tag-on-merge dispatcher runs no linter, so findings land
+# unseen (opencharly/plugin-herdr#18, opencharly/plugin-build#79, opencharly/plugin-box#112 each
+# measured its own findings on an unlinted `main`). This workflow is the shared mechanism: a repo
+# adds one caller job (see the header of each adopting repo's ci.yml) instead of a copied pipeline.
+#
+# The module directory is an input because the plugin repos keep their Go module under
+# `candy/<name>/`, while `sdk`/`spec` sit at the repo root. The toolchain version comes from that
+# module's own `go` directive (go-version-file), and the linter version is pinned here, not by the
+# caller, so every adopter runs the same v2.13.2 the org's findings were measured with.
+name: lint
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Module directory the linter runs in, relative to the repo root.
+        type: string
+        default: "."
+      golangci-lint-version:
+        description: The pinned golangci-lint version.
+        type: string
+        default: v2.13.2
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7, node24
+        with:
+          version: ${{ inputs.golangci-lint-version }}
+          working-directory: ${{ inputs.working-directory }}
