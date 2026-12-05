@@ -182,7 +182,7 @@ check_manifest() {
   while IFS=$'\t' read -r uclaim usurface upath; do
     [[ -n "${upath:-}" ]] || continue
     echo "FAIL  $uclaim/$usurface — UNANCHORED surface: $upath is named by a 'forbid' row only, so nothing pins that the path IS the surface (opencharly/.github#250)" >&2
-    fail=1
+    fail=$((fail+1))
   done < <(unanchored_surfaces "$mf")
   # TSV fields: claim, surface, path, kind (require|forbid), pattern (an ERE, may have spaces).
   while IFS=$'\t' read -r claim surface path kind pattern || [[ -n "${claim:-}" ]]; do
@@ -192,18 +192,18 @@ check_manifest() {
     [[ "$claim" == "claim" ]] && continue   # the header row
     if [[ -z "${surface:-}" || -z "${path:-}" || -z "${kind:-}" || -z "${pattern:-}" ]]; then
       echo "FAIL  $claim/${surface:-?} — malformed manifest row (line $lineno: need 5 TAB fields)" >&2
-      fail=1; continue
+      fail=$((fail+1)); continue
     fi
     if [[ "$kind" != require && "$kind" != forbid ]]; then
       echo "FAIL  $claim/$surface — unknown kind '$kind' (want require|forbid)" >&2
-      fail=1; continue
+      fail=$((fail+1)); continue
     fi
     target="$(resolve_path "$rt" "$path")"
     if [[ -z "$target" ]]; then
       if is_local "$path"; then
         # A LOCAL surface must exist — its absence is a structural error, never a skip.
         echo "FAIL  $claim/$surface — local surface missing: $path" >&2
-        fail=1
+        fail=$((fail+1))
       elif owner_present "$rt" "$path"; then
         # A NAMED surface whose OWNER REPO is materialized in this checkout, but
         # whose FILE is absent: that is a STALE POINTER, not an uncarried surface
@@ -213,7 +213,7 @@ check_manifest() {
         # of 81 rows protected nothing while the gate looked green. A skip is
         # right ONLY for a surface this checkout does not carry at all.
         echo "FAIL  $claim/$surface — the named surface is ABSENT: $path (its owner repo IS present in this checkout, so this is a stale pointer, not an uncarried surface)" >&2
-        fail=1
+        fail=$((fail+1))
       else
         echo "skip  $claim/$surface — $path not in this checkout"
         skipped=$((skipped+1))
@@ -233,12 +233,12 @@ check_manifest() {
         echo "ok    $claim/$surface — required phrase present in ${target#"$rt"/}"
       else
         echo "FAIL  $claim/$surface — required phrase ABSENT from $path (/$pattern/)" >&2
-        fail=1
+        fail=$((fail+1))
       fi
     else
       if printf '%s' "$norm" | grep -Eq -- "$pattern"; then
         echo "FAIL  $claim/$surface — forbidden phrase PRESENT in $path (/$pattern/)" >&2
-        fail=1
+        fail=$((fail+1))
       else
         echo "ok    $claim/$surface — forbidden phrase absent from ${target#"$rt"/}"
       fi
@@ -286,6 +286,17 @@ TSV
     && { echo "SELF-TEST FAIL: a missing required phrase was accepted" >&2; exit 1; }
   check_manifest "$tmp/fail-forbid.tsv" "$tmp" >/dev/null 2>&1 \
     && { echo "SELF-TEST FAIL: a forbidden phrase was accepted" >&2; exit 1; }
+  # The summary counts the failing ROWS, like checked and skipped: two failing rows print fail=2.
+  cat > "$tmp/fail-two.tsv" <<TSV
+# claim	surface	path	kind	pattern
+canon	a	dotgithub/one.txt	require	a phrase that is ABSENT
+modern	b	sibling/two.txt	require	modern phrase is here
+legacy	b	sibling/two.txt	forbid	modern phrase
+TSV
+  out="$(check_manifest "$tmp/fail-two.tsv" "$tmp" 2>&1)" \
+    && { echo "SELF-TEST FAIL: two failing rows were accepted" >&2; exit 1; }
+  grep -q 'checked=3 skipped=0 fail=2' <<<"$out" \
+    || { echo "SELF-TEST FAIL: the summary does not count the failing rows" >&2; exit 1; }
   check_manifest "$tmp/fail-local-missing.tsv" "$tmp" >/dev/null 2>&1 \
     && { echo "SELF-TEST FAIL: a missing LOCAL surface was accepted" >&2; exit 1; }
   check_manifest "$tmp/fail-malformed.tsv" "$tmp" >/dev/null 2>&1 \
