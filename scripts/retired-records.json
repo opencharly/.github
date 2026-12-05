@@ -30,10 +30,10 @@
     },
     {
       "repo": "opencharly/plugin-box",
-      "file": ".agents/skills/build/SKILL.md",
+      "file": ".agents/skills/build/references/merge-engine.md",
       "identifier": "engine.build",
       "contains": "There is no `engine.build`",
-      "why": "the same denial, in the skill the plugin owns"
+      "why": "the same denial, in the merge-engine reference the build skill now carries"
     },
     {
       "repo": "opencharly/plugin-migrate",
