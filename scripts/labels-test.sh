@@ -22,6 +22,9 @@ cmd="${1:-}"; shift || true
 record() { printf '%s\n' "$*" >> "$S/calls"; }
 case "$cmd" in
   api)
+    case "$*" in
+      *"-X POST"*|*"-X DELETE"*) record "api $*"; exit 0 ;;
+    esac
     url=""; jqexpr=""
     while (($#)); do
       case "$1" in
@@ -37,12 +40,19 @@ case "$cmd" in
       orgs/opencharly)
         printf '{"public_repos":3,"total_private_repos":0}' ;;
       repos/opencharly/repo1/labels*)
-        printf 'category:runtime\tD93F0B\tThe charly host, loader/provider framework, cross-cutting contract, or host capability.\ntype:fix\tB60205\tstale description\nbug\td73a4a\tdefault\n' ;;
+        if [[ -f "$S/labels_repo1" ]]; then
+          if [[ "$jqexpr" == '.[].name' ]]; then cut -f1 "$S/labels_repo1"; else cat "$S/labels_repo1"; fi
+        else printf 'category:runtime\tD93F0B\tThe charly host, loader/provider framework, cross-cutting contract, or host capability.\ntype:fix\tB60205\tstale description\nbug\td73a4a\tdefault\n'; fi ;;
       repos/opencharly/repo2/labels*)
         if [[ -f "$S/quota" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
         if [[ -f "$S/perm" ]]; then echo 'Resource not accessible by integration' >&2; exit 1; fi
         if [[ -f "$S/issues_disabled" ]]; then printf 'bug\td73a4a\tdefault\n'; fi
         : ;;
+      repos/opencharly/repo1/issues*labels=*)
+        if [[ -f "$S/quota_migrate" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
+        cat "$S/carriers" 2>/dev/null || : ;;
+      repos/opencharly/repo1/issues/[0-9]*)
+        printf 'category:runtime\ntype:fix\nbasis:behavior\n' ;;
       repos/opencharly/repo1/issues*)
         if [[ -f "$S/clean_issues" ]]; then
           if [[ "$jqexpr" == *".number"* && "$jqexpr" != *"@json"* ]]; then printf '20\n'
@@ -57,6 +67,7 @@ case "$cmd" in
             '{"number":13,"title":"design amendment","body":"Amend DESIGN.md to add the rule","labels":[]}' \
             '{"number":15,"title":"extra one","body":"","labels":[]}' \
             '{"number":16,"title":"extra two","body":"","labels":[]}'
+          [[ -f "$S/retired_axis" ]] && printf '%s\n' '{"number":14,"title":"retired axis value","body":"### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n","labels":["category:runtime","type:design","basis:behavior"]}'
         fi ;;
       repos/opencharly/repo1/pulls*)
         if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
@@ -83,23 +94,22 @@ case "$cmd" in
         fi
         printf '1\n'; exit 0 ;;
       view)
-        # The issue number selects the body: 31-34 carry a Cited value for the basis proposal.
-        cited=""
+        # The issue number selects the body: 31-38 exercise the basis proposals.
+        body=""
         case "${2:-}" in
-          31) cited='D-CORE-3' ;;
-          32) cited='AGENTS.md C5' ;;
-          33) cited='none' ;;
-          35) cited='none; the last path it names is zz-unmapped/notes.txt' ;;
-          36) cited='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
+          31) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nD-CORE-3\n\n### Evidence\n\n```\n$ cmd\nwrong output\nexit 1\n```\n' ;;
+          32) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nAGENTS.md C5\n' ;;
+          33) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nnone\n' ;;
+          34) body='Amend DESIGN.cue to add #Deploy\n' ;;
+          35) body='### Cited\n\nnone; the last path it names is zz-unmapped/notes.txt\n' ;;
+          36) body='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
+          38) body='design debt: the config still declares the retired shape\n' ;;
+          37) printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'; exit 0 ;;
+          *) body='Amend DESIGN.md to add the rule' ;;
         esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
-        elif [[ -n "$cited" ]]; then
-          printf '{"title":"t","body":"### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\\n\\n%s\\n","labels":[]}\n' "$cited"
-        elif [[ "${2:-}" == 37 ]]; then
-          printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'
-        elif [[ "${2:-}" == 34 ]]; then
-          printf '{"title":"t","body":"### Cited\\n\\nDESIGN.cue #Deploy\\n","labels":[]}\n'
-        else printf '{"title":"t","body":"Amend DESIGN.md to add the rule","labels":["category:runtime","type:fix"]}\n'; fi
+        elif [[ "${2:-}" == 10 ]]; then printf '{"title":"t","body":"%s","labels":["category:runtime","type:fix"]}\n' "$body"
+        else printf '{"title":"t","body":"%s","labels":[]}\n' "$body"; fi
         exit 0 ;;
     esac ;;
   pr)
@@ -113,7 +123,7 @@ GH
 chmod +x "$STATE/bin/gh"
 
 OUT=""; RC=0
-run() { PATH="$STATE/bin:$PATH" STATE="$STATE" OPENCHARLY_ORG=opencharly TMPDIR="$STATE" bash "$STATE/repo/scripts/labels.sh" "$@"; }
+run() { PATH="$STATE/bin:$PATH" STATE="$STATE" OPENCHARLY_ORG=opencharly LABELS_REPOS="${LABELS_REPOS:-}" TMPDIR="$STATE" bash "$STATE/repo/scripts/labels.sh" "$@"; }
 capture() { set +e; OUT="$(run "$@" 2>&1)"; RC=$?; set -e; }
 
 # 1. sync --dry-run plans creates/updates and writes nothing.
@@ -198,12 +208,12 @@ echo "ok   an issues-disabled repo is a named property, not a request failure"
 # 6b. classify + apply round-trip (the TSV path).
 capture classify --repo repo1 --out "$STATE/class.tsv"
 [[ $RC -eq 0 ]] || fail "classify must succeed: $OUT"
-grep -q $'repo1\t13\tcategory:runtime\ttype:design\tbasis:design' "$STATE/class.tsv" || fail "classify must resolve all three axes of the DESIGN amendment from the issue text"
+grep -q $'repo1\t13\tcategory:runtime\ttype:decision\tbasis:request' "$STATE/class.tsv" || fail "classify must resolve a DESIGN amendment to decision + request"
 grep -q $'repo1\t10\tcategory:runtime\ttype:fix\tbasis:behavior' "$STATE/class.tsv" || fail "classify must read the form answers and keep the existing canonical category"
 : > "$STATE/calls"
 capture apply --from "$STATE/class.tsv"
 [[ $RC -eq 0 ]] || fail "apply from classify must succeed: $OUT"
-grep -q 'issue edit 13 -R opencharly/repo1 --add-label category:runtime --add-label type:design --add-label basis:design' "$STATE/calls" || fail "the classified row must be applied with all three axes"
+grep -q 'issue edit 13 -R opencharly/repo1 --add-label category:runtime --add-label type:decision --add-label basis:request' "$STATE/calls" || fail "the classified row must be applied with all three axes"
 echo "ok   classify + apply round-trip from the issue text"
 
 # 6c. the retire gate ignores retired labels; a real finding still reds it.
@@ -310,7 +320,7 @@ capture render --out "$STATE/issue.yml"
 for f in category type basis remedy cited; do grep -q "id: $f" "$STATE/issue.yml" || fail "the form must require $f"; done
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
 [[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
-[[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 bases"
+[[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 5 ]] || fail "the form must offer 5 bases"
 cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
 echo "ok   render emits the five fields and the closed sets, and the committed form is that output"
 
@@ -339,13 +349,13 @@ cp "$STATE/taxonomy.good" "$STATE/repo/labels/taxonomy.json"
 echo "ok   an axis is declared once, in the taxonomy: a mismatched form list or an undeclared axis is refused, and a fourth axis renders with no script edit"
 
 # 10c. explain proposes the basis from what the issue cites — run, not grepped.
-for case_ in '31 design a D-id' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 design a DESIGN.cue shape under the bare Cited heading' '36 request a feature request'; do
+for case_ in '31 behavior a live wrong output with a repro' '32 rulebook a rule of the rulebook' '33 ? no normative text' '34 request a DESIGN amendment' '36 request a feature request'; do
   read -r num want why <<<"$case_"
   capture explain "opencharly/repo1#$num"
   [[ $RC -eq 0 ]] || fail "explain must succeed for #$num: $OUT"
-  grep -qxF "basis:    $want" <<<"$OUT" || fail "an issue citing $why must propose basis $want: $OUT"
+  grep -qxF "basis:    $want" <<<"$OUT" || fail "an issue with $why must propose basis $want: $OUT"
 done
-echo "ok   explain proposes design for a D-id or a DESIGN shape, rulebook for a rule, and no value when nothing normative is cited"
+echo "ok   explain proposes behavior for a repro, request for an amendment, rulebook for a rule, and no value when nothing decides"
 # 10e. explain proposes the repo type for an issue whose deliverable is a new repository.
 capture explain opencharly/repo1#36
 grep -qxF 'type:     repo' <<<"$OUT" || fail "an issue asking to create a new repository must propose type repo: $OUT"
@@ -367,18 +377,112 @@ capture verify-close opencharly/repo1#99 opencharly/repo1#37
 grep -q "PR subject type 'fix' does not match issue type 'type:repo'" <<<"$OUT" || fail "a type:repo issue closed by a fix PR must be a mismatch: $OUT"
 echo "ok   verify-close holds a type:repo issue to a feat or chore PR"
 
-# 12. explain resolves a DESIGN amendment to runtime + design.
+# 12. explain resolves a DESIGN amendment to runtime + decision + request.
 capture explain opencharly/repo1#10
 [[ $RC -eq 0 ]] || fail "explain must succeed: $OUT"
 grep -q 'category: runtime' <<<"$OUT" || fail "DESIGN.md must map to runtime"
-grep -q 'type:     design' <<<"$OUT" || fail "a DESIGN amendment must be design, not docs"
-echo "ok   explain resolves a DESIGN amendment to runtime + design"
+grep -q 'type:     decision' <<<"$OUT" || fail "a DESIGN amendment must be decision, not docs"
+grep -q 'basis:    request' <<<"$OUT" || fail "a DESIGN amendment has nothing violated, so its basis is request"
+echo "ok   explain resolves a DESIGN amendment to runtime + decision + request"
 
 # 13. genericity: the same issue body in an arbitrary repo gets the same answer.
 capture explain opencharly/totally-new-repo#10
 [[ $RC -eq 0 ]] || fail "explain must succeed for an arbitrary repo: $OUT"
 grep -q 'category: runtime' <<<"$OUT" || fail "the repo name must not change the category"
-grep -q 'type:     design' <<<"$OUT" || fail "the repo name must not change the type"
+grep -q 'type:     decision' <<<"$OUT" || fail "the repo name must not change the type"
 echo "ok   genericity: the same body in an arbitrary repo gets the same category"
 
-echo "PASS: the label taxonomy tool syncs, audits (forbidden prefixes + the retired gate), classifies and applies, samples (tested-fixture recording + --n), retires, renders, verifies close, handles the quota/permission classes in every verb, and classifies by the issue text alone (never the repo name)"
+# 14a. a bare value on two axes is refused.
+cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-collision"
+jq '.labels += [{"name":"basis:decision","axis":"basis","color":"000000","description":"collision","test":"x"}]
+    | .issue_form.basis_values += ["basis:decision"]' "$STATE/taxonomy.before-collision" > "$STATE/repo/labels/taxonomy.json"
+capture audit --repo repo1
+[[ $RC -ne 0 ]] || fail "a cross-axis value collision must be refused"
+grep -q 'cross-axis value collision: decision' <<<"$OUT" || fail "the collision must be named: $OUT"
+cp "$STATE/taxonomy.before-collision" "$STATE/repo/labels/taxonomy.json"
+echo "ok   a bare value on two axes is refused"
+
+# 14b. migrate renames in place when the old label is the only one.
+printf 'category:runtime\tD93F0B\tt\ntype:design\t5319E7\tt\nbug\td73a4a\tdefault\n' > "$STATE/labels_repo1"
+: > "$STATE/calls"
+capture migrate --from type:design --to type:decision --repo repo1
+[[ $RC -eq 0 ]] || fail "migrate rename must succeed: $OUT"
+grep -q 'label edit type:design -R opencharly/repo1 --name type:decision' "$STATE/calls" || fail "migrate must rename in place"
+! grep -q 'issue edit ' "$STATE/calls" || fail "an in-place rename must not touch issues"
+! grep -q 'label delete' "$STATE/calls" || fail "an in-place rename must not delete"
+echo "ok   migrate renames a label in place, preserving associations"
+
+# 14c. when both names exist, migrate moves every carrier (issue and PR) then deletes the old.
+printf 'category:runtime\tD93F0B\tt\ntype:design\t5319E7\tt\ntype:decision\t5319E7\tt\n' > "$STATE/labels_repo1"
+printf '10\tissue\n11\tpr\n' > "$STATE/carriers"
+: > "$STATE/calls"
+capture migrate --all --repo repo1
+[[ $RC -eq 0 ]] || fail "migrate backfill must succeed: $OUT"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=type:decision' "$STATE/calls" || fail "the issue carrier must receive the new label: $STATE/calls"
+grep -q 'api -X DELETE repos/opencharly/repo1/issues/10/labels/type%3Adesign' "$STATE/calls" || fail "the issue carrier must lose the old label: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/11/labels -f labels\[\]=type:decision' "$STATE/calls" || fail "the PR carrier must receive the new label: $STATE/calls"
+grep -q 'label delete type:design -R opencharly/repo1 --yes' "$STATE/calls" || fail "the old label must be deleted after the backfill"
+echo "ok   migrate backfills issues and PRs before deleting the old label"
+
+# 14d. migrate --dry-run plans and writes nothing.
+: > "$STATE/calls"
+capture migrate --all --repo repo1 --dry-run
+[[ $RC -eq 0 ]] || fail "migrate --dry-run must succeed: $OUT"
+grep -q 'PLAN BACKFILL repo1 #10 issue type:design -> type:decision' <<<"$OUT" || fail "the issue backfill must be planned: $OUT"
+grep -q 'PLAN BACKFILL repo1 #11 pr type:design -> type:decision' <<<"$OUT" || fail "the PR backfill must be planned: $OUT"
+grep -q 'PLAN DELETE repo1 type:design' <<<"$OUT" || fail "the delete must be planned: $OUT"
+[[ ! -s "$STATE/calls" ]] || fail "migrate --dry-run must not write"
+echo "ok   migrate --dry-run plans the backfill and deletes nothing"
+
+# 14e. migrate is idempotent: an absent old label is reported, not an error.
+printf 'category:runtime\tD93F0B\tt\ntype:decision\t5319E7\tt\n' > "$STATE/labels_repo1"
+capture migrate --all --repo repo1
+[[ $RC -eq 0 ]] || fail "a second migrate must be a no-op: $OUT"
+grep -q 'type:design absent' <<<"$OUT" || fail "the absent label must be named: $OUT"
+echo "ok   migrate is idempotent"
+
+# 14f. migrate stops on a quota refusal and prints the retry set.
+printf 'category:runtime\tD93F0B\tt\ntype:design\t5319E7\tt\ntype:decision\t5319E7\tt\n' > "$STATE/labels_repo1"
+: > "$STATE/quota_migrate"
+capture migrate --all --repo repo1
+[[ $RC -ne 0 ]] || fail "migrate must exit non-zero on a quota refusal"
+grep -q 'API RATE LIMITED' <<<"$OUT" || fail "migrate must name the quota class: $OUT"
+grep -q 'NOT EVALUATED' <<<"$OUT" || fail "migrate must print the unevaluated set: $OUT"
+rm -f "$STATE/quota_migrate"
+echo "ok   migrate stops on a quota refusal and prints the retry set"
+
+# 14g. a retired axis value is unknown, and --apply never adds a second value on that axis.
+: > "$STATE/retired_axis"
+capture audit --repo repo1 --strict
+[[ $RC -ne 0 ]] || fail "a retired axis value must be a finding"
+grep -q 'FINDING opencharly/repo1#14 missing=1' <<<"$OUT" || fail "the retired type must leave the type axis missing: $OUT"
+grep -q 'unknown=type:design' <<<"$OUT" || fail "a retired axis value must be unknown: $OUT"
+: > "$STATE/calls"
+capture audit --repo repo1 --apply
+! grep -q 'issue edit 14 ' "$STATE/calls" || fail "audit --apply must not add a second type beside a retired type"
+rm -f "$STATE/retired_axis"
+echo "ok   a retired axis value is unknown and blocks a second value on its axis"
+
+# 14h. design debt proposes basis debt, not a DESIGN basis.
+capture explain opencharly/repo1#38
+grep -qxF 'basis:    debt' <<<"$OUT" || fail "design debt must propose basis debt: $OUT"
+echo "ok   design debt proposes basis debt"
+
+# 14i. apply --replace-axis removes the old value on that axis.
+cat > "$STATE/reclass.tsv" <<'TSV'
+repo	issue	category	type	basis	confidence	evidence	title
+repo1	10	category:runtime	type:fix	basis:debt	high	x	y
+TSV
+: > "$STATE/calls"
+capture apply --from "$STATE/reclass.tsv" --replace-axis basis
+[[ $RC -eq 0 ]] || fail "apply --replace-axis must succeed: $OUT"
+grep -q 'issue edit 10 -R opencharly/repo1 --add-label category:runtime --add-label type:fix --add-label basis:debt --remove-label basis:behavior' "$STATE/calls" || fail "the old basis must be removed: $STATE/calls"
+echo "ok   apply --replace-axis leaves exactly one value on the axis"
+
+# 14j. LABELS_REPOS scopes a retry to the named repos.
+LABELS_REPOS=repo1 capture sync --dry-run
+[[ $RC -eq 0 ]] || fail "a LABELS_REPOS scope must succeed: $OUT"
+! grep -q 'repo2' <<<"$OUT" || fail "LABELS_REPOS must exclude an unlisted repo: $OUT"
+echo "ok   LABELS_REPOS scopes the run to the named repos"
+
+echo "PASS: the label taxonomy tool syncs, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"

@@ -30,7 +30,7 @@ body:
         - type:fix
         - type:repo
         - type:feat
-        - type:design
+        - type:decision
         - type:spec
         - type:docs
         - type:chore
@@ -42,7 +42,6 @@ body:
       label: Basis
       description: What the issue is measured against; exactly one.
       options:
-        - basis:design
         - basis:rulebook
         - basis:outdated
         - basis:behavior
