@@ -594,13 +594,13 @@ cmd_apply() {
     shift
   done
   [[ -n "$from" && -f "$from" ]] || die "apply: --from FILE is required"
-  local -a repl=() cur=() rm=() args=()
+  local -a repl=() cur=() rm=()
   local ax want l
   for ax in $replace_axes; do
     grep -qxF "$ax" <<<"$(spec_axes)" || die "apply: --replace-axis '$ax' is not a taxonomy axis"
     repl+=("$ax")
   done
-  local applied=0 skipped=0 failed=0 repo issue cat typ bas curjson
+  local applied=0 skipped=0 failed=0 repo issue cat typ bas curjson out2 enc_l
   local expected=$'repo\tissue\tcategory\ttype\tbasis\tconfidence\tevidence\ttitle'
   IFS= read -r header < "$from"
   [[ "$header" == "$expected" ]] || die "apply: --from FILE must be the classify TSV header '$expected' (got '$header')"
@@ -632,15 +632,28 @@ cmd_apply() {
     if [[ $dry -eq 1 ]]; then
       say "PLAN $repo#$issue $cat $typ $bas${rm[*]:+ remove=${rm[*]}}"
     else
-      args=(issue edit "$issue" -R "$ORG/$repo" --add-label "$cat" --add-label "$typ" --add-label "$bas")
-      for l in "${rm[@]}"; do args+=(--remove-label "$l"); done
-      gh_call out "${args[@]}"; rc=$?
+      # The label endpoints are REST. `gh issue edit` reads and mutates through GraphQL,
+      # whose shared quota a 255-row wave exhausts; the read, the add and the remove here
+      # all stay on the REST class the migration runbook names.
+      gh_call out2 api -X POST "repos/$ORG/$repo/issues/$issue/labels" \
+        -f "labels[]=$cat" -f "labels[]=$typ" -f "labels[]=$bas"; rc=$?
       case $rc in
-        0) applied=$((applied + 1)) ;;
-        5) die "apply: permission denied at $repo#$issue — the token needs issues: write" ;;
+        0) ;;
         4) warn "API RATE LIMITED at $repo#$issue — the quota is exhausted; stop and retry this set"; exit 1 ;;
-        *) failed=$((failed + 1)); warn "apply failed: $repo#$issue" ;;
+        5) die "apply: permission denied at $repo#$issue — the token needs issues: write" ;;
+        *) failed=$((failed + 1)); warn "apply failed: $repo#$issue"; continue ;;
       esac
+      for l in "${rm[@]}"; do
+        enc_l="$(jq -rn --arg s "$l" '$s|@uri')"
+        gh_call out2 api -X DELETE "repos/$ORG/$repo/issues/$issue/labels/$enc_l"; rc=$?
+        case $rc in
+          0) ;;
+          4) warn "API RATE LIMITED at $repo#$issue — the quota is exhausted; stop and retry this set"; exit 1 ;;
+          5) die "apply: permission denied at $repo#$issue — the token needs issues: write" ;;
+          *) failed=$((failed + 1)); warn "remove failed: $repo#$issue $l"; continue 2 ;;
+        esac
+      done
+      applied=$((applied + 1))
     fi
   done < "$from"
   say "apply: applied=$applied skipped=$skipped failed=$failed"

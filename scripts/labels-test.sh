@@ -213,7 +213,7 @@ grep -q $'repo1\t10\tcategory:runtime\ttype:fix\tbasis:behavior' "$STATE/class.t
 : > "$STATE/calls"
 capture apply --from "$STATE/class.tsv"
 [[ $RC -eq 0 ]] || fail "apply from classify must succeed: $OUT"
-grep -q 'issue edit 13 -R opencharly/repo1 --add-label category:runtime --add-label type:decision --add-label basis:request' "$STATE/calls" || fail "the classified row must be applied with all three axes"
+grep -q 'api -X POST repos/opencharly/repo1/issues/13/labels -f labels\[\]=category:runtime -f labels\[\]=type:decision -f labels\[\]=basis:request' "$STATE/calls" || fail "the classified row must be applied with all three axes through the REST label endpoint"
 echo "ok   classify + apply round-trip from the issue text"
 
 # 6c. the retire gate ignores retired labels; a real finding still reds it.
@@ -246,8 +246,8 @@ TSV
 : > "$STATE/calls"
 capture apply --from "$STATE/apply.tsv"
 [[ $RC -eq 0 ]] || fail "apply must succeed: $OUT"
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label category:runtime --add-label type:fix --add-label basis:behavior' "$STATE/calls" || fail "apply must add all three reviewed labels"
-! grep -q 'issue edit 11' "$STATE/calls" || fail "apply must skip ?"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=category:runtime -f labels\[\]=type:fix -f labels\[\]=basis:behavior' "$STATE/calls" || fail "apply must add all three reviewed labels through the REST label endpoint"
+! grep -q 'repos/opencharly/repo1/issues/11' "$STATE/calls" || fail "apply must skip ?"
 echo "ok   apply adds reviewed labels and skips under-specified rows"
 
 # 7b. the closed-set validation has no pipefail/SIGPIPE race.
@@ -476,7 +476,8 @@ TSV
 : > "$STATE/calls"
 capture apply --from "$STATE/reclass.tsv" --replace-axis basis
 [[ $RC -eq 0 ]] || fail "apply --replace-axis must succeed: $OUT"
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label category:runtime --add-label type:fix --add-label basis:debt --remove-label basis:behavior' "$STATE/calls" || fail "the old basis must be removed: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=category:runtime -f labels\[\]=type:fix -f labels\[\]=basis:debt' "$STATE/calls" || fail "the reviewed labels must be added through the REST label endpoint: $STATE/calls"
+grep -q 'api -X DELETE repos/opencharly/repo1/issues/10/labels/basis%3Abehavior' "$STATE/calls" || fail "the old basis must be removed through the REST label endpoint: $STATE/calls"
 echo "ok   apply --replace-axis leaves exactly one value on the axis"
 
 # 14j. LABELS_REPOS scopes a retry to the named repos.
