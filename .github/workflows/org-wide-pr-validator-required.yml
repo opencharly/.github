@@ -79,7 +79,10 @@ jobs:
     # and skips, the safe default.
     if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
-      contents: write
+      # contents: read — the reusable reads the release/tag endpoints for its Ensure-charly
+      # classification and writes nothing to the repository; a called workflow can hold no
+      # permission its caller does not also grant (opencharly/.github#195).
+      contents: read
       pull-requests: write
       actions: write
       # `pr-validator.yml` reads the PR body via the issues API and posts its verdict as a PR
