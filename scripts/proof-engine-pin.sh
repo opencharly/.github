@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # proof-engine-pin.sh — run the SHIPPED engine-pin branch LIVE, and every class it can
-# report, so the operator's evidence comes from the code that ships (opencharly/.github#285,
+# report, so the keeper's evidence comes from the code that ships (opencharly/.github#285,
 # opencharly/charly#723).
 #
 # WHY A HARNESS AND NOT A DISPATCH. Driving the unobtainable-engine path through the org

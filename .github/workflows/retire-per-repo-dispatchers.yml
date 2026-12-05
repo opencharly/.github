@@ -8,7 +8,7 @@
 #
 # WHY IT IS A WORKFLOW: deleting a file on a protected `main` needs a commit authored
 # by a ruleset BYPASS actor. The `charly-auto-merge` App IS that actor, so it does the
-# deletion; the operator-run scripts/org-ruleset.sh deliberately adds NO human bypass
+# deletion; the keeper-run scripts/org-ruleset.sh deliberately adds NO human bypass
 # to the ruleset (that would loosen main protection).
 #
 # REQUIRED APP PERMISSION: the App MUST hold BOTH `contents: write` (the ruleset
