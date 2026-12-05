@@ -119,8 +119,8 @@ it skipped the org's own PRs. Combined with the ruleset's REQUIRED
 `validate / validate` check, that made such a PR un-mergeable — the required check was
 never produced (`measured 2026-10-07, opencharly/dsh-github#2`: `dsh-github` main
 carries the ruleset while every pre-existing fork does not, and `gh pr merge` reports
-`Required status check "validate / validate" is expected`). The predicate is checked by the `same_repo_gate` row in
-`scripts/governance-claims.tsv`.
+`Required status check "validate / validate" is expected`). The predicate is the same-repository
+guard in `.github/workflows/org-wide-pr-validator-required.yml`.
 
 **First-party forks are gated too.** A second org ruleset (same payload builder, same
 rules including the `workflows` rule) targets the active forks on `~DEFAULT_BRANCH`, so a
