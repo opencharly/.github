@@ -247,7 +247,7 @@ TSV
 capture apply --from "$STATE/apply.tsv"
 [[ $RC -eq 0 ]] || fail "apply must succeed: $OUT"
 grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=category:runtime -f labels\[\]=type:fix -f labels\[\]=basis:behavior' "$STATE/calls" || fail "apply must add all three reviewed labels through the REST label endpoint"
-! grep -q 'issue edit 11' "$STATE/calls" || fail "apply must skip ?"
+! grep -q 'repos/opencharly/repo1/issues/11' "$STATE/calls" || fail "apply must skip ?"
 echo "ok   apply adds reviewed labels and skips under-specified rows"
 
 # 7b. the closed-set validation has no pipefail/SIGPIPE race.
