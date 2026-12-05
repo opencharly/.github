@@ -12,7 +12,7 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Arm auto-merge under contents: read (success or refusal is the measurement)
+      - name: "Arm auto-merge under contents read (success or refusal is the measurement)"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
