@@ -7,7 +7,7 @@ set -euo pipefail
 # `refs/heads/main` on `~ALL` repos and carries the ordinary branch rules
 # (required status check `validate / validate`, no force-push, no deletion, no
 # CREATION of new refs). A brand-new repo has no `main` yet, so EVERY path an
-# operator has to create one is blocked:
+# keeper has to create one is blocked:
 #
 #   * `git push origin main`            -> GH013 "Cannot create ref due to
 #                                          creations being restricted"
@@ -40,8 +40,8 @@ set -euo pipefail
 # other refs but no `main`) — so it cannot create the first ref. `POST /git/refs`
 # creates a ref from an existing commit SHA with no such precondition — the App
 # token creates `refs/heads/main` pointing at the repo's current default-branch HEAD
-# (the operator's already-pushed `feat/...` branch). The operator then sets the
-# repo's default branch to `main` (a repo-settings PATCH, which needs the operator's
+# (the keeper's already-pushed `feat/...` branch). The keeper then sets the
+# repo's default branch to `main` (a repo-settings PATCH, which needs the keeper's
 # admin token — the App token gets 403 "Resource not accessible by integration"
 # there; measured).
 #
@@ -54,7 +54,7 @@ set -euo pipefail
 #   For each repo it creates `main` for, it ALSO installs the per-repo tag-on-merge caller on
 #   that branch (asserted by reading the file back) and prints the three repository SETTINGS
 #   the App token cannot set — until those are applied the repo sits outside the org gate
-#   (#180). The final line reports them as `needs_operator_settings=<n>`.
+#   (#180). The final line reports them as `needs_keeper_settings=<n>`.
 
 readonly MAX_FAILURES="${BOOTSTRAP_MAX_FAILURES:-20}"
 
@@ -153,7 +153,7 @@ operator_remedy() {
   local repo
   [[ $# -gt 0 ]] || return 0
   echo
-  echo "OPERATOR ACTION REQUIRED — the App token cannot set repository settings:" >&2
+  echo "KEEPER ACTION REQUIRED — the App token cannot set repository settings:" >&2
   for repo in "$@"; do
     echo "  gh api --method PATCH repos/$ORG/$repo -f default_branch=main" >&2
   done
@@ -186,13 +186,13 @@ for repo in "${repos[@]}"; do
   fi
 
   # Create refs/heads/main from the seed SHA. The App token is the ruleset bypass
-  # actor, so this is permitted where an operator push is not.
+  # actor, so this is permitted where a keeper push is not.
   if resp="$(gh api --method POST "repos/$ORG/$repo/git/refs" \
       -f ref=refs/heads/main -f sha="$seed" --jq '.ref' 2>&1)"; then
     echo "$repo: created refs/heads/main -> $seed"
     created=$((created+1))
     # The ref is not enough: install the tag-on-merge dispatcher on it (so the FIRST
-    # merge can be tagged) and record the settings the App cannot set for the operator.
+    # merge can be tagged) and record the settings the App cannot set for the keeper.
     if install_tag_caller "$repo"; then
       needs_settings+=("$repo")
     else
@@ -207,5 +207,5 @@ for repo in "${repos[@]}"; do
 done
 
 operator_remedy "${needs_settings[@]+"${needs_settings[@]}"}"
-echo "bootstrap-repo-main: created=$created absent_or_seeded=$skipped failed=$failed needs_operator_settings=${#needs_settings[@]}"
+echo "bootstrap-repo-main: created=$created absent_or_seeded=$skipped failed=$failed needs_keeper_settings=${#needs_settings[@]}"
 [[ "$failed" -eq 0 ]]
