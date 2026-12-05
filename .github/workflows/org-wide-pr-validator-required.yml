@@ -81,7 +81,7 @@ jobs:
     permissions:
       # contents: read — the reusable reads the release/tag endpoints for its Ensure-charly
       # classification and writes nothing to the repository; a called workflow can hold no
-      # permission its caller does not also grant (opencharly/.github#195).
+      # permission its caller does not also grant.
       contents: read
       pull-requests: write
       actions: write
