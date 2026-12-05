@@ -142,14 +142,14 @@ install_tag_caller() {
   return 0
 }
 
-# operator_remedy <repo>… — the three repository SETTINGS the App cannot make, with the exact
+# keeper_remedy <repo>… — the three repository SETTINGS the App cannot make, with the exact
 # commands. The App's installation carries no `administration` permission (measured live:
 # permissions are actions/contents/deployments/issues/merge_queues/metadata/packages/pages/
 # pull_requests/repository_custom_properties/workflows — never administration), so
 # `PATCH /repos/...` is 403 "Resource not accessible by integration". Until these are set the
 # repo is OUTSIDE the org gate: no required `validate / validate`, no CalVer tag.
 # `org-ruleset.sh verify` now FAILS on that state rather than reporting a clean org.
-operator_remedy() {
+keeper_remedy() {
   local repo
   [[ $# -gt 0 ]] || return 0
   echo
@@ -206,6 +206,6 @@ for repo in "${repos[@]}"; do
   fi
 done
 
-operator_remedy "${needs_settings[@]+"${needs_settings[@]}"}"
+keeper_remedy "${needs_settings[@]+"${needs_settings[@]}"}"
 echo "bootstrap-repo-main: created=$created absent_or_seeded=$skipped failed=$failed needs_keeper_settings=${#needs_settings[@]}"
 [[ "$failed" -eq 0 ]]
