@@ -1,0 +1,21 @@
+name: zz-probe-automerge
+
+# SPIKE — throwaway, never merged. It answers one question: does
+# enablePullRequestAutoMerge work with contents: read + pull-requests: write?
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Arm auto-merge under contents: read (success or refusal is the measurement)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh pr view "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --json id -q .id)"
+          echo "pr node id: $id"
+          gh api graphql -f query='mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) { clientMutationId } }' -f id="$id"
