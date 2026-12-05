@@ -282,8 +282,8 @@ extract_step_yaml() {
 # derived from the commit's OWN committer date, in the same v<YYYY>.<DDD>.<HHMM> shape
 # tag-on-merge uses. It exists because a write that bypasses the merge path bypasses the
 # tag: the commit the reconcile PUTs lands on main untagged, so the tree is left with a
-# head that is neither at a tag nor explicable as the CHANGELOG commit above one, and
-# every pin that advances to it fails design-pintag (opencharly/.github#294).
+# head that is neither at a tag nor the CHANGELOG commit above one, and the
+# one-tag-per-landing record has a hole (opencharly/.github#294).
 calver_at() {
   local org="$1" repo="$2" sha="$3" iso
   iso="$(gh api "repos/$org/$repo/commits/$sha" --jq '.commit.committer.date')" || return 1

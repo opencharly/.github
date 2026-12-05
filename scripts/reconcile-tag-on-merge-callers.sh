@@ -102,8 +102,8 @@ show_how() { diff <(norm "$1") <(norm "$2") | grep -E '^[<>]' | head -4 | sed 's
 
 # write_caller <repo> <default> <body> <existing-sha|""> <birth:0|1> <pin> <prose>
 # ONE commit via the contents API, then a read-back. A BIRTH (the file did not exist) is
-# design-pintag's `pre-release-process`, so it is NOT tagged; an UPDATE is tagged, because a
-# head left untagged fails the pin-tag control for every pin that advances to it (#294).
+# the initial install, so it is NOT tagged; an UPDATE is tagged, because a head left
+# untagged leaves a hole in the one-tag-per-landing record (#294).
 write_caller() {
   local repo="$1" default="$2" body="$3" sha="$4" birth="$5" pin="$6" prose="$7" resp commit_sha tag
   if [[ -n "$sha" ]]; then
@@ -119,7 +119,7 @@ write_caller() {
   [[ -n "$commit_sha" ]] || { echo "  NO COMMIT SHA RETURNED — cannot tag it: $repo" >&2; exit 1; }
   [[ "$(fetch_caller "$repo" "$default")" == "$body" ]] || { echo "  READ-BACK FAILED: $repo" >&2; exit 1; }
   if [[ "$birth" == 1 ]]; then
-    echo "  installed on $default (birth commit — design-pintag pre-release-process): $repo"
+    echo "  installed on $default (birth commit — initial install): $repo"
     return 0
   fi
   tag="$(calver_at "$ORG" "$repo" "$commit_sha")" || { echo "  CANNOT DERIVE A CALVER: $repo" >&2; exit 1; }

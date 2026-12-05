@@ -3,10 +3,9 @@
 #
 # WHY THIS TEST EXISTS. The reconcile PUTs the canonical caller straight to `main`,
 # bypassing the merge path that mints a CalVer tag. A head left untagged — and not
-# explicable as the `docs: add CHANGELOG …` commit above a tag — fails
-# `design-pintag` for every pin that advances to it, and that control forbids RAISING
-# its census, so a pin wave cannot move. The fleet rollout of 414 repos produced
-# exactly that: 389 design-pintag findings.
+# the `docs: add CHANGELOG …` commit above a tag — leaves a hole in the
+# one-tag-per-landing record. The fleet rollout of 414 repos produced exactly that:
+# 389 untagged heads to backfill.
 #
 # WHAT IT PROVES, and each arm can fail:
 #   1. a reconcile creates a tag AT THE COMMIT IT WROTE, in the CalVer shape;
