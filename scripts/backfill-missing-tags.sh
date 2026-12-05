@@ -3,10 +3,9 @@
 #
 # WHY THIS EXISTS (opencharly/.github#294). The caller reconcile writes its commit
 # straight to `main`, outside the merge path that mints a CalVer tag. Before #296 that
-# left ~420 heads untagged and UNEXPLAINED — not the `docs: add CHANGELOG …` commit that
-# `design-pintag` excuses — so every pin that advanced to one of those heads failed that
-# control, and its census may only be LOWERED by the change that fixes it. #296 tags new
-# writes; this tags the ones already written.
+# left ~420 heads untagged — not the `docs: add CHANGELOG …` commit the merge path
+# produces — so the one-tag-per-landing record had holes. #296 tags new writes; this
+# tags the ones already written.
 #
 # ADD-ONLY, ALWAYS. It creates a tag at `refs/heads/main` when NO tag points there; it
 # never moves, deletes or re-points an existing tag. An existing tag at the head means the
@@ -141,9 +140,9 @@ for repo in "${REPOS[@]}"; do
   head_tag "$ORG" "$repo" "$head"; htt=$?
   if [[ $htt -eq 4 ]]; then unevaluated "$repo"; continue; fi
   if [[ $htt -eq 0 ]]; then tagged=$((tagged+1)); continue; fi
-  # EXPLAINED HEADS ARE NOT A FINDING. `design-pintag` accepts a head that is the
-  # `docs: add CHANGELOG …` commit sitting one above a tag — that is the ordinary shape
-  # every merge produces — so tagging it would invent a second release for a commit the
+  # EXPLAINED HEADS ARE NOT A FINDING. A head that is the `docs: add CHANGELOG …`
+  # commit sitting one above a tag is the ordinary shape every merge produces, so
+  # tagging it would invent a second release for a commit the
   # control already excuses.
   subject="$(api_absent "repos/$ORG/$repo/commits/$head" --jq '.commit.message|split("\n")[0]')"; src=$?
   if [[ $src -eq 4 ]]; then unevaluated "$repo"; continue; fi

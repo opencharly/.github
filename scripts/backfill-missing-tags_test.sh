@@ -3,8 +3,8 @@
 #
 # WHY IT EXISTS. The caller reconcile writes straight to `main`, outside the merge path
 # that mints a CalVer tag. Before #296 that left ~411 org heads untagged and UNEXPLAINED —
-# not the `docs: add CHANGELOG …` commit `design-pintag` excuses — so every pin that
-# advanced to one failed that control, whose census may only be lowered. The backfill
+# not the `docs: add CHANGELOG …` commit the merge path produces — so the
+# one-tag-per-landing record had holes. The backfill
 # tags those heads. A wrong tag is worse than no tag, so each property below is load-
 # bearing and each arm can fail:
 #
