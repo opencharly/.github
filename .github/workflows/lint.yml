@@ -1,14 +1,12 @@
 # ORG-WIDE GOLANGCI-LINT (reusable via workflow_call) — the ONE lint gate every Go repo calls.
 #
-# A repo that ships only the org-wide tag-on-merge dispatcher runs no linter, so findings land
-# unseen (opencharly/plugin-herdr#18, opencharly/plugin-build#79, opencharly/plugin-box#112 each
-# measured its own findings on an unlinted `main`). This workflow is the shared mechanism: a repo
-# adds one caller job (see the header of each adopting repo's ci.yml) instead of a copied pipeline.
+# A repo adopts it by adding one caller job (a `uses:` to this workflow with its module
+# directory), instead of carrying its own pipeline definition.
 #
 # The module directory is an input because the plugin repos keep their Go module under
-# `candy/<name>/`, while `sdk`/`spec` sit at the repo root. The toolchain version comes from that
-# module's own `go` directive (go-version-file), and the linter version is pinned here, not by the
-# caller, so every adopter runs the same v2.13.2 the org's findings were measured with.
+# `candy/<name>/`, while `sdk`/`spec` sit at the repo root. The toolchain comes from that
+# module's own `go` directive (go-version-file), and the linter version is pinned here at
+# v2.13.2 so every adopter runs the same one.
 name: lint
 
 on:
