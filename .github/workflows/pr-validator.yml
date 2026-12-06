@@ -443,12 +443,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: opencharly/action-review
-          # THE GATE'S OWN CONFIG, VERSIONED BY A KEEPER-CONTROLLED REF (opencharly/.github#396).
-          # `main` is the steady state. The variable exists because a config the pinned engine
-          # cannot LOAD blocks every PR — including the PR that repairs it — and a ref that
-          # cannot be pinned around would need a bypass merge to recover. While a config repair
-          # is in flight, the keeper sets REVIEW_CONFIG_REF to a fixed branch or tag; after it
-          # merges, the variable is unset and this falls back to `main`.
+          # THE GATE'S OWN CONFIG IS KEEPER-PINNABLE. The runner-config is read from
+          # `vars.REVIEW_CONFIG_REF`, defaulting to `main`. A config the pinned engine cannot
+          # load blocks every pull request, including the one that repairs it; the variable lets
+          # the keeper serve a fixed branch or tag without a merge, and `main` is the steady
+          # state.
           ref: ${{ vars.REVIEW_CONFIG_REF || 'main' }}
           path: runner-config
           fetch-depth: 1
@@ -825,18 +824,13 @@ jobs:
             provider_error="${pe##* }"
           fi
 
-          # CONFIG-LOAD — THE GATE'S OWN INPUT FAILED (opencharly/.github#396). The engine
-          # never STARTED: the welded plugin could not load `runner-config/charly.yml` (a
-          # document written for a retired schema, or a malformed file), so the log carries
-          # `loading charly.yml:` and NEITHER a terminal class NOR a verdict exists. Measured
-          # 2026-12-06: the D-DEF-pinned charly refused action-review's retired `defaults:`
-          # node, and every PR in the org went verdict-less while the EVAL bucket counted each
-          # attempt toward auto-close. This is INFRASTRUCTURE — no diff was ever read — so it
-          # is excluded from the count, and the notice names the config ref and the pin.
-          config_load=false
+          # CONFIG-LOAD — the gate's own input. The engine never starts: the welded plugin
+          # cannot load `runner-config/charly.yml` (a document written for another schema, or a
+          # malformed file), so the log carries `loading charly.yml:` and there is neither a
+          # terminal class nor a verdict. That is INFRASTRUCTURE — no diff is read — so it is
+          # excluded from the auto-close count, and the notice names the config ref and the pin.
           if [ -z "$terminal" ] && [ -z "$verdict" ] &&
              grep -qE 'loading charly[.]yml:' "$RUNNER_TEMP/review.log"; then
-            config_load=true
             inconclusive_class="config-load"
           fi
 
@@ -851,7 +845,7 @@ jobs:
           #   INFRA: provider stall / HTTP rejection, the whole-request attempt cap, the
           #          generation-budget empty completion, a discarded non-BLOCK verdict, a
           #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), and
-          #          a runner-config the engine could not LOAD (config-load — it never started).
+          #          a runner-config that does not LOAD (config-load — the engine never starts).
           #   EVAL : engine-defective, an unrecognised engine-terminal marker, and any other
           #          verdict-less run (the engine got far enough to be judged).
           # engine_defective WINS: the engine COMPLETED turn 1 (it ran) and a later turn
