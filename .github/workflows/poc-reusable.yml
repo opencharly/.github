@@ -1,0 +1,11 @@
+name: poc-reusable
+on:
+  workflow_call:
+    inputs:
+      format:
+        type: string
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "format=${{ inputs.format }}"
