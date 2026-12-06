@@ -1,0 +1,40 @@
+# ORG-WIDE GOLANGCI-LINT (reusable via workflow_call) — the ONE lint gate the org's Go repos call.
+#
+# A repo adopts it by adding one caller job (a `uses:` to this workflow with its module
+# directory), instead of carrying its own pipeline definition.
+#
+# The module directory is an input because the plugin repos keep their Go module under
+# `candy/<name>/`, while `sdk`/`spec` sit at the repo root. The toolchain comes from that
+# module's own `go` directive (go-version-file), and the linter version is pinned here at
+# v2.13.2 so every adopter runs the same one.
+name: lint
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Module directory the linter runs in, relative to the repo root.
+        type: string
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          # Explicitly OFF: the default caches a persistent self-hosted runner's whole Go
+          # cache (scripts/setup-go-cache_test.sh). The runner keeps its module cache warm.
+          cache: false
+
+      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7, node24
+        with:
+          version: v2.13.2
+          working-directory: ${{ inputs.working-directory }}
