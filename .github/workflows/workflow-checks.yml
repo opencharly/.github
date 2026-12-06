@@ -133,8 +133,7 @@ jobs:
       # The CONFIG-LOAD class: a runner-config the pinned engine cannot load is INFRA, never
       # counted toward auto-close, while a verdict-less run with no such signature stays EVAL.
       # The coverage extracts the shipped classifier text and runs THAT against fixture logs;
-      # its negative control removes the guard and proves the load error falls back to EVAL —
-      # the behaviour of a tree without the class (opencharly/.github#396).
+      # its negative control removes the guard and proves the load error falls back to EVAL.
       - name: Run the runner-config load-class test (offline, extracted classifier text)
         run: bash scripts/config-load-class_test.sh
       # The reconcile script's two dimensions and its repo allow-list. This test existed but

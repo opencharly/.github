@@ -30,10 +30,10 @@
 # deterministic Verdict: PASS|BLOCK, ONE review comment, $GITHUB_OUTPUT outputs.
 # (A policy auto-close step posts a SECOND, distinct notice once the counting
 # verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER; that notice is not a review comment.)
-# The COUNT is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; a clear
-# INFRASTRUCTURE INCONCLUSIVE (provider/GitHub, or the runner-config the engine could not
-# load — not the engine) is EXCLUDED from the count (opencharly/.github#170,
-# opencharly/.github#396). The check still goes RED for every class.
+# The COUNT is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; an INFRASTRUCTURE
+# INCONCLUSIVE — the provider or the GitHub runner failed, or the runner-config did not
+# load, so no diff was read — is EXCLUDED from the count. The check still goes RED for
+# every class.
 # The engine invoked is whatever the pinned charly release (vars.CHARLY_VERSION)
 # welds. This workflow passes no plan path: the plain `charly review --out ...`
 # form is accepted by BOTH the pre-rewrite engine and the embedded-prompt engine,

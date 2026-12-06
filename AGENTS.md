@@ -72,7 +72,10 @@ Canonical files:
 
 - `.github/workflows/workflow-checks.yml` checks immutable action runtime pins,
   executes the pinned Node runtime and artifact upload against GitHub, and runs
-  the owner-script policy tests. The validator itself is tested live through
+  the owner-script policy tests. Its lint step runs actionlint WITH shellcheck, so a
+  write-only shell variable or an unreachable branch fails it: run the linter in that
+  shape, and on a host without a pinned shellcheck, shim it rather than pass
+  `-shellcheck=`, which hides the class the lint exists for. The validator itself is tested live through
   `pr-validator.yml` on the PR branch; no simulated review or service replaces it.
 - The merge gate is the **org-wide** `charly/pr-validator` (required check
   `validate / validate`); this repo is its own first consumer.
