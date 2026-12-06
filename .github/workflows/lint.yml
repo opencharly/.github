@@ -1,4 +1,4 @@
-# ORG-WIDE GOLANGCI-LINT (reusable via workflow_call) — the ONE lint gate every Go repo calls.
+# ORG-WIDE GOLANGCI-LINT (reusable via workflow_call) — the ONE lint gate the org's Go repos call.
 #
 # A repo adopts it by adding one caller job (a `uses:` to this workflow with its module
 # directory), instead of carrying its own pipeline definition.
