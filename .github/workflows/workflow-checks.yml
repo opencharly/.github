@@ -59,6 +59,8 @@ jobs:
       # by concurrent jobs: every workflow keeps it under $RUNNER_TEMP.
       - name: "Run the runner-temp test (offline: no workflow names a fixed /tmp path)"
         run: bash scripts/runner-temp_test.sh
+      - name: Run the reusable package-build workflow test (offline)
+        run: bash scripts/package-build_test.sh
       - name: Run the org-ruleset owner-script test (offline, mock gh)
         run: bash scripts/org-ruleset_test.sh
       - name: Run the dispatcher-retirement script test (offline, mock gh)
