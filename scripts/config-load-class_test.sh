@@ -5,8 +5,8 @@
 # `config-load` and INFRA (excluded from AI_REVIEW_AUTO_CLOSE_AFTER); a verdict-less run with
 # no such signature stays unclassed (EVAL, counted); a provider stall keeps its own INFRA
 # class. It then proves the first assertion is load-bearing: with the guard's grep line
-# replaced by `false`, the load-error fixture falls back to EVAL — the behaviour of the
-# workflow BEFORE the class existed. So this test is RED on a tree without the change.
+# replaced by `false`, the load-error fixture falls back to EVAL — the path a tree without
+# the class takes, so this test is RED there.
 #
 # HOW IT RUNS. It extracts the SHIPPED classifier text from pr-validator.yml (from the
 # `terminal=$(grep` line to the `} >> "$GITHUB_OUTPUT"` block) and runs THAT text with fixture

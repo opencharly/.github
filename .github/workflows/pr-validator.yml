@@ -31,8 +31,8 @@
 # (A policy auto-close step posts a SECOND, distinct notice once the counting
 # verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER; that notice is not a review comment.)
 # The COUNT is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; an INFRASTRUCTURE
-# INCONCLUSIVE — the provider or the GitHub runner failed, or the runner-config did not
-# load, so no diff was read — is EXCLUDED from the count. The check still goes RED for
+# INCONCLUSIVE — the provider or the GitHub runner failed, or the runner-config does not
+# load, so no diff is read — is EXCLUDED from the count. The check still goes RED for
 # every class.
 # The engine invoked is whatever the pinned charly release (vars.CHARLY_VERSION)
 # welds. This workflow passes no plan path: the plain `charly review --out ...`
@@ -1151,8 +1151,8 @@ jobs:
             remedy1="1. raise \`AI_REVIEW_MAX_TOKENS\` so reasoning leaves room for the answer, or lower \`AI_REVIEW_REASONING_EFFORT\`;"
             remedy2="2. do not re-run with unchanged bounds — the class is deterministic (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "config-load" ]; then
-            class="the gate's own config could not be loaded — no review ran (opencharly/.github#396)"
-            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the pinned engine \`${PIN_TAG}\`; a document written for a retired schema (or a malformed file) stops the engine before any diff is read. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
+            class="the gate's own config could not be loaded — no review ran"
+            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the pinned engine \`${PIN_TAG}\`; a document written for a schema the pinned engine does not accept (or a malformed file) stops the engine without reading any diff. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
             remedy1="1. the config's owner repairs \`charly.yml\` under the pinned engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
             remedy2="2. re-run this PR after the repair lands — a verdict-less config load never becomes a verdict by waiting (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
