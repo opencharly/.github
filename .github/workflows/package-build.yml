@@ -364,18 +364,11 @@ jobs:
         run: |
           docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
             set -e
-            pacman-key --init
-            pacman-key --populate
-            pacman-key --add /ws/charly.gpg
-            KEYID=$(gpg --show-keys --with-colons /ws/charly.gpg 2>/dev/null | awk -F: "/^pub:/ {print \$5; exit}")
-            pacman-key --lsign-key "$KEYID"
-            printf "[charly]\nServer = file:///ws/repo/amd64\nSigLevel = Required\n" >> /etc/pacman.conf
-            pacman -Sy
+            bash /ws/.org/scripts/package-arch-setup.sh
             pacman -S --noconfirm charly
             bash /ws/.org/scripts/package-install-assert.sh
             cd /tmp && charly doctor
           '
-
       - name: Install-test (archlinux, minimal)
         if: inputs.format == 'archlinux'
         env:
@@ -384,13 +377,7 @@ jobs:
         run: |
           docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
             set -e
-            pacman-key --init
-            pacman-key --populate
-            pacman-key --add /ws/charly.gpg
-            KEYID=$(gpg --show-keys --with-colons /ws/charly.gpg 2>/dev/null | awk -F: "/^pub:/ {print \$5; exit}")
-            pacman-key --lsign-key "$KEYID"
-            printf "[charly]\nServer = file:///ws/repo/amd64\nSigLevel = Required\n" >> /etc/pacman.conf
-            pacman -Sy
+            bash /ws/.org/scripts/package-arch-setup.sh
             pacman -S --noconfirm charly-minimal
             test "$(charly version)" = "$VERSION" || { echo "version mismatch: $(charly version) != $VERSION"; exit 1; }
             plugins=$(ls /usr/lib/charly/plugins/plugin-* | grep -v "\.providers$" | xargs -n1 basename | sort)

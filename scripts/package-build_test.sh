@@ -27,6 +27,9 @@ done
 calls=$(grep -c 'package-install-assert.sh' "$wf")
 [ "$calls" -ge 3 ] || fail "the shared install assertion is called $calls time(s), want 3 (deb, rpm, archlinux full)"
 
+calls=$(grep -c 'package-arch-setup.sh' "$wf")
+[ "$calls" -ge 2 ] || fail "the shared arch setup is called $calls time(s), want 2"
+
 grep -q 'name: package-repo' "$wf" || fail "the package-repo artifact is not published"
 
 echo "package-build_test: PASS"
