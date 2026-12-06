@@ -109,14 +109,14 @@ grep -qx 'PUT /contents/.github/workflows/tag-on-merge.yml' "$STATE/transcript" 
 [[ -f "$STATE/caller_empty" && -f "$STATE/caller_seeded" ]] \
   || { echo "FAIL: the caller must be installed for every created main" >&2; exit 1; }
 
-# The three settings the App token CANNOT set are named for the operator, and counted in
+# The three settings the App token CANNOT set are named for the keeper, and counted in
 # the machine-readable summary — the omission must not be silent in either surface.
 grep -q 'default_branch=main' "$STATE/err" \
-  || { echo "FAIL: the operator remedy must name the default-branch PATCH" >&2; exit 1; }
+  || { echo "FAIL: the keeper remedy must name the default-branch PATCH" >&2; exit 1; }
 grep -q 'scripts/org-ruleset.sh apply' "$STATE/err" \
-  || { echo "FAIL: the operator remedy must name org-ruleset.sh apply for the other settings" >&2; exit 1; }
-grep -q 'needs_operator_settings=2' "$STATE/out" \
-  || { echo "FAIL: the summary must count the repos awaiting operator settings" >&2; exit 1; }
+  || { echo "FAIL: the keeper remedy must name org-ruleset.sh apply for the other settings" >&2; exit 1; }
+grep -q 'needs_keeper_settings=2' "$STATE/out" \
+  || { echo "FAIL: the summary must count the repos awaiting keeper settings" >&2; exit 1; }
 
 # idempotent: a second run creates nothing new (all now have main or nothing to seed).
 : >"$STATE/transcript"
@@ -130,8 +130,8 @@ GH_TOKEN=x OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" empty >"$S
 grep -qx 'created refs/heads/main -> f3atsha' "$STATE/transcript" \
   || { echo "FAIL: explicit repo arg must bootstrap only that repo" >&2; exit 1; }
 grep -q 'd3vsha' "$STATE/transcript" && { echo "FAIL: explicit repo arg must not touch other repos" >&2; exit 1; }
-# the operator remedy is per-RUN: exactly the repos this run bootstrapped.
-grep -q 'needs_operator_settings=1' "$STATE/out3" \
+# the keeper remedy is per-RUN: exactly the repos this run bootstrapped.
+grep -q 'needs_keeper_settings=1' "$STATE/out3" \
   || { echo "FAIL: the summary must count only this run's bootstrapped repos" >&2; exit 1; }
 grep -q 'PATCH repos/test/empty -f default_branch=main' "$STATE/err3" \
   || { echo "FAIL: the remedy block must name the repo this run bootstrapped" >&2; exit 1; }

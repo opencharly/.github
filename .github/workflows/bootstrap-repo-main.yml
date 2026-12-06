@@ -37,7 +37,7 @@
 #    Until the first of those is done the repo is OUTSIDE the org gate: no required
 #    `validate / validate` check, no CalVer tag. `scripts/org-ruleset.sh verify`
 #    now FAILS on that state rather than reporting a clean org (the summary line reports
-#    `needs_operator_settings=<n>`).
+#    `needs_keeper_settings=<n>`).
 #
 # REQUIRED APP PERMISSION: `contents: write` — used through the ruleset bypass the App
 # holds for protected-main writes. No `workflows: write` is needed (this

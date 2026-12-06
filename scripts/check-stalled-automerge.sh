@@ -67,7 +67,7 @@ ORG="${CHARLY_ORG:-opencharly}"
 # The ONE required context the org ruleset names (org-wide required workflow & main protection,
 # required_status_checks.strict = true). It is named here rather than discovered because the ruleset
 # API is a second, differently-shaped read; when the ruleset gains a second required context, this
-# constant and its row in scripts/governance-claims.tsv move together.
+# constant moves with it.
 REQUIRED_CHECK="${REQUIRED_CHECK:-validate / validate}"
 
 # The conclusions that do NOT resolve: a completed run with any of these blocks the merge gate, and
