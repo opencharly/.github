@@ -152,6 +152,23 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Build the engine
+        env:
+          # A REFUSED PROXY MUST NOT STOP THE BUILD. Go's default is
+          # `https://proxy.golang.org,direct`, and Go advances past a proxy in that
+          # comma list only on HTTP 404 or 410 — a 403 from proxy.golang.org is
+          # TERMINAL and the `direct` fallback is never tried. The self-hosted
+          # runners' egress gets exactly that 403 for any module their warm cache
+          # does not already hold (measured 2026-12-06 on two of the newer engine's
+          # dependencies, `klauspost/compress@v1.20.0` and `ollama/ollama@v0.40.5`),
+          # so a pin whose dependency set is not already cached aborts here — the
+          # engine pin was pinned by the runner's module cache, not by a version.
+          #
+          # A PIPE FALLS THROUGH ON ANY ERROR. `proxy.golang.org|direct` keeps the
+          # proxy as the fast path and hands the module to its own VCS (github.com,
+          # which this runner already reaches — it clones charly above) whenever the
+          # proxy answers anything else. Spiked cold against both refused modules:
+          # each fetched from VCS in about 7s.
+          GOPROXY: https://proxy.golang.org|direct
         run: |
           cd "$RUNNER_TEMP/charly-src"
           ./scripts/bootstrap-charly.sh
