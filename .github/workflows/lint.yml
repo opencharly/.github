@@ -36,7 +36,9 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
         with:
           go-version-file: ${{ inputs.working-directory }}/go.mod
-          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+          # Explicitly OFF: the default caches a persistent self-hosted runner's whole Go
+          # cache (scripts/setup-go-cache_test.sh). The runner keeps its module cache warm.
+          cache: false
 
       - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7, node24
         with:
