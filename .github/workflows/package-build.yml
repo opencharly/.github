@@ -122,9 +122,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: opencharly/.github
-          ref: main
+          ref: ${{ github.job_workflow_sha }}
           path: .org
-          sparse-checkout: scripts/package-install-assert.sh
 
       - name: Download charly release assets
         env:
