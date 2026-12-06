@@ -36,6 +36,14 @@ on:
         description: "charly-lib release tag; empty = the newest."
         type: string
         default: ""
+      force:
+        description: "Republish an ALREADY-published version as a new pkgrel (a packaging repair). Requires pkgrel."
+        type: string
+        default: "false"
+      pkgrel:
+        description: "The pkgrel the force republish produces: digits only; required when force is true."
+        type: string
+        default: ""
     secrets:
       GPG_PRIVATE_KEY:
         required: true
@@ -53,6 +61,7 @@ jobs:
       version: ${{ steps.pick.outputs.version }}
       lib: ${{ steps.pick.outputs.lib }}
       skip: ${{ steps.pick.outputs.skip }}
+      release: ${{ steps.pick.outputs.release }}
     steps:
       - id: pick
         env:
@@ -60,6 +69,8 @@ jobs:
           WANT_VERSION: ${{ inputs.version }}
           WANT_LIB: ${{ inputs.charly-lib-version }}
           FORMAT: ${{ inputs.format }}
+          FORCE: ${{ inputs.force }}
+          PKGREL: ${{ inputs.pkgrel }}
         run: |
           set -euo pipefail
           if [ -n "${WANT_VERSION:-}" ]; then
@@ -106,10 +117,22 @@ jobs:
               exit 1
               ;;
           esac
+          # A REPAIR of an already-published version is a new pkgrel, never a rewritten -1
+          # (opencharly/sdk#618/#620): the artifact changed while the upstream version did not,
+          # and a client that already holds -1 would never see it. force says so explicitly.
+          release=""
+          if [ "${FORCE:-false}" = "true" ]; then
+            case "${PKGREL:-}" in
+              ''|*[!0-9]*) echo "force=true needs a package release of digits only (got '${PKGREL:-}')" >&2; exit 1 ;;
+            esac
+            release="$PKGREL"
+            skip=false
+          fi
           {
             echo "version=$version"
             echo "lib=$lib"
             echo "skip=$skip"
+            echo "release=$release"
           } >> "$GITHUB_OUTPUT"
           echo "resolved charly v$version, charly-lib $lib, already published: $skip"
 
@@ -192,6 +215,8 @@ jobs:
           CHARLY_PROJECT_DIR: ${{ github.workspace }}
           NFPM_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           FORMAT: ${{ inputs.format }}
+          # The pkgrel is DATA: checked for digits in resolve, quoted here, never interpolated.
+          RELEASE: ${{ needs.resolve.outputs.release }}
         run: |
           for variant in default full minimal; do
             for arch in amd64 arm64; do
@@ -204,6 +229,7 @@ jobs:
                 --binary bin/charly-$arch \
                 --plugins plugins/$arch \
                 --version ${{ needs.resolve.outputs.version }} \
+                ${RELEASE:+--release "$RELEASE"} \
                 --arch $arch \
                 --variant $variant \
                 --formats "$FORMAT" \
