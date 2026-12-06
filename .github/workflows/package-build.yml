@@ -4,7 +4,7 @@
 # resolve the newest charly release, download it and the charly-lib host, package the declared
 # variants for both arches, sign, assemble and sign the distro repository, and install-test the
 # result in the distro's own container. This workflow carries that sequence, parameterised by
-# `distro`, `format`, `base-image` and `repo-path`; each format's steps are the steps the owning
+# `format`, `base-image` and `repo-path`; each format's steps are the steps the owning
 # repo ran, selected by `if:` branches.
 #
 # The Pages deploy stays in the caller: configure-pages and deploy-pages are Node 20 actions and
@@ -15,9 +15,6 @@ name: package-build
 on:
   workflow_call:
     inputs:
-      distro:
-        description: Distro family; documentation and the container image name.
-        type: string
       format:
         description: "charly generate-packages --formats value: deb | rpm | archlinux."
         type: string

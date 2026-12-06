@@ -8,11 +8,11 @@
 set -eo pipefail
 
 # charly ships the charly-mcp systemd units and no packaged config: /etc/charly/charly.yml
-# was retired (spec#183 + sdk#313), so its presence is a regression.
+# is not part of the package, so its presence is a regression.
 test -f /usr/lib/systemd/system/charly-mcp.service && test -f /usr/lib/systemd/user/charly-mcp.service \
   || { echo "packaged charly-mcp units missing"; exit 1; }
 test ! -e /etc/charly/charly.yml \
-  || { echo "/etc/charly/charly.yml should NOT be shipped (retired by spec#183)"; exit 1; }
+  || { echo "/etc/charly/charly.yml is not part of the package and must not be present"; exit 1; }
 
 # Non-autostarting: install never enables the unit. With systemd present, is-enabled must be
 # disabled (an empty answer means no manager); without it, the unit file itself must carry
