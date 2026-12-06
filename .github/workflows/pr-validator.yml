@@ -633,6 +633,21 @@ jobs:
           # must not take the whole org gate down.
           CHARLY_PLUGIN_DIR="$D/plugins" "$D/bin/charly" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
 
+      - name: Pin the Go the review plugin builds with
+        # THE WELDED PLUGIN NEEDS A NEWER TOOLCHAIN THAN EVERY RUNNER CARRIES. The
+        # pinned engine welds plugin-review, whose go.mod requires go >= 1.26.4; a
+        # runner whose system Go is older — and whose GOTOOLCHAIN=local forbids the
+        # go command from fetching one — cannot build that plugin, so the review
+        # exits before any verdict and the gate reports an eval-class INCONCLUSIVE
+        # (opencharly/.github#398). setup-go is a no-op on a runner that already
+        # satisfies it, and is what makes a heterogeneous fleet deterministic on the
+        # ones that do not. The cache is off for the reason recorded at the sweep's
+        # setup-go above: on persistent runners it snapshotted the whole GOMODCACHE.
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0, node24
+        with:
+          go-version: '1.26.4'
+          cache: false
+
       - name: Run the review engine (assemble context, verdict)
         id: review
         # No engine, no review: the pinned binary could not be obtained (opencharly/charly#723)
