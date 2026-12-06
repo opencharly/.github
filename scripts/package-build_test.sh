@@ -12,7 +12,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 [ -f "$wf" ] || fail "the reusable package-build workflow is missing"
 
-for input in format base-image repo-path version charly-lib-version; do
+for input in format base-image repo-path org-ref version charly-lib-version; do
   grep -q "^      $input:" "$wf" || fail "input $input is not declared"
 done
 
