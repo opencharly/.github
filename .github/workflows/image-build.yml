@@ -155,19 +155,17 @@ jobs:
         env:
           # A REFUSED PROXY MUST NOT STOP THE BUILD. Go's default is
           # `https://proxy.golang.org,direct`, and Go advances past a proxy in that
-          # comma list only on HTTP 404 or 410 — a 403 from proxy.golang.org is
-          # TERMINAL and the `direct` fallback is never tried. The self-hosted
-          # runners' egress gets exactly that 403 for any module their warm cache
-          # does not already hold (measured 2026-12-06 on two of the newer engine's
-          # dependencies, `klauspost/compress@v1.20.0` and `ollama/ollama@v0.40.5`),
-          # so a pin whose dependency set is not already cached aborts here — the
-          # engine pin was pinned by the runner's module cache, not by a version.
+          # comma list ONLY on HTTP 404 or 410. Every other status is terminal, so a
+          # 403 — what this runner's egress gets from proxy.golang.org for any module
+          # its module cache does not hold — aborts the build instead of trying
+          # `direct`. A pin whose dependency set the cache does not hold therefore
+          # fails here, and the engine pin tracks the runner's module cache rather
+          # than a version.
           #
           # A PIPE FALLS THROUGH ON ANY ERROR. `proxy.golang.org|direct` keeps the
-          # proxy as the fast path and hands the module to its own VCS (github.com,
-          # which this runner already reaches — it clones charly above) whenever the
-          # proxy answers anything else. Spiked cold against both refused modules:
-          # each fetched from VCS in about 7s.
+          # proxy as the fast path and hands a refused module to its own VCS —
+          # github.com, which this runner already reaches, since the same job clones
+          # charly from it.
           GOPROXY: https://proxy.golang.org|direct
         run: |
           cd "$RUNNER_TEMP/charly-src"
