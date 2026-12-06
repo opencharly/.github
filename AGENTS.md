@@ -85,15 +85,14 @@ Canonical files:
   pin that moves only through a PR here. Its coverage is
   `scripts/retired-sweep-arm_test.sh`, which extracts the shipped step's text
   and runs THAT against fixtures.
-- The **engine pin is bounded by the runner's module cache, and `image-build.yml`
-  makes it a version again.** Go's `GOPROXY` is a list whose COMMA separator
-  advances to the next entry only on HTTP 404 or 410; every other status is
-  terminal. The self-hosted runners' egress answers 403 from `proxy.golang.org`
-  for any module their cache does not hold, so a comma list aborts there and the
-  pin can only move to versions the runner already caches. The engine build
-  therefore sets `GOPROXY: https://proxy.golang.org|direct`, whose PIPE separator
-  falls through on ANY error and hands a refused module to its own VCS —
-  github.com, which the same job already reaches.
+- The **engine build fetches a module the proxy refuses from its own VCS.**
+  Go's `GOPROXY` is a list whose COMMA separator advances past an entry only on
+  HTTP 404 or 410; every other status is terminal. The self-hosted runners'
+  egress answers 403 from `proxy.golang.org` for any module its cache does not
+  hold, so a comma list aborts there. `image-build.yml` therefore sets
+  `GOPROXY: https://proxy.golang.org|direct`, whose PIPE separator falls through
+  on ANY error and hands the module to its own VCS — github.com, which the same
+  job already reaches.
 - The **`validate` job asserts the org rulebook is in force** before it reviews
   anything. The engine replaces its generic prompt with the org variable
   `AI_REVIEW_PROMPT`, so an EMPTY value does not fail — it silently falls back
