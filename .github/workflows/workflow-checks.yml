@@ -130,6 +130,12 @@ jobs:
       # included, and three negative controls prove it can fail.
       - name: Run the engine-pin asset-probe test (offline, extracted step text)
         run: bash scripts/engine-pin-asset_test.sh
+      # The CONFIG-LOAD class: a runner-config the pinned engine cannot load is INFRA, never
+      # counted toward auto-close, while a verdict-less run with no such signature stays EVAL.
+      # The coverage extracts the shipped classifier text and runs THAT against fixture logs;
+      # its negative control removes the guard and proves the load error falls back to EVAL.
+      - name: Run the runner-config load-class test (offline, extracted classifier text)
+        run: bash scripts/config-load-class_test.sh
       # The reconcile script's two dimensions and its repo allow-list. This test existed but
       # nothing ran it: a script whose own coverage is never executed is a script whose
       # regressions are found in the org instead of here.
