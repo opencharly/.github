@@ -1,0 +1,12 @@
+name: poc-caller
+on: workflow_dispatch
+jobs:
+  b:
+    uses: ./.github/workflows/package-build.yml
+    with:
+      format: deb
+      base-image: debian:13
+      repo-path: .
+    secrets:
+      GPG_PRIVATE_KEY: "placeholder"
+      GPG_PASSPHRASE: "placeholder"
