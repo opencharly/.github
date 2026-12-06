@@ -1,0 +1,394 @@
+# ORG-WIDE PACKAGE BUILD (reusable via workflow_call) — the shared charly-package pipeline.
+#
+# The package repos (charly-arch, charly-fedora, charly-debian, charly-ubuntu) run one sequence:
+# resolve the newest charly release, download it and the charly-lib host, package the declared
+# variants for both arches, sign, assemble and sign the distro repository, and install-test the
+# result in the distro's own container. This workflow carries that sequence, parameterised by
+# `format`, `base-image`, `repo-path` and `org-ref`; each format's steps are the pipeline that
+# repo uses, selected by `if:` branches.
+#
+# The Pages deploy stays in the caller: configure-pages and deploy-pages are Node 20 actions and
+# this repo's runtime gate audits Node 24 only, so the caller downloads the `package-repo`
+# artifact, stages its own static files, uploads the Pages artifact and deploys.
+name: package-build
+
+on:
+  workflow_call:
+    inputs:
+      format:
+        description: "charly generate-packages --formats value: deb | rpm | archlinux."
+        type: string
+      base-image:
+        description: The container image that assembles and install-tests the repository.
+        type: string
+      repo-path:
+        description: "The assembled repository directory: `.` (deb) or `repo` (rpm, archlinux)."
+        type: string
+      org-ref:
+        description: "The opencharly/.github ref the shared install assertion is read from (default: main)."
+        type: string
+        default: main
+      version:
+        description: "charly release CalVer to package; empty = the newest charly release."
+        type: string
+        default: ""
+      charly-lib-version:
+        description: "charly-lib release tag; empty = the newest."
+        type: string
+        default: ""
+    secrets:
+      GPG_PRIVATE_KEY:
+        required: true
+      GPG_PASSPHRASE:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      lib: ${{ steps.pick.outputs.lib }}
+      skip: ${{ steps.pick.outputs.skip }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT_VERSION: ${{ inputs.version }}
+          WANT_LIB: ${{ inputs.charly-lib-version }}
+          FORMAT: ${{ inputs.format }}
+        run: |
+          set -euo pipefail
+          if [ -n "${WANT_VERSION:-}" ]; then
+            version="$WANT_VERSION"
+          else
+            version="$(gh release list --repo opencharly/charly --limit 1 --json tagName --jq '.[0].tagName' | sed 's/^v//')"
+          fi
+          if [ -n "${WANT_LIB:-}" ]; then
+            lib="$WANT_LIB"
+          else
+            lib="$(gh release list --repo opencharly/charly-lib --limit 1 --json tagName --jq '.[0].tagName')"
+          fi
+          # Idempotent: nothing to do when the SERVED index already carries this release, so a
+          # run that published but crashed before recording state still converges.
+          skip=false
+          base="https://opencharly.github.io/${GITHUB_REPOSITORY#*/}"
+          case "$FORMAT" in
+            deb)
+              if curl -fsSL "$base/dists/stable/main/binary-amd64/Packages" | grep -qx "Version: ${version}"; then
+                skip=true
+              fi
+              ;;
+            rpm)
+              primary="$(curl -fsSL "$base/amd64/repodata/repomd.xml" 2>/dev/null | grep -o 'repodata/[^"]*-primary\.xml[^"]*' | head -1 || true)"
+              if [ -n "$primary" ]; then
+                case "$primary" in
+                  *.zst) dec="zstd -dc" ;;
+                  *.gz) dec="gzip -dc" ;;
+                  *.xz) dec="xz -dc" ;;
+                  *) dec="cat" ;;
+                esac
+                if curl -fsSL "$base/amd64/$primary" | $dec | grep -q "ver=\"${version}\""; then
+                  skip=true
+                fi
+              fi
+              ;;
+            archlinux)
+              if curl -fsSL "$base/amd64/charly.db.tar.zst" | zstd -dc | tar -t 2>/dev/null | grep -qx "charly-${version}-1/"; then
+                skip=true
+              fi
+              ;;
+            *)
+              echo "unknown format: $FORMAT" >&2
+              exit 1
+              ;;
+          esac
+          {
+            echo "version=$version"
+            echo "lib=$lib"
+            echo "skip=$skip"
+          } >> "$GITHUB_OUTPUT"
+          echo "resolved charly v$version, charly-lib $lib, already published: $skip"
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+
+      # The shared install assertions live in this repo, not the caller's; the install-tests run
+      # one script so every distro asserts the same package contract.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+        with:
+          repository: opencharly/.github
+          ref: ${{ inputs.org-ref }}
+          path: .org
+
+      - name: Download charly release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bin plugins
+          gh release download v${{ needs.resolve.outputs.version }} --repo opencharly/charly \
+            --pattern 'charly-linux-*' --dir bin
+          for f in bin/charly-linux-*; do
+            mv "$f" "bin/charly-${f#bin/charly-linux-}"
+          done
+          gh release download v${{ needs.resolve.outputs.version }} --repo opencharly/charly \
+            --pattern 'charly-candy-charly.yml' --dir .
+
+      - name: Download the charly-lib shared plugin host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p plugins/amd64 plugins/arm64 .charly-lib
+          gh release download "${{ needs.resolve.outputs.lib }}" --repo opencharly/charly-lib \
+            --pattern 'charly-lib-linux-amd64' \
+            --pattern 'charly-lib-linux-arm64' \
+            --pattern '*.providers' \
+            --pattern '*.candy.yml' --dir .charly-lib --clobber
+          for arch in amd64 arm64; do
+            install -m0755 ".charly-lib/charly-lib-linux-$arch" "plugins/$arch/charly-lib"
+            for f in .charly-lib/*.providers; do
+              n=$(basename "$f" .providers)
+              cp "$f" "plugins/$arch/$n.providers"
+              cp ".charly-lib/$n.candy.yml" "plugins/$arch/$n.candy.yml"
+              ln -sf charly-lib "plugins/$arch/$n"
+            done
+          done
+
+      - name: Install charly + baked generate-packages plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo install -Dm755 bin/charly-amd64 /usr/local/bin/charly
+          sudo mkdir -p /usr/lib/charly/plugins
+          sudo install -Dm755 plugins/amd64/charly-lib /usr/lib/charly/plugins/charly-lib
+          for f in plugins/amd64/*.providers; do
+            n=$(basename "$f" .providers)
+            sudo install -Dm644 "$f" "/usr/lib/charly/plugins/$n.providers"
+            sudo ln -sf charly-lib "/usr/lib/charly/plugins/$n"
+          done
+          mkdir -p "$RUNNER_TEMP/plugin"
+          gh release download --repo opencharly/plugin-generate-packages \
+            --pattern 'generate-packages-linux-amd64' \
+            --pattern 'generate-packages.providers' --dir "$RUNNER_TEMP/plugin"
+          sudo install -Dm755 "$RUNNER_TEMP/plugin/generate-packages-linux-amd64" /usr/lib/charly/plugins/generate-packages
+          sudo install -Dm644 "$RUNNER_TEMP/plugin/generate-packages.providers" /usr/lib/charly/plugins/generate-packages.providers
+          charly version
+
+      - name: Write the GPG signing key
+        run: |
+          echo "${{ secrets.GPG_PRIVATE_KEY }}" > key.gpg
+          chmod 600 key.gpg
+
+      - name: Build packages
+        env:
+          CHARLY_PROJECT_DIR: ${{ github.workspace }}
+          NFPM_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          FORMAT: ${{ inputs.format }}
+        run: |
+          for variant in default full minimal; do
+            for arch in amd64 arm64; do
+              case "$FORMAT" in
+                deb) dest="pool/main/c/charly" ;;
+                *) dest="repo/$arch" ;;
+              esac
+              charly generate-packages \
+                --candy charly-candy-charly.yml \
+                --binary bin/charly-$arch \
+                --plugins plugins/$arch \
+                --version ${{ needs.resolve.outputs.version }} \
+                --arch $arch \
+                --variant $variant \
+                --formats "$FORMAT" \
+                --out "$dest" \
+                --signing-key key.gpg
+            done
+          done
+
+      - name: Assemble + sign the apt repository
+        if: inputs.format == 'deb'
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -i -v "${{ github.workspace }}:/ws:rw" \
+            -e GPG_PASSPHRASE="$GPG_PASSPHRASE" \
+            "$BASE_IMAGE" bash <<'EOF'
+            set -e
+            apt-get update && apt-get install -y --no-install-recommends gnupg apt-utils
+            . /ws/.org/scripts/package-gpg-import.sh
+            cd /ws
+            for arch in amd64 arm64; do
+              mkdir -p dists/stable/main/binary-$arch
+              apt-ftparchive packages pool | awk -v want="$arch" '
+                BEGIN { RS = ""; FS = "\n" }
+                { for (i = 1; i <= NF; i++) if ($i ~ /^Architecture: /) a = substr($i, 15)
+                  if (a == want) print $0 "\n" }
+              ' > dists/stable/main/binary-$arch/Packages
+              gzip -k dists/stable/main/binary-$arch/Packages
+            done
+            apt-ftparchive -o APT::FTPArchive::Release::Origin=charly \
+              -o APT::FTPArchive::Release::Suite=stable \
+              -o APT::FTPArchive::Release::Codename=stable \
+              release dists/stable > dists/stable/Release
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-file <(echo "$GPG_PASSPHRASE") \
+              --clearsign -o /ws/dists/stable/InRelease /ws/dists/stable/Release
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-file <(echo "$GPG_PASSPHRASE") \
+              -abs -o /ws/dists/stable/Release.gpg /ws/dists/stable/Release
+          EOF
+
+      - name: Assemble + sign the repodata
+        if: inputs.format == 'rpm'
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/ws:rw" \
+            -e GPG_PASSPHRASE="$GPG_PASSPHRASE" \
+            "$BASE_IMAGE" bash -c '
+            set -e
+            dnf install -y createrepo_c gnupg2 >/dev/null
+            . /ws/.org/scripts/package-gpg-import.sh
+            for arch in amd64 arm64; do
+              cd /ws/repo/$arch
+              createrepo_c .
+              gpg --batch --yes --pinentry-mode loopback \
+                --passphrase-file <(echo "$GPG_PASSPHRASE") \
+                --detach-sign --armor repodata/repomd.xml
+            done
+          '
+
+      - name: Assemble + sign the pacman database
+        if: inputs.format == 'archlinux'
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/ws:rw" \
+            -e GPG_PASSPHRASE="$GPG_PASSPHRASE" \
+            "$BASE_IMAGE" bash -c '
+            set -e
+            . /ws/.org/scripts/package-gpg-import.sh
+            for arch in amd64 arm64; do
+              cd /ws/repo/$arch
+              for pkg in charly-*.pkg.tar.zst; do
+                gpg --batch --yes --pinentry-mode loopback \
+                  --passphrase-file <(echo "$GPG_PASSPHRASE") \
+                  --detach-sign "$pkg"
+              done
+              repo-add charly.db.tar.zst charly-*.pkg.tar.zst
+              gpg --batch --yes --pinentry-mode loopback \
+                --passphrase-file <(echo "$GPG_PASSPHRASE") \
+                --detach-sign charly.db
+              gpg --batch --yes --pinentry-mode loopback \
+                --passphrase-file <(echo "$GPG_PASSPHRASE") \
+                --detach-sign charly.files
+            done
+          '
+
+      - name: Create stable copies
+        env:
+          FORMAT: ${{ inputs.format }}
+        run: |
+          set -o pipefail
+          case "$FORMAT" in
+            deb)
+              for arch in amd64 arm64; do
+                newest=$(printf '%s\n' pool/main/c/charly/charly_*_"$arch".deb | grep -v -e minimal -e full | sort -V | tail -1)
+                cp "$newest" pool/main/c/charly/charly-$arch.deb
+              done
+              ;;
+            rpm)
+              for arch in amd64 arm64; do
+                newest=$(printf '%s\n' repo/"$arch"/charly-*.rpm | grep -v -e minimal -e full | sort -V | tail -1)
+                cp "$newest" repo/$arch/charly-$arch.rpm
+              done
+              ;;
+            archlinux)
+              for arch in amd64 arm64; do
+                newest=$(printf '%s\n' repo/"$arch"/charly-*.pkg.tar.zst | grep -v -e minimal -e full | sort -V | tail -1)
+                cp "$newest" repo/$arch/charly-$arch.pkg.tar.zst
+                cp "$newest.sig" repo/$arch/charly-$arch.pkg.tar.zst.sig 2>/dev/null || true
+                cp "$newest.asc" repo/$arch/charly-$arch.pkg.tar.zst.asc 2>/dev/null || true
+              done
+              ;;
+          esac
+
+      - name: Install-test (deb)
+        if: inputs.format == 'deb'
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
+            set -e
+            echo "deb [signed-by=/ws/charly.gpg] file:///ws stable main" > /etc/apt/sources.list.d/charly.list
+            apt-get update
+            apt-get install -y charly
+            bash /ws/.org/scripts/package-install-assert.sh
+          '
+
+      - name: Install-test (rpm)
+        if: inputs.format == 'rpm'
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
+            set -e
+            printf "[charly]\nname=charly\nbaseurl=file:///ws/repo/amd64\nenabled=1\ngpgcheck=1\ngpgkey=file:///ws/RPM-GPG-KEY-charly\n" > /etc/yum.repos.d/charly.repo
+            dnf install -y charly
+            bash /ws/.org/scripts/package-install-assert.sh
+          '
+
+      - name: Install-test (archlinux, full)
+        if: inputs.format == 'archlinux'
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
+            set -e
+            bash /ws/.org/scripts/package-arch-setup.sh
+            pacman -S --noconfirm charly
+            bash /ws/.org/scripts/package-install-assert.sh
+            cd /tmp && charly doctor
+          '
+      - name: Install-test (archlinux, minimal)
+        if: inputs.format == 'archlinux'
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          BASE_IMAGE: ${{ inputs.base-image }}
+        run: |
+          docker run --rm -e VERSION="$VERSION" -v "${{ github.workspace }}:/ws:ro" "$BASE_IMAGE" bash -c '
+            set -e
+            bash /ws/.org/scripts/package-arch-setup.sh
+            pacman -S --noconfirm charly-minimal
+            test "$(charly version)" = "$VERSION" || { echo "version mismatch: $(charly version) != $VERSION"; exit 1; }
+            plugins=$(ls /usr/lib/charly/plugins/plugin-* | grep -v "\.providers$" | xargs -n1 basename | sort)
+            expected=$(printf "plugin-clean\nplugin-doctor\nplugin-settings")
+            test "$plugins" = "$expected" || { echo "unexpected minimal plugin set: $plugins"; exit 1; }
+            cd /tmp && charly doctor
+          '
+
+      - name: Remove the signing key and build inputs before upload
+        run: |
+          # The deb repo IS the workspace root, so .git is removed too; the caller's Pages
+          # upload must carry only the site.
+          rm -f key.gpg charly-candy-charly.yml
+          rm -rf bin plugins .charly-lib .org .git
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7, node24
+        with:
+          name: package-repo
+          path: ${{ inputs.repo-path }}
+          retention-days: 3
