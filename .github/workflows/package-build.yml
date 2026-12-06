@@ -174,12 +174,12 @@ jobs:
             sudo install -Dm644 "$f" "/usr/lib/charly/plugins/$n.providers"
             sudo ln -sf charly-lib "/usr/lib/charly/plugins/$n"
           done
-          mkdir -p /tmp/plugin
+          mkdir -p "$RUNNER_TEMP/plugin"
           gh release download --repo opencharly/plugin-generate-packages \
             --pattern 'generate-packages-linux-amd64' \
-            --pattern 'generate-packages.providers' --dir /tmp/plugin
-          sudo install -Dm755 /tmp/plugin/generate-packages-linux-amd64 /usr/lib/charly/plugins/generate-packages
-          sudo install -Dm644 /tmp/plugin/generate-packages.providers /usr/lib/charly/plugins/generate-packages.providers
+            --pattern 'generate-packages.providers' --dir "$RUNNER_TEMP/plugin"
+          sudo install -Dm755 "$RUNNER_TEMP/plugin/generate-packages-linux-amd64" /usr/lib/charly/plugins/generate-packages
+          sudo install -Dm644 "$RUNNER_TEMP/plugin/generate-packages.providers" /usr/lib/charly/plugins/generate-packages.providers
           charly version
 
       - name: Write the GPG signing key
@@ -223,7 +223,7 @@ jobs:
             "$BASE_IMAGE" bash <<'EOF'
             set -e
             apt-get update && apt-get install -y --no-install-recommends gnupg apt-utils
-            export GNUPGHOME=/tmp/gnupg
+            export GNUPGHOME=/gnupg
             mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
             gpg --batch --import /ws/key.gpg
             cd /ws
@@ -259,7 +259,7 @@ jobs:
             "$BASE_IMAGE" bash -c '
             set -e
             dnf install -y createrepo_c gnupg2 >/dev/null
-            export GNUPGHOME=/tmp/gnupg
+            export GNUPGHOME=/gnupg
             mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
             gpg --batch --import /ws/key.gpg
             for arch in amd64 arm64; do
@@ -281,7 +281,7 @@ jobs:
             -e GPG_PASSPHRASE="$GPG_PASSPHRASE" \
             "$BASE_IMAGE" bash -c '
             set -e
-            export GNUPGHOME=/tmp/gnupg
+            export GNUPGHOME=/gnupg
             mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
             gpg --batch --import /ws/key.gpg
             for arch in amd64 arm64; do
