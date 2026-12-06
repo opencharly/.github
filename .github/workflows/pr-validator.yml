@@ -31,8 +31,9 @@
 # (A policy auto-close step posts a SECOND, distinct notice once the counting
 # verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER; that notice is not a review comment.)
 # The COUNT is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; a clear
-# INFRASTRUCTURE INCONCLUSIVE (provider/GitHub — not the engine) is EXCLUDED from
-# the count (opencharly/.github#170). The check still goes RED for every class.
+# INFRASTRUCTURE INCONCLUSIVE (provider/GitHub, or the runner-config the engine could not
+# load — not the engine) is EXCLUDED from the count (opencharly/.github#170,
+# opencharly/.github#396). The check still goes RED for every class.
 # The engine invoked is whatever the pinned charly release (vars.CHARLY_VERSION)
 # welds. This workflow passes no plan path: the plain `charly review --out ...`
 # form is accepted by BOTH the pre-rewrite engine and the embedded-prompt engine,
@@ -442,7 +443,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: opencharly/action-review
-          ref: main
+          # THE GATE'S OWN CONFIG, VERSIONED BY A KEEPER-CONTROLLED REF (opencharly/.github#396).
+          # `main` is the steady state. The variable exists because a config the pinned engine
+          # cannot LOAD blocks every PR — including the PR that repairs it — and a ref that
+          # cannot be pinned around would need a bypass merge to recover. While a config repair
+          # is in flight, the keeper sets REVIEW_CONFIG_REF to a fixed branch or tag; after it
+          # merges, the variable is unset and this falls back to `main`.
+          ref: ${{ vars.REVIEW_CONFIG_REF || 'main' }}
           path: runner-config
           fetch-depth: 1
 
@@ -818,6 +825,21 @@ jobs:
             provider_error="${pe##* }"
           fi
 
+          # CONFIG-LOAD — THE GATE'S OWN INPUT FAILED (opencharly/.github#396). The engine
+          # never STARTED: the welded plugin could not load `runner-config/charly.yml` (a
+          # document written for a retired schema, or a malformed file), so the log carries
+          # `loading charly.yml:` and NEITHER a terminal class NOR a verdict exists. Measured
+          # 2026-12-06: the D-DEF-pinned charly refused action-review's retired `defaults:`
+          # node, and every PR in the org went verdict-less while the EVAL bucket counted each
+          # attempt toward auto-close. This is INFRASTRUCTURE — no diff was ever read — so it
+          # is excluded from the count, and the notice names the config ref and the pin.
+          config_load=false
+          if [ -z "$terminal" ] && [ -z "$verdict" ] &&
+             grep -qE 'loading charly[.]yml:' "$RUNNER_TEMP/review.log"; then
+            config_load=true
+            inconclusive_class="config-load"
+          fi
+
           # INFRA vs EVAL (the auto-close split; opencharly/.github#170). An INCONCLUSIVE is
           # NOT a code finding either way, but for the auto-close bound the question is whether
           # THIS run was a clear INFRASTRUCTURE failure — the provider endpoint (ollama cloud)
@@ -827,8 +849,9 @@ jobs:
           # toward the max is what closed charly#802 (4 BLOCKs + 1 infra empty-completion,
           # against a 20-BLOCK allowance) on an infra hiccup.
           #   INFRA: provider stall / HTTP rejection, the whole-request attempt cap, the
-          #          generation-budget empty completion, a discarded non-BLOCK verdict, and a
-          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class).
+          #          generation-budget empty completion, a discarded non-BLOCK verdict, a
+          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), and
+          #          a runner-config the engine could not LOAD (config-load — it never started).
           #   EVAL : engine-defective, an unrecognised engine-terminal marker, and any other
           #          verdict-less run (the engine got far enough to be judged).
           # engine_defective WINS: the engine COMPLETED turn 1 (it ran) and a later turn
@@ -836,7 +859,7 @@ jobs:
           # the log (the enlarged-context class), so it must NOT be excluded as infra.
           inconclusive_infra=false
           case "$inconclusive_class" in
-            attempt-cap|empty-completion|provider-unanswered) inconclusive_infra=true ;;
+            attempt-cap|empty-completion|provider-unanswered|config-load) inconclusive_infra=true ;;
           esac
           if [ -n "$provider_error" ]; then inconclusive_infra=true; fi
           if [ "$discarded" = "true" ]; then inconclusive_infra=true; fi
@@ -1060,6 +1083,7 @@ jobs:
           ASSET_FORM: ${{ steps.ensure-charly.outputs.asset_form }}
           ENGINE_TERMINAL: ${{ steps.review.outputs.engine_terminal }}
           ENGINE_REQUEST: ${{ steps.review.outputs.engine_request }}
+          REVIEW_CONFIG_REF: ${{ vars.REVIEW_CONFIG_REF }}
         run: |
           class="verdict-less review output"
           # Each class carries its OWN root cause; the DEFAULT is EVIDENCE-BOUNDED and
@@ -1132,6 +1156,11 @@ jobs:
             rootcause="**Root cause (measured in this run).** The engine's own terminal line names the class: the model used the shared \`max_tokens\` budget on reasoning and produced no answer (opencharly/plugin-review#12). A re-run with the same bounds reproduces it."
             remedy1="1. raise \`AI_REVIEW_MAX_TOKENS\` so reasoning leaves room for the answer, or lower \`AI_REVIEW_REASONING_EFFORT\`;"
             remedy2="2. do not re-run with unchanged bounds — the class is deterministic (C5)."
+          elif [ "$INCONCLUSIVE_CLASS" = "config-load" ]; then
+            class="the gate's own config could not be loaded — no review ran (opencharly/.github#396)"
+            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the pinned engine \`${PIN_TAG}\`; a document written for a retired schema (or a malformed file) stops the engine before any diff is read. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
+            remedy1="1. the config's owner repairs \`charly.yml\` under the pinned engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
+            remedy2="2. re-run this PR after the repair lands — a verdict-less config load never becomes a verdict by waiting (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
