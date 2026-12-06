@@ -2,9 +2,30 @@
   "version": 1,
   "org": "opencharly",
   "axes": [
-    { "name": "category", "required": true, "single": true, "form_description": "The work category; exactly one." },
-    { "name": "type", "required": true, "single": true, "form_description": "The remedy class; exactly one." },
-    { "name": "basis", "required": true, "single": true, "form_description": "What the issue is measured against; exactly one." }
+    {
+      "name": "category",
+      "required": true,
+      "single": true,
+      "form_description": "The work category; exactly one."
+    },
+    {
+      "name": "type",
+      "required": true,
+      "single": true,
+      "form_description": "The remedy class; exactly one."
+    },
+    {
+      "name": "basis",
+      "required": true,
+      "single": true,
+      "form_description": "What the issue is measured against; exactly one."
+    },
+    {
+      "name": "requires",
+      "required": false,
+      "single": false,
+      "form_description": "Special test environment the work needs; optional, select any that apply."
+    }
   ],
   "labels": [
     {
@@ -132,41 +153,377 @@
       "color": "C5DEF5",
       "description": "Known debt: design debt, duplication, legacy, cleanup, missing coverage.",
       "test": "Known non-conformance or cleanup with nothing observed wrong: design debt (non-conforming code a change did not touch; DESIGN lacks a shape the tree has, or the tree lacks what DESIGN requires), duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave. A live wrong output is basis:behavior; a requested addition or DESIGN amendment is basis:request."
+    },
+    {
+      "name": "requires:none",
+      "axis": "requires",
+      "color": "808080",
+      "description": "Explicitly checked: the work needs no special test environment.",
+      "test": "An explicit check that the issue needs no special test environment: it names no host word from spec/schema/capability.cue (gpu nvidia/amd/intel, device kvm, nesting container/vm/userns, privilege rootful), no platform word (amd64/arm64, DESIGN.cue _platform), no substrate word (vm/kubernetes/local, spec/schema/status.cue _substrateKind), no engine or VM backend (podman/docker/containerd, libvirt/qemu/krun) and no distro. requires is optional: an issue with no requires: value also declares no environment; requires:none is never mandatory."
+    },
+    {
+      "name": "requires:amd64",
+      "axis": "requires",
+      "color": "1F6FEB",
+      "description": "Needs an amd64 (linux/amd64) host to test.",
+      "test": "The fresh proof must run on the platform word amd64 (DESIGN.cue _platform, native linux/amd64). Select only when the behaviour is architecture-specific to amd64."
+    },
+    {
+      "name": "requires:arm64",
+      "axis": "requires",
+      "color": "238636",
+      "description": "Needs an arm64 (linux/arm64) host to test.",
+      "test": "The fresh proof must run on the platform word arm64 (DESIGN.cue _platform, native linux/arm64). Select only when the behaviour is architecture-specific to arm64."
+    },
+    {
+      "name": "requires:gpu-nvidia",
+      "axis": "requires",
+      "color": "76B900",
+      "description": "Needs an NVIDIA GPU (gpu:nvidia) to test.",
+      "test": "The fresh proof must exercise an NVIDIA GPU: the host gpu word nvidia (spec/schema/capability.cue _gpu), reached through CDI or --gpus. Select when the check probes an NVIDIA device or the injected driver."
+    },
+    {
+      "name": "requires:gpu-amd",
+      "axis": "requires",
+      "color": "ED1C24",
+      "description": "Needs an AMD GPU (gpu:amd, ROCm/KFD) to test.",
+      "test": "The fresh proof must exercise an AMD GPU: the host gpu word amd and the kfd device (spec/schema/capability.cue _gpu, _device). Select when the check probes an AMD device or ROCm."
+    },
+    {
+      "name": "requires:gpu-intel",
+      "axis": "requires",
+      "color": "0071C5",
+      "description": "Needs an Intel GPU (gpu:intel) to test.",
+      "test": "The fresh proof must exercise an Intel GPU: the host gpu word intel (spec/schema/capability.cue _gpu). Select when the check probes an Intel GPU."
+    },
+    {
+      "name": "requires:kvm",
+      "axis": "requires",
+      "color": "A371F7",
+      "description": "Needs /dev/kvm (device:kvm) to test.",
+      "test": "The fresh proof must boot a VM and therefore needs the device word kvm (spec/schema/capability.cue _device, native /dev/kvm)."
+    },
+    {
+      "name": "requires:vm",
+      "axis": "requires",
+      "color": "D29922",
+      "description": "Needs a VM substrate (a hypervisor-backed vm deploy) to test.",
+      "test": "The fresh proof must run in a VM: the substrate kind vm (spec/schema/status.cue _substrateKind) or the nesting word vm (spec/schema/capability.cue _nesting)."
+    },
+    {
+      "name": "requires:kubernetes",
+      "axis": "requires",
+      "color": "326CE5",
+      "description": "Needs a reachable Kubernetes cluster to test.",
+      "test": "The fresh proof must target a Kubernetes cluster: the substrate kind kubernetes (spec/schema/status.cue _substrateKind), reached through the k3s or kind driver."
+    },
+    {
+      "name": "requires:local",
+      "axis": "requires",
+      "color": "8250DF",
+      "description": "Needs the bare host (a local deploy), not a container, to test.",
+      "test": "The fresh proof must run on the host itself: the substrate kind local (spec/schema/status.cue _substrateKind), not a container or VM boundary."
+    },
+    {
+      "name": "requires:rootful",
+      "axis": "requires",
+      "color": "B76100",
+      "description": "Needs a rootful container engine to test.",
+      "test": "The fresh proof must run in a rootful engine: the privilege word rootful (spec/schema/capability.cue _privilege)."
+    },
+    {
+      "name": "requires:podman",
+      "axis": "requires",
+      "color": "C2410C",
+      "description": "The proof must exercise the podman engine.",
+      "test": "The fresh proof must run on the podman engine (spec/schema/engine.cue _engineName). Select when the issue was observed on podman or the remedy changes podman behaviour."
+    },
+    {
+      "name": "requires:docker",
+      "axis": "requires",
+      "color": "1D4ED8",
+      "description": "The proof must exercise the docker engine.",
+      "test": "The fresh proof must run on the docker engine (spec/schema/engine.cue _engineName). Select when the issue was observed on docker or the remedy changes docker behaviour."
+    },
+    {
+      "name": "requires:containerd",
+      "axis": "requires",
+      "color": "0F766E",
+      "description": "The proof must exercise the containerd engine (nerdctl).",
+      "test": "The fresh proof must run on the containerd engine (spec/schema/engine.cue _engineName); its CLI is nerdctl, never an engine word. Select when the issue was observed on containerd or the remedy changes it."
+    },
+    {
+      "name": "requires:libvirt",
+      "axis": "requires",
+      "color": "7C3AED",
+      "description": "The proof must exercise the libvirt VM backend.",
+      "test": "The fresh proof must run on the libvirt VM backend (spec/schema/vm.cue _vmBackendName). Select when the issue was observed on libvirt or the remedy changes libvirt behaviour."
+    },
+    {
+      "name": "requires:qemu",
+      "axis": "requires",
+      "color": "B45309",
+      "description": "The proof must exercise the qemu VM backend.",
+      "test": "The fresh proof must run on the qemu VM backend (spec/schema/vm.cue _vmBackendName). Select when the issue was observed on qemu or the remedy changes qemu behaviour."
+    },
+    {
+      "name": "requires:krun",
+      "axis": "requires",
+      "color": "BE185D",
+      "description": "The proof must exercise the libkrun VM backend (krun).",
+      "test": "The fresh proof must run on the libkrun VM backend, spelled krun in the schema (spec/schema/vm.cue _vmBackendName). Select when the issue was observed on libkrun or the remedy changes it."
+    },
+    {
+      "name": "requires:distro-almalinux",
+      "axis": "requires",
+      "color": "0B5D1E",
+      "description": "Needs a AlmaLinux host (host distro almalinux) to test.",
+      "test": "The fresh proof must run on a host whose distro id is almalinux (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-alpine",
+      "axis": "requires",
+      "color": "234E52",
+      "description": "Needs a Alpine host (host distro alpine) to test.",
+      "test": "The fresh proof must run on a host whose distro id is alpine (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-arch",
+      "axis": "requires",
+      "color": "1793D1",
+      "description": "Needs a Arch host (host distro arch) to test.",
+      "test": "The fresh proof must run on a host whose distro id is arch (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-archarm",
+      "axis": "requires",
+      "color": "1E6F9F",
+      "description": "Needs a Arch ARM host (host distro archarm) to test.",
+      "test": "The fresh proof must run on a host whose distro id is archarm (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-cachyos",
+      "axis": "requires",
+      "color": "7CB518",
+      "description": "Needs a CachyOS host (host distro cachyos) to test.",
+      "test": "The fresh proof must run on a host whose distro id is cachyos (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-centos",
+      "axis": "requires",
+      "color": "93278F",
+      "description": "Needs a CentOS host (host distro centos) to test.",
+      "test": "The fresh proof must run on a host whose distro id is centos (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-debian",
+      "axis": "requires",
+      "color": "A80030",
+      "description": "Needs a Debian host (host distro debian) to test.",
+      "test": "The fresh proof must run on a host whose distro id is debian (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-endeavouros",
+      "axis": "requires",
+      "color": "6F42C1",
+      "description": "Needs a EndeavourOS host (host distro endeavouros) to test.",
+      "test": "The fresh proof must run on a host whose distro id is endeavouros (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-fedora",
+      "axis": "requires",
+      "color": "294172",
+      "description": "Needs a Fedora host (host distro fedora) to test.",
+      "test": "The fresh proof must run on a host whose distro id is fedora (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-manjaro",
+      "axis": "requires",
+      "color": "35BF5C",
+      "description": "Needs a Manjaro host (host distro manjaro) to test.",
+      "test": "The fresh proof must run on a host whose distro id is manjaro (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-omarchy",
+      "axis": "requires",
+      "color": "4B5563",
+      "description": "Needs a Omarchy host (host distro omarchy) to test.",
+      "test": "The fresh proof must run on a host whose distro id is omarchy (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-rhel",
+      "axis": "requires",
+      "color": "CC0000",
+      "description": "Needs a RHEL host (host distro rhel) to test.",
+      "test": "The fresh proof must run on a host whose distro id is rhel (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-rocky",
+      "axis": "requires",
+      "color": "10B981",
+      "description": "Needs a Rocky Linux host (host distro rocky) to test.",
+      "test": "The fresh proof must run on a host whose distro id is rocky (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    },
+    {
+      "name": "requires:distro-ubuntu",
+      "axis": "requires",
+      "color": "E95420",
+      "description": "Needs a Ubuntu host (host distro ubuntu) to test.",
+      "test": "The fresh proof must run on a host whose distro id is ubuntu (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
     }
   ],
   "retired": [
-    { "name": "bug", "replacement": "type:fix", "reason": "Replaced by the closed type axis." },
-    { "name": "enhancement", "replacement": "type:feat", "reason": "Replaced by the closed type axis." },
-    { "name": "documentation", "replacement": "type:docs", "reason": "Replaced by the closed type axis." },
-    { "name": "duplicate", "replacement": null, "reason": "Use GitHub's native duplicate close reason." },
-    { "name": "good first issue", "replacement": null, "reason": "Not a measurable fact; outside the taxonomy." },
-    { "name": "help wanted", "replacement": null, "reason": "Not a measurable fact; outside the taxonomy." },
-    { "name": "invalid", "replacement": null, "reason": "Use GitHub's native close reason." },
-    { "name": "question", "replacement": null, "reason": "A question is not a work item; close with the native reason." },
-    { "name": "wontfix", "replacement": null, "reason": "Use GitHub's native not-planned close reason." },
-    { "name": "auto-merge", "replacement": null, "reason": "Retired mechanism; no auto-merge workflow exists." },
-    { "name": "rerun", "replacement": null, "reason": "Retired mechanism; the REST re-run replaced it." },
-    { "name": "type:bug", "replacement": "type:fix", "reason": "Pre-taxonomy spelling of the defect type." },
-    { "name": "type:defect", "replacement": "type:fix", "reason": "Pre-taxonomy spelling of the defect type." },
-    { "name": "type:feature", "replacement": "type:feat", "reason": "Pre-taxonomy spelling of the feature type." },
-    { "name": "type:refactor", "replacement": "type:chore", "reason": "A refactor changes no behaviour; the closed set has no separate value." },
-    { "name": "type:test", "replacement": "type:feat", "reason": "Added coverage is feat; a test that fixes a wrong expectation is type:fix." },
-    { "name": "type:migration", "replacement": "type:chore", "reason": "A migration reshapes no behaviour; the remedy is the closed type plus its category." },
-    { "name": "type:upkeep", "replacement": "type:chore", "reason": "Upkeep is the closed type:chore." },
-    { "name": "category:build", "replacement": "category:delivery", "reason": "Build is a delivery capability in the closed set." },
-    { "name": "category:deploy", "replacement": "category:delivery", "reason": "Deploy is a delivery capability in the closed set." },
-    { "name": "category:check", "replacement": "category:verification", "reason": "Check is a verification capability in the closed set." },
-    { "name": "category:docs", "replacement": "category:experience", "reason": "Documentation is authored text: category:experience." },
-    { "name": "category:authoring", "replacement": "category:experience", "reason": "Authoring guidance is authored text: category:experience." },
-    { "name": "category:architecture", "replacement": "category:runtime", "reason": "Architecture is the design contract: category:runtime." },
-    { "name": "category:schema", "replacement": "category:runtime", "reason": "Shared schema compilation is runtime; a capability's own schema takes that capability." },
-    { "name": "category:cdi", "replacement": "category:runtime", "reason": "The CDI contract is a cross-cutting host contract: category:runtime." },
-    { "name": "category:application", "replacement": "category:delivery", "reason": "An application definition is a delivery capability." },
-    { "name": "type:design", "replacement": "type:decision", "reason": "Renamed: the type names an architecture-decision amendment; design was also a basis value, a cross-axis collision." },
-    { "name": "basis:design", "replacement": null, "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the cited D-id stays in the Cited field." }
+    {
+      "name": "bug",
+      "replacement": "type:fix",
+      "reason": "Replaced by the closed type axis."
+    },
+    {
+      "name": "enhancement",
+      "replacement": "type:feat",
+      "reason": "Replaced by the closed type axis."
+    },
+    {
+      "name": "documentation",
+      "replacement": "type:docs",
+      "reason": "Replaced by the closed type axis."
+    },
+    {
+      "name": "duplicate",
+      "replacement": null,
+      "reason": "Use GitHub's native duplicate close reason."
+    },
+    {
+      "name": "good first issue",
+      "replacement": null,
+      "reason": "Not a measurable fact; outside the taxonomy."
+    },
+    {
+      "name": "help wanted",
+      "replacement": null,
+      "reason": "Not a measurable fact; outside the taxonomy."
+    },
+    {
+      "name": "invalid",
+      "replacement": null,
+      "reason": "Use GitHub's native close reason."
+    },
+    {
+      "name": "question",
+      "replacement": null,
+      "reason": "A question is not a work item; close with the native reason."
+    },
+    {
+      "name": "wontfix",
+      "replacement": null,
+      "reason": "Use GitHub's native not-planned close reason."
+    },
+    {
+      "name": "auto-merge",
+      "replacement": null,
+      "reason": "Retired mechanism; no auto-merge workflow exists."
+    },
+    {
+      "name": "rerun",
+      "replacement": null,
+      "reason": "Retired mechanism; the REST re-run replaced it."
+    },
+    {
+      "name": "type:bug",
+      "replacement": "type:fix",
+      "reason": "Pre-taxonomy spelling of the defect type."
+    },
+    {
+      "name": "type:defect",
+      "replacement": "type:fix",
+      "reason": "Pre-taxonomy spelling of the defect type."
+    },
+    {
+      "name": "type:feature",
+      "replacement": "type:feat",
+      "reason": "Pre-taxonomy spelling of the feature type."
+    },
+    {
+      "name": "type:refactor",
+      "replacement": "type:chore",
+      "reason": "A refactor changes no behaviour; the closed set has no separate value."
+    },
+    {
+      "name": "type:test",
+      "replacement": "type:feat",
+      "reason": "Added coverage is feat; a test that fixes a wrong expectation is type:fix."
+    },
+    {
+      "name": "type:migration",
+      "replacement": "type:chore",
+      "reason": "A migration reshapes no behaviour; the remedy is the closed type plus its category."
+    },
+    {
+      "name": "type:upkeep",
+      "replacement": "type:chore",
+      "reason": "Upkeep is the closed type:chore."
+    },
+    {
+      "name": "category:build",
+      "replacement": "category:delivery",
+      "reason": "Build is a delivery capability in the closed set."
+    },
+    {
+      "name": "category:deploy",
+      "replacement": "category:delivery",
+      "reason": "Deploy is a delivery capability in the closed set."
+    },
+    {
+      "name": "category:check",
+      "replacement": "category:verification",
+      "reason": "Check is a verification capability in the closed set."
+    },
+    {
+      "name": "category:docs",
+      "replacement": "category:experience",
+      "reason": "Documentation is authored text: category:experience."
+    },
+    {
+      "name": "category:authoring",
+      "replacement": "category:experience",
+      "reason": "Authoring guidance is authored text: category:experience."
+    },
+    {
+      "name": "category:architecture",
+      "replacement": "category:runtime",
+      "reason": "Architecture is the design contract: category:runtime."
+    },
+    {
+      "name": "category:schema",
+      "replacement": "category:runtime",
+      "reason": "Shared schema compilation is runtime; a capability's own schema takes that capability."
+    },
+    {
+      "name": "category:cdi",
+      "replacement": "category:runtime",
+      "reason": "The CDI contract is a cross-cutting host contract: category:runtime."
+    },
+    {
+      "name": "category:application",
+      "replacement": "category:delivery",
+      "reason": "An application definition is a delivery capability."
+    },
+    {
+      "name": "type:design",
+      "replacement": "type:decision",
+      "reason": "Renamed: the type names an architecture-decision amendment; design was also a basis value, a cross-axis collision."
+    },
+    {
+      "name": "basis:design",
+      "replacement": null,
+      "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the cited D-id stays in the Cited field."
+    }
   ],
   "renames": [
-    { "from": "type:design", "to": "type:decision" }
+    {
+      "from": "type:design",
+      "to": "type:decision"
+    }
   ],
   "forbidden_prefixes": [
     "session:",
@@ -210,11 +567,76 @@
       "basis:debt"
     ],
     "fields": [
-      { "id": "category", "label": "Category", "kind": "dropdown", "required": true },
-      { "id": "type", "label": "Type", "kind": "dropdown", "required": true },
-      { "id": "basis", "label": "Basis", "kind": "dropdown", "required": true },
-      { "id": "remedy", "label": "Remedy / files the remedy will touch", "kind": "textarea", "required": true },
-      { "id": "cited", "label": "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)", "kind": "input", "required": true }
+      {
+        "id": "category",
+        "label": "Category",
+        "kind": "dropdown",
+        "required": true
+      },
+      {
+        "id": "type",
+        "label": "Type",
+        "kind": "dropdown",
+        "required": true
+      },
+      {
+        "id": "basis",
+        "label": "Basis",
+        "kind": "dropdown",
+        "required": true
+      },
+      {
+        "id": "remedy",
+        "label": "Remedy / files the remedy will touch",
+        "kind": "textarea",
+        "required": true
+      },
+      {
+        "id": "cited",
+        "label": "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)",
+        "kind": "input",
+        "required": true
+      },
+      {
+        "id": "requires",
+        "label": "Requires",
+        "kind": "dropdown",
+        "required": false,
+        "multiple": true
+      }
+    ],
+    "requires_values": [
+      "requires:none",
+      "requires:amd64",
+      "requires:arm64",
+      "requires:gpu-nvidia",
+      "requires:gpu-amd",
+      "requires:gpu-intel",
+      "requires:kvm",
+      "requires:vm",
+      "requires:kubernetes",
+      "requires:local",
+      "requires:rootful",
+      "requires:podman",
+      "requires:docker",
+      "requires:containerd",
+      "requires:libvirt",
+      "requires:qemu",
+      "requires:krun",
+      "requires:distro-almalinux",
+      "requires:distro-alpine",
+      "requires:distro-arch",
+      "requires:distro-archarm",
+      "requires:distro-cachyos",
+      "requires:distro-centos",
+      "requires:distro-debian",
+      "requires:distro-endeavouros",
+      "requires:distro-fedora",
+      "requires:distro-manjaro",
+      "requires:distro-omarchy",
+      "requires:distro-rhel",
+      "requires:distro-rocky",
+      "requires:distro-ubuntu"
     ]
   }
 }

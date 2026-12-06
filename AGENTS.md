@@ -17,18 +17,19 @@ Canonical files:
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
   reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
-  org-wide issue-label taxonomy: three closed axes, exactly one `category:`, one
-  `type:` and one `basis:` per issue, no fallback value, and no bare value naming two
-  axes. The axes are declared in
+  org-wide issue-label taxonomy: four closed axes, exactly one `category:`, one
+  `type:` and one `basis:` per issue plus any number of optional `requires:` values,
+  no fallback value, and no bare value naming two axes. The axes are declared in
   `taxonomy.json`; sync, audit, form application and render iterate them, and only the
   per-axis proposals, `verify-close`'s type map and the `audit --json` field names name an axis. The rules are generic (no repository names,
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
   The sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
   verbs live in the ONE script; its offline mock-`gh` test is `scripts/labels-test.sh`. The
-  org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml` (five required fields;
-  no static labels), which is the output of `labels.sh render`.
+  org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml` (five required fields plus
+  one optional multi-select; no static labels), which is the output of `labels.sh render`.
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
-  (dry-run by default) and report missing/multi-value/forbidden/unknown labels
+  (dry-run by default) and report missing-required, doubled-single-valued, forbidden and
+  unknown labels
   daily (report-only until the backfill). The canonical label tests live in the
   umbrella's `/charly-internals:issues` (`references/labels.md`).
 - `scripts/org-ruleset.sh` — the SINGLE owner of the TWO org rulesets built by ONE
@@ -109,8 +110,9 @@ Canonical files:
   sync (dry-run and apply), the quota and permission classes, audit findings, the
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
   retire dry-run, render, verify-close, the decision/request classification, the
-  cross-axis uniqueness refusal, migrate rename/backfill/dry-run/idempotence, and
-  the retired-axis audit.
+  cross-axis uniqueness refusal, migrate rename/backfill/dry-run/idempotence, the
+  retired-axis audit, and the optional multi-valued requires apply (many values allowed,
+  every selected value applied, --replace-axis refused).
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and
   the settings).

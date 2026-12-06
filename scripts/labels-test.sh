@@ -68,6 +68,8 @@ case "$cmd" in
             '{"number":15,"title":"extra one","body":"","labels":[]}' \
             '{"number":16,"title":"extra two","body":"","labels":[]}'
           [[ -f "$S/retired_axis" ]] && printf '%s\n' '{"number":14,"title":"retired axis value","body":"### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n","labels":["category:runtime","type:design","basis:behavior"]}'
+          [[ -f "$S/multi_requires" ]] && printf '%s\n' '{"number":17,"title":"two requires","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior"]}'
+          [[ -f "$S/multi_requires_set" ]] && printf '%s\n' '{"number":18,"title":"requires already set","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior","requires:gpu-nvidia","requires:kvm"]}'
         fi ;;
       repos/opencharly/repo1/pulls*)
         if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
@@ -168,6 +170,20 @@ grep -q 'FINDING opencharly/repo1#11 missing=0 multi=1' <<<"$OUT" || fail "two c
 grep -q 'FINDING opencharly/repo1#12 .*unknown=bug' <<<"$OUT" || fail "a retired label must be a finding: $OUT"
 grep -q 'FINDING opencharly/repo1#12 .*forbidden=priority:high' <<<"$OUT" || fail "a forbidden prefix must be a finding: $OUT"
 echo "ok   audit finds missing, multi-value and unknown labels"
+
+# 5b. the optional multi-valued requires axis: many values are not a finding, and --apply
+# adds every selected answer in one edit, without re-adding or inventing one.
+: > "$STATE/multi_requires"; : > "$STATE/multi_requires_set"
+capture audit --repo repo1 --strict
+! grep -q 'FINDING opencharly/repo1#17' <<<"$OUT" || fail "two requires values must not be a multi finding: $OUT"
+! grep -q 'FINDING opencharly/repo1#18' <<<"$OUT" || fail "a fully labelled multi axis must not be a finding: $OUT"
+: > "$STATE/calls"
+capture audit --repo repo1 --apply
+grep -q 'issue edit 17 -R opencharly/repo1 --add-label requires:gpu-nvidia --add-label requires:kvm' "$STATE/calls" || fail "every selected requires value must be applied in one edit: $STATE/calls"
+! grep -q 'issue edit 18 ' "$STATE/calls" || fail "an already-applied multi axis must not be re-added: $STATE/calls"
+! grep -q 'requires:none' "$STATE/calls" || fail "a multi apply must not invent requires:none: $STATE/calls"
+rm -f "$STATE/multi_requires" "$STATE/multi_requires_set"
+echo "ok   the optional multi axis allows many values and applies every selected answer"
 
 # 6. audit --apply maps ONLY the form answer and never guesses.
 : > "$STATE/calls"
@@ -321,6 +337,11 @@ for f in category type basis remedy cited; do grep -q "id: $f" "$STATE/issue.yml
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
 [[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
 [[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 5 ]] || fail "the form must offer 5 bases"
+[[ "$(grep -c '^        - requires:' "$STATE/issue.yml")" -eq 31 ]] || fail "the form must offer 31 requires values"
+grep -q '^    id: requires$' "$STATE/issue.yml" || fail "the form must emit a requires dropdown"
+grep -q '^      multiple: true$' "$STATE/issue.yml" || fail "the requires dropdown must be multiple-select"
+grep -q '^      required: false$' "$STATE/issue.yml" || fail "the requires dropdown must be optional"
+grep -q 'any number of requires' "$STATE/issue.yml" || fail "the form must describe requires as optional and multi-valued"
 cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
 echo "ok   render emits the five fields and the closed sets, and the committed form is that output"
 
@@ -479,6 +500,16 @@ capture apply --from "$STATE/reclass.tsv" --replace-axis basis
 grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=category:runtime -f labels\[\]=type:fix -f labels\[\]=basis:debt' "$STATE/calls" || fail "the reviewed labels must be added through the REST label endpoint: $STATE/calls"
 grep -q 'api -X DELETE repos/opencharly/repo1/issues/10/labels/basis%3Abehavior' "$STATE/calls" || fail "the old basis must be removed through the REST label endpoint: $STATE/calls"
 echo "ok   apply --replace-axis leaves exactly one value on the axis"
+
+# 14i2. a multi-valued axis is never the target of --replace-axis.
+cat > "$STATE/reclass-req.tsv" <<'TSV'
+repo	issue	category	type	basis	confidence	evidence	title
+repo1	10	category:runtime	type:fix	basis:behavior	high	x	y
+TSV
+capture apply --from "$STATE/reclass-req.tsv" --replace-axis requires
+[[ $RC -ne 0 ]] || fail "apply --replace-axis on a multi axis must be refused"
+grep -q 'multi-valued' <<<"$OUT" || fail "the refusal must name the multi-valued axis: $OUT"
+echo "ok   apply --replace-axis refuses a multi-valued axis"
 
 # 14j. LABELS_REPOS scopes a retry to the named repos.
 LABELS_REPOS=repo1 capture sync --dry-run
