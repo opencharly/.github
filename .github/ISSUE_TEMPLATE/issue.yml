@@ -1,12 +1,12 @@
 name: Issue
-description: File an org-wide issue with exactly one category, one type and one basis.
+description: File an org-wide issue with exactly one category, one type and one basis, and optionally any number of requires.
 title: "[issue] "
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        Every issue carries exactly one category, one type and one basis. There is no fallback: if the evidence does not decide, improve the issue or split it.
+        Every issue carries exactly one category, one type and one basis. It may also carry any number of requires. There is no fallback: if the evidence does not decide, improve the issue or split it.
   - type: dropdown
     id: category
     attributes:
@@ -49,6 +49,46 @@ body:
         - basis:debt
     validations:
       required: true
+  - type: dropdown
+    id: requires
+    attributes:
+      label: Requires
+      description: Special test environment the work needs; optional, select any that apply.
+      multiple: true
+      options:
+        - requires:none
+        - requires:amd64
+        - requires:arm64
+        - requires:gpu-nvidia
+        - requires:gpu-amd
+        - requires:gpu-intel
+        - requires:kvm
+        - requires:vm
+        - requires:kubernetes
+        - requires:local
+        - requires:rootful
+        - requires:podman
+        - requires:docker
+        - requires:containerd
+        - requires:libvirt
+        - requires:qemu
+        - requires:krun
+        - requires:distro-almalinux
+        - requires:distro-alpine
+        - requires:distro-arch
+        - requires:distro-archarm
+        - requires:distro-cachyos
+        - requires:distro-centos
+        - requires:distro-debian
+        - requires:distro-endeavouros
+        - requires:distro-fedora
+        - requires:distro-manjaro
+        - requires:distro-omarchy
+        - requires:distro-rhel
+        - requires:distro-rocky
+        - requires:distro-ubuntu
+    validations:
+      required: false
   - type: textarea
     id: remedy
     attributes:

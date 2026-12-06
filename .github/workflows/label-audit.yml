@@ -1,9 +1,10 @@
 name: label-audit
 
-# Audit every open issue for exactly one category:, one type: and one basis:. REPORT-ONLY by
-# default: it applies a form answer only when the org variable LABELS_AUDIT_APPLY
-# is true, and it reds the run only when LABELS_AUDIT_STRICT is true. There is no
-# fallback label — a missing or split axis is reported, never guessed.
+# Audit every open issue for exactly one category:, one type: and one basis:, and apply the
+# optional multi-valued requires: answer. REPORT-ONLY by default: it applies a form answer
+# only when the org variable LABELS_AUDIT_APPLY is true, and it reds the run only when
+# LABELS_AUDIT_STRICT is true. There is no fallback label — a missing required axis or a
+# doubled single-valued axis is reported, never guessed.
 #
 # TWO SCOPES, ONE PARSER:
 #   * an `issues` event (opened/edited/reopened) audits THAT issue only, applying

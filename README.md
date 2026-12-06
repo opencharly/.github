@@ -10,9 +10,10 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   the exact evidence the fresh `pr-validator` validator needs: the change-class
   C11 gate + pasted output, whether the changed code path ran live (which caps
   the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 18
-  closed labels on three axes, exactly one `category:`, one `type:` and one
-  `basis:` per issue, with no bare value naming two axes, and the
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 49
+  closed labels on four axes, exactly one `category:`, one `type:` and one
+  `basis:` per issue plus any number of optional `requires:` values, with no bare
+  value naming two axes, and the
   sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
   tooling and its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
@@ -309,7 +310,8 @@ Setup (already done org-wide):
 ## Issue-label taxonomy
 
 Every issue in the org carries **exactly one `category:`, one `type:` and one `basis:`**
-from the closed sets in `labels/taxonomy.json`. The same labels exist in every
+from the closed sets in `labels/taxonomy.json`, and **any number of optional `requires:`
+values** when the fresh proof needs a specific environment. The same labels exist in every
 non-archived repo; the taxonomy is generic (no repo or product names), and there is
 **no fallback value**: an issue that cannot be decided is improved or split.
 
@@ -318,6 +320,17 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
 | `type` | fix, repo, feat, decision, spec, docs, chore |
 | `basis` | rulebook, outdated, behavior, request, debt |
+| `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (14) |
+
+`requires` is the one **optional, multi-valued** axis: the test environment a fresh C11
+proof needs — hardware, substrate, container engine or VM backend, or a host distro. Absence
+declares no special environment; `requires:none` is an explicit "checked, needs nothing"
+value and is never mandatory. Its values are the shipped schema's own words: `gpu`
+nvidia/amd/intel, `device` kvm, `platform` amd64/arm64, `substrate` vm/kubernetes/local,
+`privilege` rootful, the engines podman/docker/containerd, the VM backends
+libvirt/qemu/krun (libkrun is spelled `krun`), and the closed `#DistroID` vocabulary as
+`distro-<id>`. A multi-valued axis takes every selected form answer: `audit --apply` adds
+all of them in one edit, and `apply --replace-axis` refuses it.
 
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
 the issue is measured against — so a label combination such as `basis:behavior type:fix` or
@@ -341,8 +354,8 @@ render, verify-close, sample and explain; its offline mock-`gh` test is
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values and the renames[] contract.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default);
-`.github/workflows/label-audit.yml` reports missing, multi-value, forbidden and
-unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
+`.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
+forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form: it requires Category, Type, Remedy/files and the cited
 decision/rule, applies no static labels, and is inherited by every repository without
 its own template. The full yes/no tests,

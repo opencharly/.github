@@ -2,7 +2,7 @@
 # labels.sh — the ONE org-wide issue-label taxonomy tool (opencharly/opencharly#1238).
 #
 # The taxonomy lives in labels/taxonomy.json (closed labels on the axes it declares:
-# category, type and basis) and labels/category-rules.json (generic path/action evidence; no
+# category, type and basis, required and single; requires, optional and multi-valued) and labels/category-rules.json (generic path/action evidence; no
 # repository names and no repo→category defaults). This script owns every
 # mechanical operation: sync, audit, classify, apply, migrate, validate, retire, render,
 # verify-close, sample and explain. There is NO fallback label: an issue that cannot be decided is
@@ -144,6 +144,7 @@ active_repos() {
 # proposer (classify, explain) is added beside it only when the axis should be proposed.
 spec_axes()          { jq -r '.axes[].name' "$SPEC"; }
 spec_required_axes() { jq -r '.axes[] | select(.required) | .name' "$SPEC"; }
+spec_single_axes()   { jq -r '.axes[] | select(.single) | .name' "$SPEC"; }
 # The form heading of an axis: its name, capitalised (category -> Category).
 axis_heading()       { printf '%s%s' "$(tr '[:lower:]' '[:upper:]' <<<"${1:0:1}")" "${1:1}"; }
 
@@ -257,6 +258,17 @@ form_value() {
   awk -v h="### $2" '
     $0 == h { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }
   ' <<<"$1"
+}
+
+# form_values <body> <heading> — every answer value of a multi-select field. GitHub renders a
+# `multiple: true` dropdown comma-separated on ONE line; split on commas and newlines, and
+# stop at the next `### ` heading so an empty optional answer does not leak the next field.
+form_values() {
+  awk -v h="### $2" '
+    $0 == h { inb=1; next }
+    inb && /^### / { exit }
+    inb { print }
+  ' <<<"$1" | tr -d '\r' | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | sed '/^$/d'
 }
 
 # ---------------------------------------------------------------------------
@@ -378,6 +390,7 @@ cmd_audit() {
   local retired_names; retired_names="$(jq -r '.retired[].name' "$SPEC")"
   local axes; axes="$(spec_axes)"
   local required_axes; required_axes="$(spec_required_axes)"
+  local single_axes; single_axes="$(spec_single_axes)"
   while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
     if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
@@ -414,28 +427,54 @@ cmd_audit() {
           unknown+=("$l")
         fi
       done < <(jq -r '.labels[]?' <<<"$line")
-      # Per axis: apply the form's own answer where the label is missing (--apply), then
-      # count a required axis with no value and any axis with more than one.
-      local miss=0 mult=0 ax n v stop=0
+      # Per axis: apply the form's own answer (--apply). A single-valued axis takes its one
+      # answer; a multi-valued axis takes every selected value not already present. Then
+      # count a required axis with no value and a SINGLE axis with more than one.
+      local miss=0 mult=0 ax n v stop=0 single=0
+      local -a adds=() add_values=()
       while IFS= read -r ax; do
         [[ -z "$ax" ]] && continue
+        single=0; grep -qxF "$ax" <<<"$single_axes" && single=1
         n=0; for l in "${axl[@]}"; do [[ "$l" == "$ax:"* ]] && n=$((n + 1)); done
         local bad_on_axis=0
         for l in "${unknown[@]}" "${bad[@]}"; do [[ "$l" == "$ax:"* ]] && bad_on_axis=1; done
-        if [[ $apply -eq 1 && $n -eq 0 && $bad_on_axis -eq 0 ]]; then
-          v="$(form_value "$body" "$(axis_heading "$ax")")"
-          if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
-            gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
-            case $rc in
-              0) axl+=("$v"); n=1; applied=$((applied + 1)) ;;
-              5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
-              4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; stop=1; break ;;
-              *) failed=$((failed + 1)); warn "apply failed: $repo#$number $v" ;;
-            esac
+        if [[ $apply -eq 1 && $bad_on_axis -eq 0 ]]; then
+          if [[ $single -eq 1 ]]; then
+            if [[ $n -eq 0 ]]; then
+              v="$(form_value "$body" "$(axis_heading "$ax")")"
+              if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
+                gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
+                case $rc in
+                  0) axl+=("$v"); n=1; applied=$((applied + 1)) ;;
+                  5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
+                  4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; stop=1; break ;;
+                  *) failed=$((failed + 1)); warn "apply failed: $repo#$number $v" ;;
+                esac
+              fi
+            fi
+          else
+            adds=(); add_values=()
+            while IFS= read -r v; do
+              [[ -z "$v" ]] && continue
+              valid_axis_value "$ax" "$v" || continue
+              local seen=0
+              for l in "${axl[@]}" "${add_values[@]}"; do [[ "$l" == "$v" ]] && seen=1; done
+              [[ $seen -eq 1 ]] && continue
+              adds+=(--add-label "$v"); add_values+=("$v")
+            done < <(form_values "$body" "$(axis_heading "$ax")")
+            if [[ ${#adds[@]} -gt 0 ]]; then
+              gh_call out2 issue edit "$number" -R "$ORG/$repo" "${adds[@]}"; rc=$?
+              case $rc in
+                0) for v in "${add_values[@]}"; do axl+=("$v"); n=$((n + 1)); applied=$((applied + 1)); done ;;
+                5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
+                4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $ax at $repo#$number"; stop=1; break ;;
+                *) failed=$((failed + 1)); warn "apply failed: $repo#$number $ax" ;;
+              esac
+            fi
           fi
         fi
         [[ $n -eq 0 ]] && grep -qxF "$ax" <<<"$required_axes" && miss=$((miss + 1))
-        [[ $n -gt 1 ]] && mult=$((mult + 1))
+        [[ $single -eq 1 && $n -gt 1 ]] && mult=$((mult + 1))
       done <<<"$axes"
       [[ $stop -eq 1 ]] && break
       if [[ $miss -gt 0 || $mult -gt 0 || ${#bad[@]} -gt 0 || ${#unknown[@]} -gt 0 ]]; then
@@ -598,6 +637,7 @@ cmd_apply() {
   local ax want l
   for ax in $replace_axes; do
     grep -qxF "$ax" <<<"$(spec_axes)" || die "apply: --replace-axis '$ax' is not a taxonomy axis"
+    grep -qxF "$ax" <<<"$(spec_single_axes)" || die "apply: --replace-axis '$ax' is multi-valued; a reclassification never removes values on a multi axis"
     repl+=("$ax")
   done
   local applied=0 skipped=0 failed=0 repo issue cat typ bas curjson out2 enc_l
@@ -871,19 +911,25 @@ cmd_render() {
     shift
   done
   mkdir -p "$(dirname "$out")"
-  # "one category, one type and one basis" — from the declared axes, in order.
-  local axes_phrase
-  axes_phrase="$(spec_axes | sed 's/^/one /' | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
+  # The required axes read "one category, one type and one basis"; an optional multi axis
+  # is named separately so the form never claims exactly one.
+  local axes_phrase optional_phrase
+  axes_phrase="$(spec_axes | while IFS= read -r a; do
+      [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == true ]] && printf 'one %s\n' "$a"
+    done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
+  optional_phrase="$(spec_axes | while IFS= read -r a; do
+      [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == false ]] && printf 'any number of %s\n' "$a"
+    done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   {
     printf 'name: Issue\n'
-    printf 'description: File an org-wide issue with exactly %s.\n' "$axes_phrase"
+    printf 'description: File an org-wide issue with exactly %s%s.\n' "$axes_phrase" "${optional_phrase:+, and optionally $optional_phrase}"
     printf 'title: "[issue] "\n'
     printf 'labels: []\n'
     printf 'body:\n'
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
-    printf '        Every issue carries exactly %s. There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase"
+    printf '        Every issue carries exactly %s.%s There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase" "${optional_phrase:+ It may also carry $optional_phrase.}"
     # One dropdown per declared axis, in the taxonomy's order: a new axis is a taxonomy edit.
     local axis
     while IFS= read -r axis; do
@@ -892,6 +938,7 @@ cmd_render() {
       printf '    attributes:\n'
       printf '      label: %s\n' "$(axis_heading "$axis")"
       printf '      description: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .form_description // ""' "$SPEC")"
+      [[ "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .single' "$SPEC")" == false ]] && printf '      multiple: true\n'
       printf '      options:\n'
       jq -r --arg a "$axis" '.issue_form[$a + "_values"][] | "        - " + .' "$SPEC"
       printf '    validations:\n'
