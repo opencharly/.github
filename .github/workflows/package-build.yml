@@ -468,8 +468,10 @@ jobs:
 
       - name: Remove the signing key and build inputs before upload
         run: |
+          # The deb repo IS the workspace root, so .git is removed too; the caller's Pages
+          # upload must carry only the site.
           rm -f key.gpg charly-candy-charly.yml
-          rm -rf bin plugins .charly-lib
+          rm -rf bin plugins .charly-lib .git
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7, node24
         with:
