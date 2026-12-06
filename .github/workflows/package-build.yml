@@ -4,8 +4,8 @@
 # resolve the newest charly release, download it and the charly-lib host, package the declared
 # variants for both arches, sign, assemble and sign the distro repository, and install-test the
 # result in the distro's own container. This workflow carries that sequence, parameterised by
-# `format`, `base-image` and `repo-path`; each format's steps are the steps the owning
-# repo ran, selected by `if:` branches.
+# `format`, `base-image`, `repo-path` and `org-ref`; each format's steps are the pipeline that
+# repo uses, selected by `if:` branches.
 #
 # The Pages deploy stays in the caller: configure-pages and deploy-pages are Node 20 actions and
 # this repo's runtime gate audits Node 24 only, so the caller downloads the `package-repo`
@@ -223,9 +223,7 @@ jobs:
             "$BASE_IMAGE" bash <<'EOF'
             set -e
             apt-get update && apt-get install -y --no-install-recommends gnupg apt-utils
-            export GNUPGHOME=/gnupg
-            mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
-            gpg --batch --import /ws/key.gpg
+            . /ws/.org/scripts/package-gpg-import.sh
             cd /ws
             for arch in amd64 arm64; do
               mkdir -p dists/stable/main/binary-$arch
@@ -259,9 +257,7 @@ jobs:
             "$BASE_IMAGE" bash -c '
             set -e
             dnf install -y createrepo_c gnupg2 >/dev/null
-            export GNUPGHOME=/gnupg
-            mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
-            gpg --batch --import /ws/key.gpg
+            . /ws/.org/scripts/package-gpg-import.sh
             for arch in amd64 arm64; do
               cd /ws/repo/$arch
               createrepo_c .
@@ -281,9 +277,7 @@ jobs:
             -e GPG_PASSPHRASE="$GPG_PASSPHRASE" \
             "$BASE_IMAGE" bash -c '
             set -e
-            export GNUPGHOME=/gnupg
-            mkdir -p $GNUPGHOME && chmod 700 $GNUPGHOME
-            gpg --batch --import /ws/key.gpg
+            . /ws/.org/scripts/package-gpg-import.sh
             for arch in amd64 arm64; do
               cd /ws/repo/$arch
               for pkg in charly-*.pkg.tar.zst; do

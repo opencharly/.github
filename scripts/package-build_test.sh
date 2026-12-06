@@ -30,6 +30,9 @@ calls=$(grep -c 'package-install-assert.sh' "$wf")
 calls=$(grep -c 'package-arch-setup.sh' "$wf")
 [ "$calls" -ge 2 ] || fail "the shared arch setup is called $calls time(s), want 2"
 
+calls=$(grep -c 'package-gpg-import.sh' "$wf")
+[ "$calls" -ge 3 ] || fail "the shared GPG import is sourced $calls time(s), want 3"
+
 grep -q 'name: package-repo' "$wf" || fail "the package-repo artifact is not published"
 
 echo "package-build_test: PASS"
