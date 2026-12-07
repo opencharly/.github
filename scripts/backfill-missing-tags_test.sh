@@ -2,15 +2,15 @@
 # The missing-tag backfill's own coverage (opencharly/.github#294).
 #
 # WHY IT EXISTS. The caller reconcile writes straight to `main`, outside the merge path
-# that mints a CalVer tag. Before #296 that left ~411 org heads untagged and UNEXPLAINED —
-# not the `docs: add CHANGELOG …` commit the merge path produces — so the
+# that mints a CalVer tag. Before #296 that left ~411 org heads untagged — the
+# `docs: add CHANGELOG …` commit the merge path used to produce among them — so the
 # one-tag-per-landing record had holes. The backfill
 # tags those heads. A wrong tag is worse than no tag, so each property below is load-
 # bearing and each arm can fail:
 #
-#   1. a head with NO tag and NO CHANGELOG excuse gets a tag at that head;
-#   2. an EXPLAINED head (the `docs: add CHANGELOG …` commit above a tag) is SKIPPED —
-#      tagging it would invent a second release for a commit the control already excuses;
+#   1. a head with NO tag gets a tag at that head;
+#   2. a head whose subject is the RETIRED `docs: add CHANGELOG …` line is tagged like any
+#      other — a head is at a tag, or it needs one, and no subject excuses it;
 #   3. a proxy-consumed ROOT MODULE (sdk, spec, plugin-gh) gets Go's form
 #      v0.<y><doy>.<hhmm>, never a plain v<major> tag that needs a /vN module path;
 #   4. an EXISTING tag at the head means no action — the run is idempotent and add-only;
@@ -49,12 +49,6 @@ case "$all" in
     if [ -f "$state/rate_limit_tags" ]; then
       echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1
     fi
-    # tags_skip counts successful tags reads BEFORE the refusal, so the arm can refuse the
-    # SECOND one (the parent's) rather than the first.
-    if [ -f "$state/tags_skip" ]; then
-      n="$(cat "$state/tags_skip")"
-      if [ "$n" -gt 0 ]; then echo $((n-1)) >"$state/tags_skip"; else rm -f "$state/tags_skip"; echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1; fi
-    fi
     if [ -f "$state/tags_sha" ]; then cat "$state/tags_sha"; fi
     exit 0 ;;
   "api --method POST "*"/git/refs"*)
@@ -88,16 +82,11 @@ case "$all" in
     fi
     printf '%s\n' "$head_sha"; exit 0 ;;
   "api "*"/commits/"*)
-    # The two callers ask for different fields: the CalVer derivation wants the committer
-    # DATE, the explained-check wants the SUBJECT. The mock answers the field the call's
-    # own --jq names, exactly as the real API would.
+    # Two callers read this endpoint: the CalVer derivation wants the committer DATE, and
+    # the summary line wants the SUBJECT. The mock answers the field the call's own --jq
+    # names, exactly as the real API would.
     case "$all" in
       *committer.date*) printf '%s\n' "$date"; exit 0 ;;
-      *parents*)
-        if [ -f "$state/rate_limit_parent" ]; then
-          echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1
-        fi
-        printf 'parent-sha\n'; exit 0 ;;
     esac
     if [ -f "$state/rate_limit_subject" ]; then
       echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1
@@ -119,7 +108,7 @@ exit 97
 MOCK
 chmod +x "$STATE/bin/gh"
 
-reset() { rm -f "$STATE/tags_sha" "$STATE/changelog" "$STATE/no_caller" "$STATE/ref_sha" "$STATE/listing_lag" "$STATE/post_422" "$STATE/rate_limit" "$STATE/rate_limit_head" "$STATE/rate_limit_tags" "$STATE/rate_limit_ref" "$STATE/rate_limit_subject" "$STATE/rate_limit_parent" "$STATE/rate_limit_post" "$STATE/tags_skip" "$STATE/unevaluated.txt"; : >"$STATE/created"; : >"$STATE/calls"; printf '%s\n' "${1:-fixture}" >"$STATE/repos"; }
+reset() { rm -f "$STATE/tags_sha" "$STATE/changelog" "$STATE/no_caller" "$STATE/ref_sha" "$STATE/listing_lag" "$STATE/post_422" "$STATE/rate_limit" "$STATE/rate_limit_head" "$STATE/rate_limit_tags" "$STATE/rate_limit_ref" "$STATE/rate_limit_subject" "$STATE/rate_limit_post" "$STATE/unevaluated.txt"; : >"$STATE/created"; : >"$STATE/calls"; printf '%s\n' "${1:-fixture}" >"$STATE/repos"; }
 run()   { PATH="$STATE/bin:$PATH" OPENCHARLY_ORG=fixture RECONCILE_REPOS="${1:-}" BF_STATE="$STATE" BF_HEAD="$HEAD_SHA" BF_DATE="$DATE" \
             bash "$STATE/repo/scripts/backfill-missing-tags.sh" ${2:-} >"$STATE/out" 2>&1; }
 
@@ -129,12 +118,14 @@ cat "$STATE/out" >&2; cat "$STATE/created" >&2; grep -q "ref=refs/tags/v2026.314
 grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head commit"
 echo "ok   an unexplained head is tagged at that head"
 
-# 2. an EXPLAINED head is skipped
-reset fixture; touch "$STATE/changelog"; printf 'parent-sha\n' >"$STATE/tags_sha"
-run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed on an explained head"; }
-[ -s "$STATE/created" ] && { cat "$STATE/created" >&2; fail "an EXPLAINED (CHANGELOG-tip) head must not be tagged"; }
-grep -q 'explained (CHANGELOG tip above a tag)' "$STATE/out" || { cat "$STATE/out" >&2; fail "the run must say why it skipped"; }
-echo "ok   an explained head is skipped"
+# 2. a `docs: add CHANGELOG …` tip is an ORDINARY untagged head — the retired shape earns
+#    no exemption
+reset fixture; touch "$STATE/changelog"
+run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed on a CHANGELOG-subject head"; }
+grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" \
+  || { cat "$STATE/out" >&2; cat "$STATE/created" >&2; fail "a CHANGELOG-subject tip must be tagged like any other head"; }
+grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head commit"
+echo "ok   a CHANGELOG-subject tip is tagged like any other head"
 
 # 3. a module repo gets Go's form
 reset sdk; run sdk --apply || { cat "$STATE/out" >&2; fail "apply run failed for a module repo"; }
@@ -159,16 +150,6 @@ reset fixture; run fixture "" || { cat "$STATE/out" >&2; fail "check run failed"
 [ -s "$STATE/created" ] && fail "check mode must not create any ref"
 grep -q 'NEED a tag' "$STATE/out" || fail "check mode must report what it would tag"
 echo "ok   check mode writes nothing"
-
-# 7. a CHANGELOG tip whose PARENT is untagged still needs a tag — the control excuses a
-# CHANGELOG commit ABOVE A TAG, not any CHANGELOG commit
-reset fixture; touch "$STATE/changelog"          # subject is the CHANGELOG line …
-                                                # … but tags_sha is unset: the parent has no tag
-run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed on an untagged-parent CHANGELOG tip"; }
-grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" \
-  || { cat "$STATE/out" >&2; cat "$STATE/created" >&2; fail "a CHANGELOG tip with an UNTAGGED parent must be tagged"; }
-grep -q 'UNTAGGED parent' "$STATE/out" || fail "the run must say the parent is untagged"
-echo "ok   a CHANGELOG tip with an untagged parent is tagged"
 
 # 8. a created tag is verified by a POINT READ, so a LAGGING LISTING cannot turn a
 #    successful create into a reported failure (opencharly/.github#298 — measured on the
@@ -251,8 +232,8 @@ grep -q 'tagged now         : 0' "$STATE/out" || fail "an unconfirmed create mus
 echo "ok   a quota refusal at the confirming ref read is reported, never counted as tagged"
 
 
-# 16. a refusal at the SUBJECT read — the read that decides whether a head is the excused
-#     CHANGELOG tip — is the same class.
+# 16. a refusal at the SUBJECT read — the read that supplies the subject the summary
+#     reports — is the same class.
 reset fixture; touch "$STATE/rate_limit_subject"
 export BF_UNEVALUATED_FILE="$STATE/unevaluated.txt"
 if run fixture --apply; then cat "$STATE/out" >&2; fail "a refused subject read must exit non-zero"; fi
@@ -260,15 +241,6 @@ if run fixture --apply; then cat "$STATE/out" >&2; fail "a refused subject read 
 grep -q 'API RATE LIMITED   : 1 repo(s) NOT evaluated' "$STATE/out" || fail "the summary must count the subject-refused repo"
 [ "$(wc -l <"$STATE/unevaluated.txt")" -eq 1 ] || fail "the set must name the subject-refused repo"
 echo "ok   a quota refusal at the subject read is the same one named class"
-
-# 17. … and at the PARENT read, which only the CHANGELOG-tip path reaches.
-reset fixture; touch "$STATE/changelog" "$STATE/rate_limit_parent"
-export BF_UNEVALUATED_FILE="$STATE/unevaluated.txt"
-if run fixture --apply; then cat "$STATE/out" >&2; fail "a refused parent read must exit non-zero"; fi
-[ -s "$STATE/created" ] && fail "no tag may be created when the parent cannot be read"
-grep -q 'API RATE LIMITED   : 1 repo(s) NOT evaluated' "$STATE/out" || fail "the summary must count the parent-refused repo"
-[ "$(wc -l <"$STATE/unevaluated.txt")" -eq 1 ] || fail "the set must name the parent-refused repo"
-echo "ok   a quota refusal at the parent read is the same one named class"
 
 # 18. … and at the CREATE POST itself, which is the branch that decides whether a write the
 #     API refused is reported as NOT EVALUATED instead of as a generic failure.
@@ -281,15 +253,6 @@ grep -q 'API RATE LIMITED   : 1 repo(s) NOT evaluated' "$STATE/out" || { cat "$S
 grep -q 'TAG CREATE FAILED' "$STATE/out" && fail "a quota refusal at the create must not be reported as a generic create failure"
 echo "ok   a quota refusal at the create POST is reported as NOT EVALUATED, not as a create failure"
 
-# 19. a refusal at the PARENT's tags listing — the SECOND head_tag call, which a static flag
-#     can never reach: the first read must succeed and the second be refused.
-reset fixture; touch "$STATE/changelog"; printf '1\n' >"$STATE/tags_skip"
-export BF_UNEVALUATED_FILE="$STATE/unevaluated.txt"
-if run fixture --apply; then cat "$STATE/out" >&2; fail "a refused parent tags read must exit non-zero"; fi
-[ -s "$STATE/created" ] && fail "no tag may be created when the parent's tags cannot be read"
-grep -q 'API RATE LIMITED   : 1 repo(s) NOT evaluated' "$STATE/out" || { cat "$STATE/out" >&2; fail "the summary must count the parent-tags-refused repo"; }
-echo "ok   a quota refusal at the SECOND (parent) tags read is reached and reported"
-
 # 20. … and at the ref read inside the 422 path, which only a lost create enters.
 reset fixture; touch "$STATE/post_422" "$STATE/rate_limit_ref"
 export BF_UNEVALUATED_FILE="$STATE/unevaluated.txt"
@@ -300,4 +263,4 @@ echo "ok   a quota refusal at the ref read inside the 422 path is reported, not 
 
 
 
-echo "PASS: the backfill tags only what is untagged and unexplained, in the right form, verifies every create by the ref itself, and names an exhausted quota once at every read AND at the create (19 properties)"
+echo "PASS: the backfill tags only what is untagged, in the right form, verifies every create by the ref itself, and names an exhausted quota once at every read AND at the create (16 properties)"
