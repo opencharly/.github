@@ -136,6 +136,14 @@ jobs:
       # its negative control removes the guard and proves the load error falls back to EVAL.
       - name: Run the runner-config load-class test (offline, extracted classifier text)
         run: bash scripts/config-load-class_test.sh
+      # The BUNDLE INVARIANT: the gate always supplies the pinned release's plugin
+      # bundle, including when the on-PATH charly already equals the pin, and a bundle
+      # without plugin-review is INFRA rather than host-built (opencharly/.github#398).
+      # The coverage extracts the shipped Ensure-charly step text and runs THAT against
+      # fixtures; its negative control is the pre-fix match shape, which leaves
+      # CHARLY_PLUGIN_DIR unset.
+      - name: Run the Ensure-charly bundle test (offline, extracted step text)
+        run: bash scripts/ensure-charly_test.sh
       # The reconcile script's two dimensions and its repo allow-list. This test existed but
       # nothing ran it: a script whose own coverage is never executed is a script whose
       # regressions are found in the org instead of here.
