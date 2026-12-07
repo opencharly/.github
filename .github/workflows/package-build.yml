@@ -218,7 +218,11 @@ jobs:
           # The pkgrel is DATA: checked for digits in resolve, quoted here, never interpolated.
           RELEASE: ${{ needs.resolve.outputs.release }}
         run: |
-          for variant in default full minimal; do
+          # The three variants charly's packaging section declares: the plain package is keyed
+          # by the packaging NAME (`charly`), then `full`, then `minimal`. A variant the candy
+          # does not declare aborts the whole step — `packaging.variants has no "<name>"` — so no
+          # package is published at all, which is what a stale name here costs.
+          for variant in charly full minimal; do
             for arch in amd64 arm64; do
               case "$FORMAT" in
                 deb) dest="pool/main/c/charly" ;;
