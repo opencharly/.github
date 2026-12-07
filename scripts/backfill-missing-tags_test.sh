@@ -2,15 +2,15 @@
 # The missing-tag backfill's own coverage (opencharly/.github#294).
 #
 # WHY IT EXISTS. The caller reconcile writes straight to `main`, outside the merge path
-# that mints a CalVer tag. Before #296 that left ~411 org heads untagged — the
-# `docs: add CHANGELOG …` commit the merge path used to produce among them — so the
-# one-tag-per-landing record had holes. The backfill
+# that mints a CalVer tag. A write that bypasses it leaves the head untagged — a
+# `docs: add CHANGELOG …` commit included — so the one-tag-per-landing record has a hole.
+# The backfill
 # tags those heads. A wrong tag is worse than no tag, so each property below is load-
 # bearing and each arm can fail:
 #
 #   1. a head with NO tag gets a tag at that head;
-#   2. a head whose subject is the RETIRED `docs: add CHANGELOG …` line is tagged like any
-#      other — a head is at a tag, or it needs one, and no subject excuses it;
+#   2. a head whose subject is a `docs: add CHANGELOG …` line is tagged like any other —
+#      a head is at a tag, or it needs one, and no subject excuses it;
 #   3. a proxy-consumed ROOT MODULE (sdk, spec, plugin-gh) gets Go's form
 #      v0.<y><doy>.<hhmm>, never a plain v<major> tag that needs a /vN module path;
 #   4. an EXISTING tag at the head means no action — the run is idempotent and add-only;
@@ -87,6 +87,9 @@ case "$all" in
     # names, exactly as the real API would.
     case "$all" in
       *committer.date*) printf '%s\n' "$date"; exit 0 ;;
+      # The real endpoint answers a commit's parents whether or not the script under test
+      # asks; keeping it here is what lets this test run against the unmodified tree (C2).
+      *parents*) printf 'parent-sha\n'; exit 0 ;;
     esac
     if [ -f "$state/rate_limit_subject" ]; then
       echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1
@@ -118,9 +121,10 @@ cat "$STATE/out" >&2; cat "$STATE/created" >&2; grep -q "ref=refs/tags/v2026.314
 grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head commit"
 echo "ok   an unexplained head is tagged at that head"
 
-# 2. a `docs: add CHANGELOG …` tip is an ORDINARY untagged head — the retired shape earns
-#    no exemption
-reset fixture; touch "$STATE/changelog"
+# 2. a `docs: add CHANGELOG …` tip is an ORDINARY untagged head — no subject earns an
+#    exemption. Its PARENT is at a tag and the head itself is not, which is the shape the
+#    deleted exception skipped.
+reset fixture; touch "$STATE/changelog"; printf 'parent-sha\n' >"$STATE/tags_sha"
 run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed on a CHANGELOG-subject head"; }
 grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" \
   || { cat "$STATE/out" >&2; cat "$STATE/created" >&2; fail "a CHANGELOG-subject tip must be tagged like any other head"; }
