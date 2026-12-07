@@ -877,8 +877,8 @@ jobs:
           # ENGINE-BUILD — the engine never started: the welded plugin could not be BUILT
           # on this runner (a toolchain mismatch, a refused module fetch), so the log
           # carries the build failure and no verdict. That is INFRASTRUCTURE, never a
-          # verdict on the diff (opencharly/.github#400). The bundle fix removes the
-          # build path; this class remains the detector for any path that reintroduces it.
+          # verdict on the diff (opencharly/.github#400). The gate supplies the release
+          # bundle and never builds; this class detects any path that introduces a build.
           if [ -z "$terminal" ] && [ -z "$verdict" ] && [ "$rc" -ne 0 ] &&
              grep -qE 'welded plugin .*: (go build|plugin .*: go build)|go: go\.mod requires go >=' "$RUNNER_TEMP/review.log"; then
             inconclusive_class="engine-build"

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # ensure-charly_test.sh — the gate ALWAYS supplies the pinned release's plugin
-# bundle, including when the on-PATH charly already equals the pin
-# (opencharly/.github#398, #400).
+# bundle, including when the on-PATH charly already equals the pin.
 #
 # WHY THIS COVERAGE WORKS ON THE SHIPPED TEXT: the logic lives inside the
 # reusable `pr-validator.yml`, which runs in the CALLER's repository and never
@@ -10,25 +9,22 @@
 # extraction in scripts/lib-org.sh, the same one head-settle_test.sh uses) and
 # RUNS THAT TEXT against fixtures — the text under test IS the text that runs.
 #
-# THE DEFECT IT PINS. The step used to `exit 0` on an on-PATH charly whose
-# version equaled the pin, before fetching the release's plugin bundle. The
-# review step then sets CHARLY_PLUGIN_ONLY, so the engine could not use the
-# installed plugins and host-built the welded plugin-review with the job's own
-# Go — which the setup-go a step earlier had set to the contract module's
-# version (1.26.0), while plugin-review requires >= 1.26.4. Every such review
-# produced no verdict.
+# THE INVARIANT IT PINS. An on-PATH charly whose version equals the pin is a
+# valid BINARY, but its plugin set is not the release's, and the review step
+# sets CHARLY_PLUGIN_ONLY. The bundle is fetched on BOTH paths; the engine never
+# host-builds a plugin, so no runner toolchain is an input to a verdict.
 #
 # Fixtures:
 #   (a) on-PATH charly == pin: the bundle IS fetched, the binary is not,
 #       CHARLY_PLUGIN_DIR is exported, and plugin-review is present;
-#   (b) no on-PATH charly: both assets are fetched, the engine is installed,
+#   (b) on-PATH charly != pin: both assets are fetched, the engine is installed,
 #       CHARLY_PLUGIN_DIR is exported;
 #   (c) the bundle answers 404: engine_unresolved=true, asset_state=absent,
 #       no CHARLY_PLUGIN_DIR — the INFRA path, not a review;
 #   (d) the bundle extracts WITHOUT plugin-review: engine_unresolved=true,
 #       asset_state=incomplete-bundle — it must never be host-built;
-#   (e) NEGATIVE CONTROL: the pre-fix match shape (exit 0) leaves
-#       CHARLY_PLUGIN_DIR unset, so the assertions above can fire.
+#   (e) NEGATIVE CONTROL: the version-match shape WITHOUT the bundle fetch FAILS
+#       the (a) invariants, so those assertions can fire.
 #
 # Offline: a stubbed curl serves fixture bytes; a stubbed charly reports the
 # pin; tar/gzip are real.
@@ -117,13 +113,17 @@ assert_has() { grep -qF -- "$2" "$1" || { echo "FAIL: $1 does not contain: $2" >
 assert_lacks() { ! grep -qF -- "$2" "$1" || { echo "FAIL: $1 must not contain: $2" >&2; cat "$1" >&2; exit 1; }; }
 
 # ---- (a) on-PATH charly == pin: the bundle is still supplied -----------------------
+check_match_invariants() { # <run-dir>
+  local d="$1"
+  assert_has "$d/env" "CHARLY_PLUGIN_DIR=$d/runner-temp/charly-v2026.313.0209/plugins"
+  assert_has "$d/curl.log" "charly-plugins-linux-amd64.tar.gz"
+  assert_lacks "$d/curl.log" "charly-linux-amd64"
+  assert_lacks "$d/out" "engine_unresolved=true"
+  [[ -e "$d/runner-temp/charly-v2026.313.0209/plugins/plugin-review" ]] \
+    || { echo "FAIL: the matched path did not extract plugin-review" >&2; exit 1; }
+}
 run_step match "$STATE/step-run.sh" ok yes ""
-assert_has "$STATE/run-match/env" "CHARLY_PLUGIN_DIR=$STATE/run-match/runner-temp/charly-v2026.313.0209/plugins"
-assert_has "$STATE/run-match/curl.log" "charly-plugins-linux-amd64.tar.gz"
-assert_lacks "$STATE/run-match/curl.log" "charly-linux-amd64"
-assert_lacks "$STATE/run-match/out" "engine_unresolved=true"
-[[ -e "$STATE/run-match/runner-temp/charly-v2026.313.0209/plugins/plugin-review" ]] \
-  || { echo "FAIL: the matched path did not extract plugin-review" >&2; exit 1; }
+check_match_invariants "$STATE/run-match"
 echo "ok  (a) on-PATH match -> bundle fetched, binary not fetched, CHARLY_PLUGIN_DIR set"
 
 # ---- (b) on-PATH charly != pin: both assets, engine installed ---------------------
@@ -150,8 +150,8 @@ assert_has "$STATE/run-incomplete/out" "asset_state=incomplete-bundle"
 assert_lacks "$STATE/run-incomplete/env" "CHARLY_PLUGIN_DIR"
 echo "ok  (d) bundle without plugin-review -> incomplete-bundle (INFRA), never host-built"
 
-# ---- (e) NEGATIVE CONTROL: the pre-fix match shape leaves the dir unset -----------
-# The pre-#398 shape: a version match exits before any bundle work.
+# ---- (e) NEGATIVE CONTROL: the shape WITHOUT the bundle fetch fails (a) ------------
+# A version match that returns before any bundle work.
 cat > "$STATE/pre-fix.sh" <<'PRE'
 TAG="$CHARLY_VERSION"
 WANT="${TAG#v}"
@@ -164,8 +164,10 @@ if command -v charly >/dev/null 2>&1; then
 fi
 PRE
 run_step prefix "$STATE/pre-fix.sh" ok yes ""
-! grep -qF "CHARLY_PLUGIN_DIR" "$STATE/run-prefix/env" \
-  || { echo "FAIL: the control cannot fire — the pre-fix shape set CHARLY_PLUGIN_DIR" >&2; exit 1; }
-echo "ok  (e) negative control -> the pre-fix match path leaves CHARLY_PLUGIN_DIR unset"
+if ( check_match_invariants "$STATE/run-prefix" ) 2>/dev/null; then
+  echo "FAIL: the version-match shape WITHOUT the bundle fetch PASSED the match invariants — the control cannot fire" >&2
+  exit 1
+fi
+echo "ok  (e) negative control -> the version-match shape WITHOUT the bundle fetch FAILS the (a) invariants"
 
 echo "ensure-charly self-test: OK (the bundle is supplied on both paths; an absent or incomplete bundle is INFRA)"

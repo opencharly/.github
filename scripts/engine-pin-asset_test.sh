@@ -86,8 +86,9 @@ FX="$STATE/fx"; mkdir -p "$FX"
 cp /bin/true "$FX/elf" && chmod +x "$FX/elf"
 head -c 4 "$FX/elf" | od -An -tx1 | tr -d ' \n' | grep -qx '7f454c46' \
   || fail "the ELF fixture does not start with the ELF magic — the harness is broken"
-printf 'charly plugins fixture\n' > "$FX/plugin-marker"
-tar czf "$FX/plugins.tar.gz" -C "$FX" plugin-marker
+printf 'charly plugins fixture\n' > "$FX/plugin-review"
+printf 'command:review\n' > "$FX/plugin-review.providers"
+tar czf "$FX/plugins.tar.gz" -C "$FX" plugin-review plugin-review.providers
 # GitHub's OWN gateway page, verbatim (`content-type: text/html`, 92 bytes) — the body a
 # 504 actually carries, so the case exercises the real shape, including its size.
 printf '<html><body><h1>504 Gateway Time-out</h1>\nThe server didn%st respond in time.\n</body></html>\n' "'" > "$FX/gateway504.html"

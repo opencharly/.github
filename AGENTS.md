@@ -123,7 +123,7 @@ Canonical files:
   `CHARLY_PLUGIN_ONLY`, so the engine never host-builds a plugin on a runner; a build that
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
-  step and fails on the pre-fix match shape.
+  step and fails when the bundle is not supplied.
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota and permission classes, audit findings, the

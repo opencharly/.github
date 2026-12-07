@@ -140,8 +140,8 @@ jobs:
       # bundle, including when the on-PATH charly already equals the pin, and a bundle
       # without plugin-review is INFRA rather than host-built (opencharly/.github#398).
       # The coverage extracts the shipped Ensure-charly step text and runs THAT against
-      # fixtures; its negative control is the pre-fix match shape, which leaves
-      # CHARLY_PLUGIN_DIR unset.
+      # fixtures; its negative control is the version-match shape WITHOUT the bundle
+      # fetch, which FAILS the same invariants.
       - name: Run the Ensure-charly bundle test (offline, extracted step text)
         run: bash scripts/ensure-charly_test.sh
       # The reconcile script's two dimensions and its repo allow-list. This test existed but
