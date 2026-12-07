@@ -252,8 +252,11 @@ A pin that IS set can still be unobtainable, so the gate measures the fetch and 
 class it got instead of guessing at one. `asset unreachable — <url> answered HTTP <status>`
 means GitHub's download path failed to serve the asset: the pin and the release are both
 intact, so the remedy is a **re-run**, and moving the pin cannot help. `asset absent` means
-the published release does not serve the asset (re-upload it, or move the pin). A tag with
-no published release keeps the older `engine pin unresolvable` class. Measured 2026-11-09:
+the published release does not serve the asset (re-upload it, or move the pin). `asset unreadable`
+means the fetch answered but the bytes are not the asset — an HTML or proxy page, or a partial
+body — so there is no review to read: re-upload that asset and re-run, and if the body is an HTML
+or proxy page the run's egress is intercepted, which is the keeper's (the runner's network path,
+not the release). A tag with no published release keeps the older `engine pin unresolvable` class. Measured 2026-11-09:
 the download path answers **504** with a 92-byte gateway page for individual assets while
 the release API reports every asset `uploaded` at its full size — so the API cannot see the
 condition at all, and only a real fetch can. The same bytes answer over the API asset route
