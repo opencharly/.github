@@ -61,6 +61,8 @@ run_case() {
 }
 
 LOAD_ERROR='charly: error: command "command:review": welded plugin @github.com/opencharly/plugin-review/candy/plugin-review:v1: loading charly.yml: /x/runner-config/charly.yml:doc0: node "defaults": #NodeDoc.defaults: field not allowed'
+ENGINE_BUILD='charly: error: command "command:review": welded plugin @github.com/opencharly/plugin-review/candy/plugin-review:v2026.271.0909: plugin "github.com/opencharly/plugin-review/candy/plugin-review": go build in /home/ubuntu/.cache/charly/repos/x/candy/plugin-review: exit status 1
+               go: go.mod requires go >= 1.26.4 (running go 1.26.0; GOTOOLCHAIN=local)'
 
 # 1. The gate's own config cannot load: INFRA, never a finding about the diff.
 run_case load-error "$LOAD_ERROR" 1 config-load true
@@ -68,14 +70,32 @@ run_case load-error "$LOAD_ERROR" 1 config-load true
 run_case verdict-less '' 1 '' false
 # 3. A provider stall keeps its own INFRA class.
 run_case provider-stall 'inconclusive: provider never answered or stopped streaming' 1 provider-unanswered true
+# 4. The welded plugin cannot be BUILT on the runner: INFRA, never a finding about the
+#    diff (opencharly/.github#400). The engine never started.
+run_case engine-build "$ENGINE_BUILD" 1 engine-build true
 
-# 4. The guard is load-bearing: without its grep, the load-error fixture is EVAL again.
+# 5. The guard is load-bearing: without its grep, the load-error fixture is EVAL again.
 sed 's/^ *grep -qE .loading charly\[\.\]yml:.*$/         false; then/' "$WORK/classify.sh" >"$WORK/classify-noguard.sh"
 if cmp -s "$WORK/classify.sh" "$WORK/classify-noguard.sh"; then
   fail "the negative control mutated nothing — the guard line moved; fix the extraction"
 else
   run_case load-error-noguard "$LOAD_ERROR" 1 '' false "$WORK/classify-noguard.sh"
 fi
+
+# 6. The engine-build guard is load-bearing too: without its grep, the build fixture
+#    falls back to EVAL — the path a tree without the class takes.
+python3 - "$WORK/classify.sh" "$WORK/classify-nobuild.sh" <<'PY'
+import sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+n = 0
+for i, line in enumerate(lines):
+    if "welded plugin .*: (go build" in line:
+        lines[i] = "         false; then"
+        n += 1
+assert n == 1, f"the engine-build guard moved ({n} matches)"
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
+PY
+run_case engine-build-noguard "$ENGINE_BUILD" 1 '' false "$WORK/classify-nobuild.sh"
 
 if [ "$fails" -ne 0 ]; then
   echo "config-load-class_test: FAILED ($fails finding(s))" >&2

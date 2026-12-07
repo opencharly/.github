@@ -486,13 +486,21 @@ jobs:
           fi
           TAG="$CHARLY_VERSION"
           WANT="${TAG#v}"   # the pin tag minus its leading 'v': v<CalVer> -> <CalVer>
+          # THE ENGINE AND ITS PLUGINS ARE ONE RELEASED UNIT. An on-PATH charly whose
+          # version equals the pin is a valid BINARY, but its plugin set is not the
+          # release's: it may be absent (a dev/worktree build refuses the installed
+          # plugins) or stale, and the review step sets CHARLY_PLUGIN_ONLY, which
+          # forbids probing them. The bundle is therefore fetched on BOTH paths — only
+          # the 40 MB binary download is skipped on a version match.
+          ENGINE_ON_PATH=false
           if command -v charly >/dev/null 2>&1; then
             HAVE="$(charly version 2>/dev/null | grep -oE '[0-9]{4}\.[0-9]{3}\.[0-9]{4}' | head -1)"
             if [ "$HAVE" = "$WANT" ]; then
-              echo "charly on PATH matches the pin ($HAVE) — using it"
-              exit 0
+              echo "charly on PATH matches the pin ($HAVE) — using it; fetching the pinned plugin bundle"
+              ENGINE_ON_PATH=true
+            else
+              echo "::warning::on-PATH charly $HAVE != pinned $WANT — downloading the pinned engine (the welded plugin-review differs; a stale engine produces no verdict)"
             fi
-            echo "::warning::on-PATH charly $HAVE != pinned $WANT — downloading the pinned engine (the welded plugin-review differs; a stale engine produces no verdict)"
           fi
           # PINNED charly release - the gate is deterministic; bump here per release.
           BASE="https://github.com/opencharly/charly/releases/download/$TAG"
@@ -557,16 +565,19 @@ jobs:
             esac
             printf '%s %s %s %s\n' "$http" "$bytes" "${magic:-none}" "$form"
           }
-          read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$D/charly-linux-amd64")"
-          # The FIRST failing asset is the one reported, and the second is only
-          # fetched when the first is good: on a failing download path the probe
-          # must not spend a second 100 MB round trip to learn what the first
-          # already measured.
           asset_ok=true; asset_url=""; asset_http=""; asset_bytes=""; asset_form=""
-          if [ "$BIN_HTTP" != "200" ] || [ "$BIN_MAGIC" != "7f454c46" ]; then
-            asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
-            asset_bytes="$BIN_BYTES"; asset_form="$BIN_FORM"
-          else
+          # The BINARY is fetched only when the on-PATH one is not the pin. The FIRST
+          # failing asset is the one reported, and the bundle is only fetched when the
+          # binary is good (or was not needed): on a failing download path the probe
+          # must not spend a second round trip to learn what the first already measured.
+          if [ "$ENGINE_ON_PATH" != "true" ]; then
+            read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$D/charly-linux-amd64")"
+            if [ "$BIN_HTTP" != "200" ] || [ "$BIN_MAGIC" != "7f454c46" ]; then
+              asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
+              asset_bytes="$BIN_BYTES"; asset_form="$BIN_FORM"
+            fi
+          fi
+          if [ "$asset_ok" = "true" ]; then
             read -r PLG_HTTP PLG_BYTES PLG_MAGIC PLG_FORM <<<"$(probe_asset "$PLG_URL" "$D/charly-plugins-linux-amd64.tar.gz")"
             if [ "$PLG_HTTP" != "200" ] || [ "${PLG_MAGIC:0:6}" != "1f8b08" ]; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
@@ -618,12 +629,40 @@ jobs:
               echo "asset_bytes=$asset_bytes"
               echo "asset_form=$asset_form"
             } >> "$GITHUB_OUTPUT"
-            echo "::error::the pinned engine $TAG cannot be obtained — ${asset_url} answered HTTP ${asset_http} with ${asset_bytes} bytes (${asset_form}); release_state=${release_state} asset_state=${asset_state}. Refusing to review with ANY other engine (the pin's purpose); reporting it as an INFRASTRUCTURE INCONCLUSIVE with a PR comment that carries this URL and status (opencharly/charly#723, opencharly/.github#285)."
+            if [ "$ENGINE_ON_PATH" = "true" ]; then
+              what="the pinned engine's plugin bundle"
+            else
+              what="the pinned engine"
+            fi
+            echo "::error::${what} $TAG cannot be obtained — ${asset_url} answered HTTP ${asset_http} with ${asset_bytes} bytes (${asset_form}); release_state=${release_state} asset_state=${asset_state}. Refusing to review with ANY other engine (the pin's purpose); reporting it as an INFRASTRUCTURE INCONCLUSIVE with a PR comment that carries this URL and status (opencharly/charly#723, opencharly/.github#285, opencharly/.github#398)."
             exit 0
           fi
-          mv "$D/charly-linux-amd64" "$D/bin/charly" && chmod +x "$D/bin/charly"
+          if [ "$ENGINE_ON_PATH" != "true" ]; then
+            mv "$D/charly-linux-amd64" "$D/bin/charly" && chmod +x "$D/bin/charly"
+            echo "$D/bin" >> "$GITHUB_PATH"
+            ENGINE_BIN="$D/bin/charly"
+          else
+            ENGINE_BIN="charly"
+          fi
           tar -xzf "$D/charly-plugins-linux-amd64.tar.gz" -C "$D/plugins"
-          echo "$D/bin" >> "$GITHUB_PATH"
+          # THE BUNDLE MUST CARRY THE WELDED REVIEW PLUGIN, or the engine would fall
+          # back to a host build — the class this gate must never depend on. A bundle
+          # without it is an INFRASTRUCTURE failure (no review ran), not a verdict.
+          if [ ! -e "$D/plugins/plugin-review" ] || [ ! -e "$D/plugins/plugin-review.providers" ]; then
+            {
+              echo "engine_unresolved=true"
+              echo "pin_tag=$TAG"
+              echo "pin_from=$PIN_FROM"
+              echo "release_state=published"
+              echo "asset_state=incomplete-bundle"
+              echo "asset_url=$PLG_URL"
+              echo "asset_http=$PLG_HTTP"
+              echo "asset_bytes=$PLG_BYTES"
+              echo "asset_form=$PLG_FORM"
+            } >> "$GITHUB_OUTPUT"
+            echo "::error::the pinned engine's plugin bundle $PLG_URL extracted without plugin-review (or its .providers manifest) — refusing to host-build the welded plugin; reporting it as an INFRASTRUCTURE INCONCLUSIVE (opencharly/.github#398)."
+            exit 0
+          fi
           echo "CHARLY_PLUGIN_DIR=$D/plugins" >> "$GITHUB_ENV"
           # The self-test is a sanity probe, NEVER a hard gate: on self-hosted
           # runners the released plugin-review can panic with a nil-deref in
@@ -631,7 +670,7 @@ jobs:
           # runner while the SAME binary passes a clean ubuntu run). The review
           # step itself re-validates the plugin at use — a bootstrap probe crash
           # must not take the whole org gate down.
-          CHARLY_PLUGIN_DIR="$D/plugins" "$D/bin/charly" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
+          CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
 
       - name: Run the review engine (assemble context, verdict)
         id: review
@@ -645,8 +684,9 @@ jobs:
           AI_REVIEW_PROVIDER: ${{ inputs.ai_review_provider || vars.AI_REVIEW_PROVIDER }}
           AI_REVIEW_MODEL:     ${{ inputs.ai_review_model || vars.AI_REVIEW_MODEL }}
           AI_REVIEW_BASE_URL:  ${{ inputs.ai_review_base_url || vars.AI_REVIEW_BASE_URL }}
-          # Use only the explicitly supplied release bundle; do not probe installed plugins
-          # from the runner's worktree-built charly binary.
+          # Use ONLY the release bundle Ensure charly always supplies (on both paths);
+          # never probe /usr/lib/charly/plugins or a worktree build. A bundle without the
+          # welded plugin is refused as INFRA rather than host-built.
           CHARLY_PLUGIN_ONLY: '1'
           # The engine STREAMS. The meaningful bound is SILENCE between chunks
           # (the idle bound), which this workflow now passes through; the
@@ -834,6 +874,16 @@ jobs:
             inconclusive_class="config-load"
           fi
 
+          # ENGINE-BUILD — the engine never started: the welded plugin could not be BUILT
+          # on this runner (a toolchain mismatch, a refused module fetch), so the log
+          # carries the build failure and no verdict. That is INFRASTRUCTURE, never a
+          # verdict on the diff (opencharly/.github#400). The gate supplies the release
+          # bundle and never builds; this class detects any path that introduces a build.
+          if [ -z "$terminal" ] && [ -z "$verdict" ] && [ "$rc" -ne 0 ] &&
+             grep -qE 'welded plugin .*: (go build|plugin .*: go build)|go: go\.mod requires go >=' "$RUNNER_TEMP/review.log"; then
+            inconclusive_class="engine-build"
+          fi
+
           # INFRA vs EVAL (the auto-close split; opencharly/.github#170). An INCONCLUSIVE is
           # NOT a code finding either way, but for the auto-close bound the question is whether
           # THIS run was a clear INFRASTRUCTURE failure — the provider endpoint (ollama cloud)
@@ -844,8 +894,10 @@ jobs:
           # against a 20-BLOCK allowance) on an infra hiccup.
           #   INFRA: provider stall / HTTP rejection, the whole-request attempt cap, the
           #          generation-budget empty completion, a discarded non-BLOCK verdict, a
-          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), and
-          #          a runner-config that does not LOAD (config-load — the engine never starts).
+          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), a
+          #          runner-config that does not LOAD (config-load — the engine never
+          #          starts), and a welded plugin that cannot be BUILT (engine-build — the
+          #          engine never starts; opencharly/.github#400).
           #   EVAL : engine-defective, an unrecognised engine-terminal marker, and any other
           #          verdict-less run (the engine got far enough to be judged).
           # engine_defective WINS: the engine COMPLETED turn 1 (it ran) and a later turn
@@ -853,7 +905,7 @@ jobs:
           # the log (the enlarged-context class), so it must NOT be excluded as infra.
           inconclusive_infra=false
           case "$inconclusive_class" in
-            attempt-cap|empty-completion|provider-unanswered|config-load) inconclusive_infra=true ;;
+            attempt-cap|empty-completion|provider-unanswered|config-load|engine-build) inconclusive_infra=true ;;
           esac
           if [ -n "$provider_error" ]; then inconclusive_infra=true; fi
           if [ "$discarded" = "true" ]; then inconclusive_infra=true; fi
@@ -1134,6 +1186,11 @@ jobs:
               rootcause="**Root cause (measured in this run).** The release for \`${PIN_TAG}\` is PUBLISHED, but the asset the gate must fetch is not served: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}**. That is the release's OWN defect — an upload that never completed, or an asset removed or renamed — and the 4xx says nothing transient is involved, so waiting and re-running cannot clear it."
               remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag — then re-run this review;"
               remedy2="2. or move the pin to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
+            elif [ "$ASSET_STATE" = "incomplete-bundle" ]; then
+              class="plugin bundle incomplete — ${ASSET_URL} extracted without the welded plugin-review, so NO review ran and none was host-built (opencharly/.github#398)"
+              rootcause="**Root cause (measured in this run).** The pinned release served its plugin tarball, but the extracted bundle carries no \`plugin-review\` (or no \`.providers\` manifest), so the bundle cannot supply the welded review command. The gate refuses to BUILD the plugin on the runner: that build depends on the runner's toolchain and module egress and is exactly the non-determinism the release bundle exists to remove."
+              remedy1="1. re-run \`release-binary.yml\` for ${PIN_TAG} and confirm the bundle lists \`plugin-review\` (\`tar -tzf charly-plugins-linux-amd64.tar.gz | grep -x plugin-review\`), then re-run this review;"
+              remedy2="2. or move the pin to a tag whose bundle is complete. Either way the fix is the release's, not the author's diff."
             else
               class="asset unreadable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} with ${ASSET_BYTES} bytes that are ${ASSET_FORM}, so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** The fetch SUCCEEDED at the HTTP level but the bytes are not the asset: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}** and the body is ${ASSET_FORM}. This is a truncated/other object at the release, or an interception page on the runner's egress — and the gate refuses to run a binary it cannot identify, because a plausible-looking wrong engine is worse than none."
@@ -1155,6 +1212,11 @@ jobs:
             rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the pinned engine \`${PIN_TAG}\`; a document written for a schema the pinned engine does not accept (or a malformed file) stops the engine without reading any diff. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
             remedy1="1. the config's owner repairs \`charly.yml\` under the pinned engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
             remedy2="2. re-run this PR after the repair lands — a verdict-less config load never becomes a verdict by waiting (C5)."
+          elif [ "$INCONCLUSIVE_CLASS" = "engine-build" ]; then
+            class="the welded review plugin could not be BUILT on this runner — the engine never started (opencharly/.github#400)"
+            rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the pinned release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
+            remedy1="1. the gate must supply the pinned bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
+            remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
