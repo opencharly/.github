@@ -2,10 +2,10 @@
 # backfill-missing-tags.sh — tag every repo head that carries no tag.
 #
 # WHY THIS EXISTS (opencharly/.github#294). The caller reconcile writes its commit
-# straight to `main`, outside the merge path that mints a CalVer tag. Before #296 that
-# left ~420 heads untagged, so the one-tag-per-landing record had holes. #296 tags new
-# writes; this tags the ones already written. A head is at a tag, or it needs one —
-# there is no third state and no subject that excuses it.
+# straight to `main`, outside the merge path that mints a CalVer tag, so the head it
+# writes carries no tag and the one-tag-per-landing record has a hole. #296 tags new
+# writes; this script tags the ones already written. A head is at a tag, or it needs
+# one — there is no third state and no subject that excuses it.
 #
 # ADD-ONLY, ALWAYS. It creates a tag at `refs/heads/main` when NO tag points there; it
 # never moves, deletes or re-points an existing tag. An existing tag at the head means the

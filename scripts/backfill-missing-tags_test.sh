@@ -122,8 +122,8 @@ grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head c
 echo "ok   an unexplained head is tagged at that head"
 
 # 2. a `docs: add CHANGELOG …` tip is an ORDINARY untagged head — no subject earns an
-#    exemption. Its PARENT is at a tag and the head itself is not, which is the shape the
-#    deleted exception skipped.
+#    exemption. Its PARENT is at a tag and the head itself is not: the shape that leaves
+#    an excused head untagged.
 reset fixture; touch "$STATE/changelog"; printf 'parent-sha\n' >"$STATE/tags_sha"
 run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed on a CHANGELOG-subject head"; }
 grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" \
