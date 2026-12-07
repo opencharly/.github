@@ -116,6 +116,14 @@ Canonical files:
   against a stubbed `curl`, because the live endpoint is intermittent and a live-driven
   discrimination could not be deterministic — and `scripts/proof-engine-pin.sh` runs the
   same shipped text live for the measurement.
+- The **engine and its released plugin bundle are ONE unit.** `Ensure charly` always fetches
+  and extracts the pinned release's `charly-plugins-linux-amd64.tar.gz` — including when the
+  on-PATH charly already equals the pin — exports `CHARLY_PLUGIN_DIR`, and refuses a bundle
+  without `plugin-review` as INFRA (`incomplete-bundle`). The review step sets
+  `CHARLY_PLUGIN_ONLY`, so the engine never host-builds a plugin on a runner; a build that
+  somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
+  `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
+  step and fails on the pre-fix match shape.
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota and permission classes, audit findings, the
@@ -160,6 +168,12 @@ Canonical files:
   alone, whatever the diff proves (`opencharly/.github#196` was first BLOCKed on exactly
   this; `#287` repeats the shape). Raise it when you START the change, not after the
   first BLOCK: the gate cannot merge a promise of a future sign-off.
+- **A gate repair uses the narrowest bootstrap.** The required caller reads this repository's
+  reusable from `main`, so a PR repairing it cannot be judged by its own text. Set a
+  repo-scoped `CHARLY_VERSION` on this repository to a published release already proven to
+  produce a verdict, rerun, merge, and DELETE it — one repository, recorded in the PR body
+  with its removal. Never move the org pin, add a ruleset bypass, patch the fleet's on-PATH
+  charly, or merge past a red required check.
 
 ## Landing
 
