@@ -57,8 +57,15 @@ on:
 # deliberately carries NO concurrency of its own. Keeping this top-level workflow's
 # declaration together with `actions: write` is the configuration measured to expand
 # and dedupe.
+#
+# THE GROUP IS PER SUBJECT, AND A QUEUE ENTRY IS ITS OWN SUBJECT. A `merge_group` run
+# carries no `pull_request` payload, so `github.event.pull_request.number` is empty there;
+# without a fallback every queue entry in a repository would share the one empty-number
+# group, each entry's run would cancel another entry's in-flight run, and GitHub would
+# remove the cancelled entry from the queue. The fallback makes the queue head_ref the
+# subject for a queue entry, so an entry dedupes only against itself.
 concurrency:
-  group: pr-validator-${{ github.repository }}-${{ github.event.pull_request.number }}
+  group: pr-validator-${{ github.repository }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
   cancel-in-progress: true
 
 # Granted to the ONE job, not workflow-wide (opencharly/.github#340).

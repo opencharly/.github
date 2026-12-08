@@ -60,4 +60,45 @@ grep -q 'gh-readonly-queue' <<<"$BROKEN" || fail "control: the fixture lost the 
 read -r rc num <<<"$(run_case "" "refs/heads/gh-readonly-queue/main/pr-7-9222e431" "$BROKEN")"
 [[ "$rc" != "0" || -z "$num" ]] || fail "control: the prefix-less derivation still matched the prefixed ref — the test cannot discriminate"
 
-echo "merge-group-resolve_test: OK (a PR number passes through; a refs/heads/-prefixed merge-group head_ref and a bare one both resolve; an unreadable ref fails naming it; the control without the prefix tolerance cannot resolve the prefixed ref)"
+# ---- the concurrency GROUP separates a queue entry from another queue entry ---------
+# A `merge_group` run has no pull_request payload, so the group must fall back to the queue
+# head_ref; without it every entry in a repository shares one group and each entry's run
+# cancels another's. The group line is read from the shipped workflow, expanded for both
+# event shapes, and the same assertions must FAIL on a copy with the fallback removed.
+python3 -I - "$WF" <<'PY' || fail "the concurrency group does not separate queue entries"
+import re, sys
+
+wf = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"^concurrency:\s*\n(?:[^\n]*\n)*?\s+group:\s*(.+?)\s*$", wf, re.M)
+assert m, "the caller has no concurrency group"
+group = m.group(1)
+
+FALLBACK = re.compile(r"\$\{\{\s*github\.event\.pull_request\.number\s*\|\|\s*github\.event\.merge_group\.head_ref\s*\}\}")
+
+def expand(text, pr_number, head_ref):
+    body = FALLBACK.sub(lambda _: pr_number or head_ref, text)
+    body = re.sub(r"\$\{\{\s*github\.repository\s*\}\}", "opencharly/charly", body)
+    body = re.sub(r"\$\{\{\s*github\.event\.pull_request\.number\s*\}\}", pr_number or "", body)
+    return body
+
+def check(text):
+    pr = expand(text, "42", "")
+    e1 = expand(text, "", "gh-readonly-queue/main/pr-7-aaaa")
+    e2 = expand(text, "", "gh-readonly-queue/main/pr-9-bbbb")
+    return pr, e1, e2
+
+pr, e1, e2 = check(group)
+assert pr == "pr-validator-opencharly/charly-42", f"pull_request group: {pr}"
+assert e1 == "pr-validator-opencharly/charly-gh-readonly-queue/main/pr-7-aaaa", f"queue group: {e1}"
+assert e1 != e2, f"two queue entries share one group: {e1}"
+assert not e1.endswith("-"), f"queue group ends empty: {e1}"
+assert "${{" not in pr + e1 + e2, f"an expression is left unexpanded: {pr} / {e1} / {e2}"
+
+control = FALLBACK.sub("${{ github.event.pull_request.number }}", group)
+cpr, c1, c2 = check(control)
+assert cpr == "pr-validator-opencharly/charly-42", f"control pull_request group: {cpr}"
+assert c1 == c2, "control: two queue entries still get distinct groups — it cannot discriminate"
+print("concurrency: pull_request group %s; queue groups %s / %s" % (pr, e1, e2))
+PY
+
+echo "merge-group-resolve_test: OK (a PR number passes through; a refs/heads/-prefixed merge-group head_ref and a bare one both resolve; an unreadable ref fails naming it; the control without the prefix tolerance cannot resolve the prefixed ref; the concurrency group gives every queue entry its own group and the fallback-less control collapses two entries into one)"
