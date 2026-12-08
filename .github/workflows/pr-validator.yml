@@ -43,6 +43,13 @@
 # the binary. There is no REVIEW_PROMPT_PATH file mechanism and no
 # AI_REVIEW_PROMPT_EXTRA append knob — ONE prompt mechanism.
 #
+# The review ALSO takes an optional REFERENCE input — AI_REVIEW_CONTEXT_FILES,
+# fetched into a file HERE (the umbrella's DESIGN.md at `main`, never the PR head)
+# and appended whole before the PR body. It is a SEPARATE mechanism from the prompt:
+# canonical project text the diff is judged against, never instructions authored by
+# the PR. The engine prints `context files=N reference_bytes=M`; the review step
+# discards any verdict when the var was set and that line is absent (fail-closed).
+#
 # VERDICT TAXONOMY — these classes are NEVER conflated (a provider that did not
 # answer is not a code finding, and it is not a pass either):
 #   PASS         -> exit 0, auto-merge armed — ONLY for a review that EXITED 0.
@@ -672,6 +679,33 @@ jobs:
           # must not take the whole org gate down.
           CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
 
+      # THE DESIGN REFERENCE — the canonical DESIGN.md from the UMBRELLA at `main`,
+      # never the PR head. It is a REFERENCE INPUT to the review, not instructions: the
+      # PR cannot supply it, and the engine (AI_REVIEW_CONTEXT_FILES) appends it whole
+      # before the PR body, so C3 judges the diff against the requirement text. The
+      # engine prints an unconditional `context files=N reference_bytes=M`; the review
+      # step refuses a verdict when the var was set and that line is absent.
+      - name: Fetch the design reference
+        id: design-ref
+        env:
+          PR_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          # A re-run finds the previous attempt's clone; actions/checkout cleans only
+          # its own dir, so clear this sibling (the .github#265 class).
+          rm -rf design-src
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+            --branch main https://github.com/opencharly/opencharly.git design-src
+          design_sha=$(git -C design-src rev-parse HEAD)
+          git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
+          test -s design-src/DESIGN.md
+          head -1 design-src/DESIGN.md | grep -q '^# DESIGN.md'
+          if [ "$design_sha" = "$PR_HEAD_SHA" ]; then
+            echo "::error::the design reference resolves to the PR head — refusing to supply it (the gate would judge a PR by the design it edited)"
+            exit 1
+          fi
+          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md)"
+          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md" >> "$GITHUB_ENV"
+
       - name: Run the review engine (assemble context, verdict)
         id: review
         # No engine, no review: the pinned binary could not be obtained (opencharly/charly#723)
@@ -884,6 +918,31 @@ jobs:
             inconclusive_class="engine-build"
           fi
 
+          # CONTEXT NOT LOADED — a fail-open the gate must close. A pinned engine that
+          # predates AI_REVIEW_CONTEXT_FILES silently ignores the env, so the review runs
+          # with no design. The engine's unconditional `context files=N reference_bytes=M`
+          # line is the proof it loaded; when the var was set but that line is absent,
+          # DISCARD any verdict and classify INFRA. A named file the engine could not read
+          # carries `inconclusive: context reference …` — the same INFRA class.
+          reference_expected=false
+          reference_loaded=false
+          if [ -n "${AI_REVIEW_CONTEXT_FILES:-}" ]; then reference_expected=true; fi
+          if grep -qE 'plugin-review: context files=[0-9]+ reference_bytes=[0-9]+' "$RUNNER_TEMP/review.log"; then
+            reference_loaded=true
+          fi
+          if [ "$reference_expected" = "true" ] && [ "$reference_loaded" != "true" ]; then
+            if grep -qE 'inconclusive: context reference' "$RUNNER_TEMP/review.log"; then
+              inconclusive_class="context-missing"
+            else
+              inconclusive_class="context-not-loaded"
+            fi
+            if [ -n "$verdict" ] || [ -f "$RUNNER_TEMP/review.txt" ]; then
+              discarded=true
+              mv -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt" 2>/dev/null || true
+              verdict=""
+            fi
+          fi
+
           # INFRA vs EVAL (the auto-close split; opencharly/.github#170). An INCONCLUSIVE is
           # NOT a code finding either way, but for the auto-close bound the question is whether
           # THIS run was a clear INFRASTRUCTURE failure — the provider endpoint (ollama cloud)
@@ -905,7 +964,7 @@ jobs:
           # the log (the enlarged-context class), so it must NOT be excluded as infra.
           inconclusive_infra=false
           case "$inconclusive_class" in
-            attempt-cap|empty-completion|provider-unanswered|config-load|engine-build) inconclusive_infra=true ;;
+            attempt-cap|empty-completion|provider-unanswered|config-load|engine-build|context-not-loaded|context-missing) inconclusive_infra=true ;;
           esac
           if [ -n "$provider_error" ]; then inconclusive_infra=true; fi
           if [ "$discarded" = "true" ]; then inconclusive_infra=true; fi
@@ -1217,6 +1276,16 @@ jobs:
             rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the pinned release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
             remedy1="1. the gate must supply the pinned bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
             remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
+          elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
+            class="the design reference was supplied but the engine did not load it — no review ran with the design (fail-closed)"
+            rootcause="**Root cause (measured in this run).** \`AI_REVIEW_CONTEXT_FILES\` was set, but the review log carries no \`context files=N reference_bytes=M\` provenance line, so the pinned engine did not support or did not read the reference. A verdict produced without the design the gate supplied must not pass, so it was discarded. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
+            remedy1="1. confirm \`vars.CHARLY_VERSION\` names a release whose engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line);"
+            remedy2="2. re-run after the pin is correct; do not re-run the same head blindly (C5)."
+          elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
+            class="the named design reference could not be read by the engine — the review failed closed (INFRA)"
+            rootcause="**Root cause (measured in this run).** The engine reported \`inconclusive: context reference …\`: a named reference file was missing, unreadable or empty. The gate supplied the path, and the engine refuses to review without it — the intended fail-closed behaviour."
+            remedy1="1. check the \`Fetch the design reference\` step: the file must be non-empty and present at the exported path;"
+            remedy2="2. re-run after the fetch is fixed; the gate never passes a review it could not give the design."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
