@@ -233,19 +233,12 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
         with:
           script: |
-            let num = process.env.PR_NUMBER ?? '';
-            if (!/^[0-9]+$/.test(num) && context.eventName === 'merge_group') {
-              // A merge-queue entry names its PR in the synthetic head_ref:
-              // gh-readonly-queue/<base>/pr-<N>-<sha>.
-              const m = /^gh-readonly-queue\/[^/]+\/pr-([0-9]+)-/.exec(context.payload.merge_group?.head_ref ?? '');
-              num = m ? m[1] : '';
-            }
-            if (!/^[0-9]+$/.test(num)) {
-              core.setFailed(`pr-number must be a number, got '${num}'`);
+            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
+              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
               return;
             }
             const { data: pr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: Number.parseInt(num, 10),
+              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
             });
             core.setOutput('head_sha', pr.head.sha);
             core.setOutput('head_ref', pr.head.ref);
