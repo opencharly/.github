@@ -96,37 +96,33 @@ jobs:
         run: bash scripts/check-stalled-automerge.sh --self-test
 
       # THE ALARM'S OWN CHANNEL, PROVEN BEFORE IT IS TRUSTED (#408): a delivery failure used to be
-      # indistinguishable from "nothing stalled" except by reading a red run's log. The app token
-      # must report issues:write and must actually POST a canary comment and DELETE it; when either
-      # fails, the failure is posted on the canary issue with the workflow's own token and the run
-      # exits 2, so the alarm that cannot speak still says so.
-      - name: Prove the alarm channel (canary on opencharly/.github#409)
+      # indistinguishable from "nothing stalled" except by reading a red run's log. The canary posts
+      # a marker comment on ANOTHER ESTABLISHED repository's anchor issue and deletes it again — the
+      # exact capability that broke (a permission-subset token reads the org and is refused a write
+      # on an established repo). When the canary cannot write, the diagnosis goes to this repo's
+      # canary issue with the WORKFLOW's own token (the fallback channel) and the run exits 2, so an
+      # alarm that cannot speak still says so.
+      - name: Prove the alarm channel (canary write on opencharly/opencharly#1641)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -u
-          perms=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api /installation --jq '.permissions.issues // "none"' 2>/dev/null || echo unreadable)
+          anchor="opencharly/opencharly#1641"
+          body="<!-- stalled-automerge-canary --> alarm channel canary $(date -u +%FT%TZ)"
           ok=1
-          [ "$perms" = "write" ] || ok=0
+          id=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X POST "repos/${anchor%#*}/issues/${anchor##*#}/comments" -f body="$body" --jq .id 2>/dev/null) || ok=0
           if [ "$ok" = 1 ]; then
-            id=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="<!-- stalled-automerge-canary --> alarm channel canary $(date -u +%FT%TZ)" --jq .id 2>/dev/null) || ok=0
+            GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X DELETE "repos/${anchor%#*}/issues/comments/$id" >/dev/null 2>&1 || ok=0
           fi
           if [ "$ok" = 1 ]; then
-            GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || ok=0
-          fi
-          if [ "$ok" = 1 ]; then
-            echo "alarm channel proven: app token issues=write, canary posted and removed"
+            echo "alarm channel proven: the app token posted and removed a canary comment on $anchor"
             exit 0
           fi
-          echo "ALARM CHANNEL BROKEN: the app token cannot write (issues=$perms) — no stalled PR can be told" >&2
-          gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="**Alarm channel broken** ($(date -u +%FT%TZ)): the alarm token reports issues=$perms and its canary write failed, so the stalled-automerge detector cannot reach any owner. opencharly/.github#408." >/dev/null 2>&1 \
+          echo "ALARM CHANNEL BROKEN: the app token cannot write to $anchor — no stalled PR outside this repo can be told" >&2
+          gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="**Alarm channel broken** ($(date -u +%FT%TZ)): the alarm token could not post its canary to $anchor, so the stalled-automerge detector cannot reach owners outside this repository. opencharly/.github#408." >/dev/null 2>&1 \
             || echo "the fallback comment failed too: the alarm is silent" >&2
           exit 2
 
-      # The four shapes this alarm reads: ARMED + BEHIND, ARMED + DIRTY, THE REQUIRED CHECK NEVER
-      # RESOLVED (#186) and ARMED + GREEN + CLEAN past the landing bound (#309). The self-test drives
-      # one fixture per class, the POISON pair (an older cancelled run beside a newer success, which
-      # keeps a PR blocked forever), class 4's near-misses and the comment dedupe.
       - name: Detect silently stalled PRs org-wide and comment on each (BEHIND / DIRTY / non-resolving check / green-but-unmerged)
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
