@@ -90,8 +90,8 @@ jobs:
       # with the workflow token and exit 2, and a landed canary must leave no fallback.
       - name: Test the detector's alarm channel and its fallback (offline, extracted step text)
         run: bash scripts/alarm-channel_test.sh
-      # The caller's PR-number resolution, against the real merge-group head_ref shapes
-      # (opencharly/.github#405): the queue hands `refs/heads/gh-readonly-queue/...`.
+      # The caller's PR-number resolution, against the real merge-group head_ref shapes:
+      # the queue hands `refs/heads/gh-readonly-queue/...`.
       - name: Test the caller's merge-group PR-number resolution (offline, extracted step text)
         run: bash scripts/merge-group-resolve_test.sh
       # The retired-sweep arm lives INSIDE the reusable workflow and runs in the

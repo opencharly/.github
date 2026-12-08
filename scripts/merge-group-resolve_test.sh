@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The caller's PR-number resolution, proven against the REAL shapes the queue hands it
-# (opencharly/.github#405): a merge-group head_ref arrives WITH its `refs/heads/` prefix, a
-# pull_request event carries the number, and an unreadable head_ref must fail loudly.
+# The caller's PR-number resolution, proven against the REAL shapes the queue hands it: a
+# merge-group head_ref arrives WITH its `refs/heads/` prefix, a pull_request event carries
+# the number, and an unreadable head_ref must fail loudly.
 #
 # The step's `run:` text is EXTRACTED from the shipped caller workflow and RUN (the same
 # pattern as scripts/head-settle_test.sh and scripts/alarm-channel_test.sh), so the text
