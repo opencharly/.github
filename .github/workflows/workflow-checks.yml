@@ -85,6 +85,11 @@ jobs:
       # the dedupe marker: run on every PR here, not only on the detector's own schedule.
       - name: Self-test the stalled-automerge detector (offline fixtures)
         run: bash scripts/check-stalled-automerge.sh --self-test
+      # The alarm channel's own coverage: the canary step and its FALLBACK are extracted from
+      # the shipped workflow and run against a stub gh — the refusal must post the diagnosis
+      # with the workflow token and exit 2, and a landed canary must leave no fallback.
+      - name: Test the detector's alarm channel and its fallback (offline, extracted step text)
+        run: bash scripts/alarm-channel_test.sh
       # The retired-sweep arm lives INSIDE the reusable workflow and runs in the
       # CALLER's repository, so it cannot be a script here for the same reason the
       # settle gate cannot: the coverage EXTRACTS the shipped step's `run:` text
