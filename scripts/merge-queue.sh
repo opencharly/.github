@@ -61,8 +61,31 @@ ruleset_id() { # ruleset_id <owner/repo> ; prints the id or nothing
   gh api "repos/$1/rulesets" --jq ".[] | select(.name == \"$RULESET_NAME\") | .id" 2>/dev/null || true
 }
 
+# TWO NAMED CONDITIONS MEAN A REPOSITORY CANNOT CARRY THE RULE YET, and each is reported by
+# name — never a refusal to swallow: a repository that meets neither condition and still
+# refuses the payload fails the batch.
+#   - An EMPTY repository: ~DEFAULT_BRANCH names a ref it cannot have, so the payload is refused.
+#   - A PRIVATE repository: the merge queue on a private repository requires Enterprise, and a
+#     Team-plan org is refused the rule with an empty 422 reason.
+skip_reason() { # skip_reason <owner/repo> ; prints why the rule cannot be applied, or nothing
+  local repo="$1"
+  if [[ "$(gh api "repos/$repo/branches" --jq length 2>/dev/null)" == "0" ]]; then
+    echo "the repository has no branches, so a ~DEFAULT_BRANCH rule cannot exist yet"
+    return 0
+  fi
+  if [[ "$(gh api "repos/$repo" --jq .private 2>/dev/null)" == "true" ]]; then
+    echo "the repository is private: the merge queue on a private repository requires Enterprise"
+    return 0
+  fi
+}
+
 apply_one() {
-  local repo="$1" id
+  local repo="$1" id reason
+  reason="$(skip_reason "$repo")"
+  if [[ -n "$reason" ]]; then
+    echo "apply $repo: SKIPPED — $reason"
+    return 0
+  fi
   id="$(ruleset_id "$repo")"
   if [[ -n "$id" ]]; then
     gh api --method PUT "repos/$repo/rulesets/$id" --input <(payload) --jq .id >/dev/null
@@ -74,7 +97,12 @@ apply_one() {
 }
 
 verify_one() { # verify_one <owner/repo> ; exit 1 (via the caller's counter) on a miss
-  local repo="$1" id
+  local repo="$1" id reason
+  reason="$(skip_reason "$repo")"
+  if [[ -n "$reason" ]]; then
+    echo "verify $repo: SKIPPED — $reason"
+    return 0
+  fi
   id="$(ruleset_id "$repo")"
   if [[ -z "$id" ]]; then
     echo "verify $repo: FAIL — no '$RULESET_NAME' ruleset" >&2
