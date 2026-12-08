@@ -157,6 +157,26 @@ jobs:
             id=$(python3 -c 'import json;print(json.load(open("/tmp/e.json"))["id"])' 2>/dev/null)
             [ -n "$id" ] && gh api -X DELETE "repos/opencharly/spike-app-token/issues/comments/$id" >/dev/null 2>&1 || true
           else echo "SPIKE-E cross-repo comment: FAILED $(head -1 /tmp/e.err)"; fi
+      - name: SPIKE probe F — shape C token, the EXACT failing target (charly#1514)
+        env:
+          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
+        run: |
+          printf 'spike-F %s\n' "$(date -u +%FT%TZ)" > /tmp/f.body
+          if gh api -X POST "repos/opencharly/charly/issues/1514/comments" -F body=@- </tmp/f.body >/tmp/f.json 2>/tmp/f.err; then
+            echo "SPIKE-F charly#1514 comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/f.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/charly/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-F charly#1514 comment: FAILED $(head -1 /tmp/f.err)"; fi
+      - name: SPIKE probe G — shape C token, plugin-task#78
+        env:
+          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
+        run: |
+          printf 'spike-G %s\n' "$(date -u +%FT%TZ)" > /tmp/g.body
+          if gh api -X POST "repos/opencharly/plugin-task/issues/78/comments" -F body=@- </tmp/g.body >/tmp/g.json 2>/tmp/g.err; then
+            echo "SPIKE-G plugin-task#78 comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/g.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/plugin-task/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-G plugin-task#78 comment: FAILED $(head -1 /tmp/g.err)"; fi
       # ---- end SPIKE
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
