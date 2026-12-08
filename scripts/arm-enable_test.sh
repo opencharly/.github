@@ -12,13 +12,17 @@
 # HOW IT WORKS. The step's `script:` text is EXTRACTED from the shipped workflow — the text
 # under test IS the text that runs, the same discipline the shell steps get — and executed
 # under node with mocks for `github` (the GraphQL client), `context` and `core`. The mock's
-# mutation throws the refusal the case is about. FOUR assertions, one of them a NEGATIVE
-# CONTROL that removes EXACTLY the clean-status branch, so the coverage can fire:
+# mutation throws the refusal the case is about. TWO negative controls are DERIVED from the
+# shipped text (one removes the clean-status branch, one removes the merge-queue lookup), so
+# each branch is isolated and the coverage can fire:
 #
 #   1. clean-status refusal  -> the step RETURNS and notices CLEAN   (fails without #316)
 #   2. the pre-#316 shape    -> the SAME input THROWS                (the hole, isolated)
 #   3. any other refusal     -> still THROWS                         (the recogniser is narrow)
 #   4. no refusal            -> arms and verifies the postcondition  (the happy path survives)
+#   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails without #420)
+#   6. queue branch, MERGE   -> still THROWS                         (the org's SQUASH policy)
+#   7. queue lookup removed  -> case 5 THROWS                        (the #420 control)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -58,6 +62,20 @@ assert removed == 1, f"the control removed {removed} clean-status branch(es) —
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out))
 PY
 
+# The SECOND negative control: the shipped script with the merge-queue lookup replaced by a
+# literal `null` — the pre-#420 shape, which judges a queue-enabled landing by the request's
+# own (MERGE) method. Exactly one line, so a moved shape fails here rather than testing nothing.
+python3 -I - "$STATE/enable.js" "$STATE/enable-no-queue.js" <<'PY'
+import sys
+
+target = "const queueMethod = await queueLandingMethod(after.baseRefName);"
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+hits = [i for i, line in enumerate(lines) if line.strip() == target]
+assert len(hits) == 1, f"the queue lookup appears {len(hits)} times — the shipped shape moved"
+lines[hits[0]] = lines[hits[0]].replace(target, "const queueMethod = null;")
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
+PY
+
 cat >"$STATE/harness.mjs" <<'HARNESS'
 import { readFileSync } from "node:fs";
 
@@ -75,11 +93,18 @@ const core = {
 };
 
 // A CLEAN pull request: no auto-merge yet, head matches, state OPEN. The mutation's answer
-// is the variable under test.
-const pr = { id: "PR_test", headRefOid: process.env.REVIEWED_HEAD, state: "OPEN" };
+// is the variable under test. On a merge-queue branch the armed request reads MERGE (the
+// queue performs the merge), which is what the queue modes reproduce.
+const pr = { id: "PR_test", headRefOid: process.env.REVIEWED_HEAD, state: "OPEN", baseRefName: "main" };
+const queued = mode.startsWith("queue");
 let armed = false;
 const graphql = async (query) => {
   const q = String(query);
+  if (q.includes("mergeQueue")) {
+    if (mode === "queue-ok") return { repository: { mergeQueue: { configuration: { mergeMethod: "SQUASH" } } } };
+    if (mode === "queue-bad") return { repository: { mergeQueue: { configuration: { mergeMethod: "MERGE" } } } };
+    return { repository: { mergeQueue: null } };
+  }
   if (q.includes("enablePullRequestAutoMerge")) {
     if (mode === "clean") {
       throw new Error("Request failed due to following response errors:\n - Pull request Pull request is in clean status");
@@ -98,7 +123,7 @@ const graphql = async (query) => {
     return { disablePullRequestAutoMerge: { pullRequest: { id: pr.id } } };
   }
   // Anything else is the PR read.
-  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: "SQUASH" } : null } } };
+  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null } } };
 };
 const github = { graphql };
 const context = { repo: { owner: "opencharly", repo: ".github" } };
@@ -164,5 +189,33 @@ assert d["threw"] is None, "arming must succeed, got: %r" % (d.get("threw"),)
 assert any("verified" in m.lower() for m in (d.get("infos") or [])), "the postcondition was not verified: %r" % (d,)
 ' "$out" || { echo "FAIL: (4) a successful mutation must arm and verify; got: $out" >&2; exit 1; }
 echo "ok  (4) no refusal          -> arms and verifies the postcondition"
+
+# ---- (5) A QUEUE-ENABLED branch: the request reads MERGE, the queue is SQUASH, PASS ---
+out="$(run_case "$STATE/enable.js" queue-ok)"
+python3 -I -c '
+import json,sys
+d=json.loads(sys.argv[1])
+assert d["threw"] is None, "a queue-enabled landing with a SQUASH queue must pass, got: %r" % (d.get("threw"),)
+assert any("merge queue (SQUASH)" in m for m in (d.get("infos") or [])), "the queue method was not named in the verification: %r" % (d,)
+' "$out" || { echo "FAIL: (5) a queue-enabled landing must verify against the queue's method; got: $out" >&2; exit 1; }
+echo "ok  (5) queue SQUASH        -> passes though the request reads MERGE"
+
+# ---- (6) a queue configured with MERGE still FAILS (the org lands by squash) ----------
+out="$(run_case "$STATE/enable.js" queue-bad)"
+python3 -I -c '
+import json,sys
+d=json.loads(sys.argv[1])
+assert d["threw"] and "landing method=MERGE" in d["threw"], "a MERGE queue must fail the step, got: %r" % (d,)
+' "$out" || { echo "FAIL: (6) a queue configured MERGE must fail the squash policy; got: $out" >&2; exit 1; }
+echo "ok  (6) queue MERGE         -> still throws (the org's SQUASH policy)"
+
+# ---- (7) the NEGATIVE CONTROL for #420: without the queue lookup, case 5 THROWS -------
+out="$(run_case "$STATE/enable-no-queue.js" queue-ok)"
+python3 -I -c '
+import json,sys
+d=json.loads(sys.argv[1])
+assert d["threw"] and "landing method=MERGE" in d["threw"], "the pre-#420 shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
+' "$out" || { echo "FAIL: (7) the pre-#420 shape must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
+echo "ok  (7) queue lookup removed -> the queue case throws (the #420 control)"
 
 echo "arm-enable_test: all assertions passed"
