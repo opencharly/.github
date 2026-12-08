@@ -1977,13 +1977,12 @@ jobs:
             };
             const read = async () => (await github.graphql(query, variables)).repository.pullRequest;
 
-            // THE LANDING METHOD IS THE QUEUE'S WHERE A QUEUE EXISTS (opencharly/.github#420).
+            // THE LANDING METHOD IS THE QUEUE'S WHERE A QUEUE EXISTS.
             // On a merge-queue branch `enablePullRequestAutoMerge` succeeds and the resulting
             // `autoMergeRequest.mergeMethod` reads MERGE, because the QUEUE performs the merge with
-            // its own configured method — so a literal SQUASH read-back alarms on every PASS of a
-            // queue-enabled repository (measured on charly#1554 and #1556). The method that governs
-            // the landing is the queue's configuration when the base branch has a merge queue, and
-            // the request's own method when it has none.
+            // its own configured method — so a literal SQUASH read-back reports an armed head as
+            // unarmed. The method that governs the landing is the queue's configuration when the
+            // base branch has a merge queue, and the request's own method when it has none.
             const isArmed = (p) => p.autoMergeRequest != null;
             const queueLandingMethod = async (branch) => {
               const res = await github.graphql(`query($owner: String!, $repo: String!, $branch: String!) {

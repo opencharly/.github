@@ -20,9 +20,9 @@
 #   2. the pre-#316 shape    -> the SAME input THROWS                (the hole, isolated)
 #   3. any other refusal     -> still THROWS                         (the recogniser is narrow)
 #   4. no refusal            -> arms and verifies the postcondition  (the happy path survives)
-#   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails without #420)
+#   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails when the queue is ignored)
 #   6. queue branch, MERGE   -> still THROWS                         (the org's SQUASH policy)
-#   7. queue lookup removed  -> case 5 THROWS                        (the #420 control)
+#   7. queue lookup removed  -> case 5 THROWS                        (the queue-lookup control)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -63,7 +63,7 @@ open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out))
 PY
 
 # The SECOND negative control: the shipped script with the merge-queue lookup replaced by a
-# literal `null` — the pre-#420 shape, which judges a queue-enabled landing by the request's
+# literal `null` — a script that judges a queue-enabled landing by the request's own (MERGE)
 # own (MERGE) method. Exactly one line, so a moved shape fails here rather than testing nothing.
 python3 -I - "$STATE/enable.js" "$STATE/enable-no-queue.js" <<'PY'
 import sys
@@ -209,13 +209,13 @@ assert d["threw"] and "landing method=MERGE" in d["threw"], "a MERGE queue must 
 ' "$out" || { echo "FAIL: (6) a queue configured MERGE must fail the squash policy; got: $out" >&2; exit 1; }
 echo "ok  (6) queue MERGE         -> still throws (the org's SQUASH policy)"
 
-# ---- (7) the NEGATIVE CONTROL for #420: without the queue lookup, case 5 THROWS -------
+# ---- (7) the NEGATIVE CONTROL: without the queue lookup, case 5 THROWS ---------------
 out="$(run_case "$STATE/enable-no-queue.js" queue-ok)"
 python3 -I -c '
 import json,sys
 d=json.loads(sys.argv[1])
-assert d["threw"] and "landing method=MERGE" in d["threw"], "the pre-#420 shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
-' "$out" || { echo "FAIL: (7) the pre-#420 shape must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
-echo "ok  (7) queue lookup removed -> the queue case throws (the #420 control)"
+assert d["threw"] and "landing method=MERGE" in d["threw"], "the queue-less shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
+' "$out" || { echo "FAIL: (7) the script without the queue lookup must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
+echo "ok  (7) queue lookup removed -> the queue case throws (the queue-lookup control)"
 
 echo "arm-enable_test: all assertions passed"
