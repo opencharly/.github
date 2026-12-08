@@ -9,7 +9,7 @@
     },
     {
       "repo": "opencharly/docs",
-      "file": "src/content/docs/recipes/build/build.md",
+      "file": "src/content/docs/recipes/build/build/merge-engine.md",
       "identifier": "engine.build",
       "contains": "There is no `engine.build`",
       "why": "the recipe states the key does not exist: the prose IS the withdrawal"
