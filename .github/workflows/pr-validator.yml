@@ -599,27 +599,46 @@ jobs:
           # binary is good (or was not needed): on a failing download path the probe
           # must not spend a second round trip to learn what the first already measured.
           if [ "$BIN_READY" != "true" ] && [ "$ENGINE_ON_PATH" != "true" ]; then
-            read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$CACHE/.charly-linux-amd64.part")"
+            # PER-PROCESS temp name: four listeners share this HOME, so two co-tenant jobs must
+            # never write one path. Each verifies its OWN temp and installs it by atomic rename;
+            # the final path is re-checked after the rename before anything executes it.
+            PART_BIN="$CACHE/.charly-linux-amd64.part.$$"
+            read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$PART_BIN")"
             if [ "$BIN_HTTP" != "200" ] || [ "$BIN_MAGIC" != "7f454c46" ]; then
               asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
               asset_bytes="$BIN_BYTES"; asset_form="$BIN_FORM"
-            elif ! sha_matches "$CACHE/.charly-linux-amd64.part" "$BIN_DIGEST" && [ -n "$BIN_DIGEST" ]; then
+            elif [ -n "$BIN_DIGEST" ] && ! sha_matches "$PART_BIN" "$BIN_DIGEST"; then
               asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
               asset_bytes="$BIN_BYTES"; asset_form="a body whose sha256 does not match the release digest"
             else
-              mv "$CACHE/.charly-linux-amd64.part" "$BIN_CACHE"; BIN_READY=true
+              mv "$PART_BIN" "$BIN_CACHE"
+              if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+                rm -f "$BIN_CACHE"
+                asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
+                asset_bytes="$BIN_BYTES"; asset_form="a cache entry that failed its digest re-check"
+              else
+                BIN_READY=true
+              fi
             fi
           fi
           if [ "$asset_ok" = "true" ] && [ "$PLG_READY" != "true" ]; then
-            read -r PLG_HTTP PLG_BYTES PLG_MAGIC PLG_FORM <<<"$(probe_asset "$PLG_URL" "$CACHE/.charly-plugins-linux-amd64.tar.gz.part")"
+            PART_PLG="$CACHE/.charly-plugins-linux-amd64.tar.gz.part.$$"
+            read -r PLG_HTTP PLG_BYTES PLG_MAGIC PLG_FORM <<<"$(probe_asset "$PLG_URL" "$PART_PLG")"
             if [ "$PLG_HTTP" != "200" ] || [ "${PLG_MAGIC:0:6}" != "1f8b08" ]; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
               asset_bytes="$PLG_BYTES"; asset_form="$PLG_FORM"
-            elif ! sha_matches "$CACHE/.charly-plugins-linux-amd64.tar.gz.part" "$PLG_DIGEST" && [ -n "$PLG_DIGEST" ]; then
+            elif [ -n "$PLG_DIGEST" ] && ! sha_matches "$PART_PLG" "$PLG_DIGEST"; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
               asset_bytes="$PLG_BYTES"; asset_form="a body whose sha256 does not match the release digest"
             else
-              mv "$CACHE/.charly-plugins-linux-amd64.tar.gz.part" "$PLG_CACHE"; PLG_READY=true
+              mv "$PART_PLG" "$PLG_CACHE"
+              if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+                rm -f "$PLG_CACHE"
+                asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
+                asset_bytes="$PLG_BYTES"; asset_form="a cache entry that failed its digest re-check"
+              else
+                PLG_READY=true
+              fi
             fi
           fi
 
@@ -676,13 +695,21 @@ jobs:
             exit 0
           fi
           if [ "$ENGINE_ON_PATH" != "true" ]; then
-            # BIN_READY is true here: either the digest-verified cache hit or the
-            # download that just succeeded and was moved into the cache.
+            # Re-check the FINAL path immediately before use: a co-tenant job may have replaced
+            # the entry since the hit test, and only a digest-verified binary is run.
+            if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+              echo "::error::the cached engine $BIN_CACHE failed its digest re-check before use — refusing to run it"
+              exit 1
+            fi
             cp "$BIN_CACHE" "$D/bin/charly" && chmod +x "$D/bin/charly"
             echo "$D/bin" >> "$GITHUB_PATH"
             ENGINE_BIN="$D/bin/charly"
           else
             ENGINE_BIN="charly"
+          fi
+          if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+            echo "::error::the cached plugin bundle $PLG_CACHE failed its digest re-check before extraction — refusing to extract it"
+            exit 1
           fi
           # Extract the ONE digest-verified tarball — the cache entry on a hit, the file
           # just moved into it on a miss — into THIS job's runner.temp directory.
