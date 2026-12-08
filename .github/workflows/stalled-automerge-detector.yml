@@ -58,6 +58,9 @@ on:
 
 permissions:
   contents: read
+  # The alarm channel's FALLBACK: when the app token cannot write, the detector says so on its
+  # canary issue with the workflow's own token, so a broken alarm is never silence (#408).
+  issues: write
 
 jobs:
   detect:
@@ -70,134 +73,16 @@ jobs:
         id: app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
           # The detector scans every repository and comments org-wide, so this token is org-wide.
           # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-pull-requests: read
-          permission-issues: write
+          # A `permission-*` SUBSET is refused on established repositories (measured: a token
+          # minted with permission-issues: write posts to this repo and to a freshly created one,
+          # and gets 403 "Resource not accessible by integration" on an existing repository's PR),
+          # so the token carries the installation's own permissions.
 
-      # ---- SPIKE (temporary; opencharly/.github#408): which token shape can deliver the alarm?
-      - name: SPIKE A — app-id + permission subset
-        id: sp_a
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-pull-requests: read
-          permission-issues: write
-      - name: SPIKE probe A
-        env:
-          GH_TOKEN: ${{ steps.sp_a.outputs.token }}
-        run: |
-          echo "SPIKE-A perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
-          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-A $(date -u +%FT%TZ)" >/tmp/a.json 2>/tmp/a.err; then
-            echo "SPIKE-A comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/a.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-A comment: FAILED $(head -1 /tmp/a.err)"; fi
-      - name: SPIKE B — app-id, NO permission inputs
-        id: sp_b
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-      - name: SPIKE probe B
-        env:
-          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
-        run: |
-          echo "SPIKE-B perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
-          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-B $(date -u +%FT%TZ)" >/tmp/b.json 2>/tmp/b.err; then
-            echo "SPIKE-B comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/b.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-B comment: FAILED $(head -1 /tmp/b.err)"; fi
-      - name: SPIKE C — client-id + permission subset (the CURRENT shape)
-        id: sp_c
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-pull-requests: read
-          permission-issues: write
-      - name: SPIKE probe C
-        env:
-          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
-        run: |
-          echo "SPIKE-C perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
-          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-C $(date -u +%FT%TZ)" >/tmp/c.json 2>/tmp/c.err; then
-            echo "SPIKE-C comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/c.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-C comment: FAILED $(head -1 /tmp/c.err)"; fi
-      - name: SPIKE probe D — shape C token, OTHER repo, -F body=@- (the script's exact call)
-        env:
-          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
-        run: |
-          printf 'spike-D cross-repo %s\n' "$(date -u +%FT%TZ)" > /tmp/d.body
-          if gh api -X POST "repos/opencharly/spike-app-token/issues/1/comments" -F body=@- </tmp/d.body >/tmp/d.json 2>/tmp/d.err; then
-            echo "SPIKE-D cross-repo comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/d.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/spike-app-token/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-D cross-repo comment: FAILED $(head -1 /tmp/d.err)"; fi
-      - name: SPIKE probe E — shape B (full) token, OTHER repo
-        env:
-          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
-        run: |
-          printf 'spike-E cross-repo %s\n' "$(date -u +%FT%TZ)" > /tmp/e.body
-          if gh api -X POST "repos/opencharly/spike-app-token/issues/1/comments" -F body=@- </tmp/e.body >/tmp/e.json 2>/tmp/e.err; then
-            echo "SPIKE-E cross-repo comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/e.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/spike-app-token/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-E cross-repo comment: FAILED $(head -1 /tmp/e.err)"; fi
-      - name: SPIKE probe F — shape C token, the EXACT failing target (charly#1514)
-        env:
-          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
-        run: |
-          printf 'spike-F %s\n' "$(date -u +%FT%TZ)" > /tmp/f.body
-          if gh api -X POST "repos/opencharly/charly/issues/1514/comments" -F body=@- </tmp/f.body >/tmp/f.json 2>/tmp/f.err; then
-            echo "SPIKE-F charly#1514 comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/f.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/charly/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-F charly#1514 comment: FAILED $(head -1 /tmp/f.err)"; fi
-      - name: SPIKE probe G — shape C token, plugin-task#78
-        env:
-          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
-        run: |
-          printf 'spike-G %s\n' "$(date -u +%FT%TZ)" > /tmp/g.body
-          if gh api -X POST "repos/opencharly/plugin-task/issues/78/comments" -F body=@- </tmp/g.body >/tmp/g.json 2>/tmp/g.err; then
-            echo "SPIKE-G plugin-task#78 comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/g.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/plugin-task/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-G plugin-task#78 comment: FAILED $(head -1 /tmp/g.err)"; fi
-      - name: SPIKE probe H — shape B (full) token, EXISTING repo charly#1514
-        env:
-          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
-        run: |
-          printf 'spike-H %s\n' "$(date -u +%FT%TZ)" > /tmp/h.body
-          if gh api -X POST "repos/opencharly/charly/issues/1514/comments" -F body=@- </tmp/h.body >/tmp/h.json 2>/tmp/h.err; then
-            echo "SPIKE-H full->charly#1514 comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/h.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/charly/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-H full->charly#1514 comment: FAILED $(head -1 /tmp/h.err)"; fi
-      - name: SPIKE probe I — shape B (full) token, EXISTING repo plugin-task#78
-        env:
-          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
-        run: |
-          printf 'spike-I %s\n' "$(date -u +%FT%TZ)" > /tmp/i.body
-          if gh api -X POST "repos/opencharly/plugin-task/issues/78/comments" -F body=@- </tmp/i.body >/tmp/i.json 2>/tmp/i.err; then
-            echo "SPIKE-I full->plugin-task#78 comment: OK"
-            id=$(python3 -c 'import json;print(json.load(open("/tmp/i.json"))["id"])' 2>/dev/null)
-            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/plugin-task/issues/comments/$id" >/dev/null 2>&1 || true
-          else echo "SPIKE-I full->plugin-task#78 comment: FAILED $(head -1 /tmp/i.err)"; fi
-      # ---- end SPIKE
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
@@ -205,6 +90,34 @@ jobs:
       # rule returns nothing is a green no-op that proves nothing.
       - name: Self-test the selection rule
         run: bash scripts/check-stalled-automerge.sh --self-test
+
+      # THE ALARM'S OWN CHANNEL, PROVEN BEFORE IT IS TRUSTED (#408): a delivery failure used to be
+      # indistinguishable from "nothing stalled" except by reading a red run's log. The app token
+      # must report issues:write and must actually POST a canary comment and DELETE it; when either
+      # fails, the failure is posted on the canary issue with the workflow's own token and the run
+      # exits 2, so the alarm that cannot speak still says so.
+      - name: Prove the alarm channel (canary on opencharly/.github#409)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          perms=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api /installation --jq '.permissions.issues // "none"' 2>/dev/null || echo unreadable)
+          ok=1
+          [ "$perms" = "write" ] || ok=0
+          if [ "$ok" = 1 ]; then
+            id=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="<!-- stalled-automerge-canary --> alarm channel canary $(date -u +%FT%TZ)" --jq .id 2>/dev/null) || ok=0
+          fi
+          if [ "$ok" = 1 ]; then
+            GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || ok=0
+          fi
+          if [ "$ok" = 1 ]; then
+            echo "alarm channel proven: app token issues=write, canary posted and removed"
+            exit 0
+          fi
+          echo "ALARM CHANNEL BROKEN: the app token cannot write (issues=$perms) — no stalled PR can be told" >&2
+          gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="**Alarm channel broken** ($(date -u +%FT%TZ)): the alarm token reports issues=$perms and its canary write failed, so the stalled-automerge detector cannot reach any owner. opencharly/.github#408." >/dev/null 2>&1 \
+            || echo "the fallback comment failed too: the alarm is silent" >&2
+          exit 2
 
       # The four shapes this alarm reads: ARMED + BEHIND, ARMED + DIRTY, THE REQUIRED CHECK NEVER
       # RESOLVED (#186) and ARMED + GREEN + CLEAN past the landing bound (#309). The self-test drives
