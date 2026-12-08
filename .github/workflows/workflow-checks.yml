@@ -63,6 +63,10 @@ jobs:
         run: bash scripts/package-build_test.sh
       - name: Run the org-ruleset owner-script test (offline, mock gh)
         run: bash scripts/org-ruleset_test.sh
+      # The per-repository merge queue: the rollout script's payload (read from the named
+      # settings), its idempotence, its help text, and verify's red direction, against a mock gh.
+      - name: Run the merge-queue rollout script test (offline, mock gh)
+        run: bash scripts/merge-queue_test.sh
       - name: Run the dispatcher-retirement script test (offline, mock gh)
         run: bash scripts/retire-per-repo-dispatchers_test.sh
       - name: "Run the setup-go cache-decision test (offline, reads the shipped workflows)"
