@@ -14,7 +14,10 @@ permissions:
 
 jobs:
   gate:
-    uses: opencharly/.github/.github/workflows/plugin-go.yml@feat/plugin-go-reusable
+    # The control runs where the shared workflow exists: a push to main. On any other
+    # branch the reusable it calls is not on the default branch yet, so the job skips.
+    if: github.ref == 'refs/heads/main'
+    uses: opencharly/.github/.github/workflows/plugin-go.yml@main
     with:
       working-directory: .github/selftest/go
       run-race: true
