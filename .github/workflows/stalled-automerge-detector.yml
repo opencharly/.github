@@ -39,8 +39,12 @@
 # session's GitHub watcher wakes on another account's comment, so the comment wakes the PR's owner.
 #
 # REQUIRED APP PERMISSION: `pull_requests: read` and `issues: write` (org-wide; a PR comment is an
-# issue comment). The `charly-auto-merge` App's installation already carries both
-# (`pull_requests: write`, `issues: write`), so no new grant is introduced.
+# issue comment). The `charly-auto-merge` App's installation carries both (`pull_requests: write`,
+# `issues: write`), so no new grant is introduced, and the token carries the INSTALLATION's own
+# permissions: a `permission-*` subset is refused on established repositories (measured 403 on
+# charly#1514 and plugin-task#78, while the same subset posts to this repository and to a newly
+# created one). The channel is PROVEN before the scan (a canary comment on the canary issue), so a
+# delivery failure is itself an alarm rather than silence (#408).
 #
 # THE RUN IS ALSO RED, deliberately: exit 1 when anything is stalled, exit 0 when nothing is, and
 # exit 2 when the query itself failed or a stalled PR could not be told — a detector that reports
