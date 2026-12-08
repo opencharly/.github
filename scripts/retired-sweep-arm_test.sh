@@ -137,7 +137,8 @@ guard_count="$(awk '
 CALLER="$root/.github/workflows/org-wide-pr-validator-required.yml"
 mq_check() { # mq_check <caller-workflow> <reusable-workflow>
   grep -q '^  merge_group:$' "$1" || { echo "the caller does not trigger on merge_group"; return 1; }
-  grep -q 'gh-readonly-queue' "$2" || { echo "the reusable does not derive a PR from a merge-group head_ref"; return 1; }
+  grep -q 'gh-readonly-queue' "$1" || { echo "the caller does not derive a PR from a merge-group head_ref"; return 1; }
+  grep -q "github.event_name == 'merge_group'" "$2" || { echo "the reusable's same-repo steps do not accept a merge group"; return 1; }
   return 0
 }
 mq_check "$CALLER" "$WF" \

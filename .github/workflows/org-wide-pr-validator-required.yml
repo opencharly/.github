@@ -65,8 +65,39 @@ concurrency:
 permissions: {}
 
 jobs:
+  # THE PR NUMBER, RESOLVED ONCE. A merge-queue entry names its PR in the synthetic
+  # head_ref (gh-readonly-queue/<base>/pr-<N>-<sha>) and carries no pull_request payload,
+  # so `github.event.pull_request.number` is empty there; the reusable's jobs each consume
+  # the number directly, so the CALLER resolves it once and passes one number to all of
+  # them.
+  resolve:
+    name: resolve
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      pr-number: ${{ steps.pr.outputs.number }}
+    steps:
+      - id: pr
+        env:
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PR:-}" ]; then
+            printf 'number=%s\n' "$PR" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          n="$(printf '%s' "${HEAD_REF:-}" | sed -nE 's#^gh-readonly-queue/[^/]+/pr-([0-9]+)-.*#\1#p')"
+          if [ -z "$n" ]; then
+            echo "resolve: cannot read a PR number from merge_group.head_ref '${HEAD_REF:-}'" >&2
+            exit 2
+          fi
+          printf 'number=%s\n' "$n" >> "$GITHUB_OUTPUT"
+
   validate:
     name: validate
+    needs: resolve
     # SAME-REPO vs EXTERNAL-FORK — measured 2026-10-07 (opencharly/dsh-github#2). The gate
     # tests whether the head repo is a DIFFERENT repository than the base
     # (`head.repo.full_name == github.repository`), NOT whether the head repo is itself a
@@ -106,7 +137,7 @@ jobs:
     # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/pr-validator.yml@main
     with:
-      pr-number: ${{ github.event.pull_request.number }}
+      pr-number: ${{ needs.resolve.outputs.pr-number }}
       # Exact parity with the retired per-repo dispatcher: forward the provider
       # selection. `vars` resolves in the TARGET repo's context (org-level variables
       # with visibility `all` are in scope), so a repo can still override per-repo.
