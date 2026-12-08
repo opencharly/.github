@@ -1968,7 +1968,7 @@ jobs:
           script: |
             const query = `query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) {
-                pullRequest(number: $number) { id headRefOid state autoMergeRequest { mergeMethod } }
+                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } }
               }
             }`;
             const variables = {
@@ -1976,6 +1976,22 @@ jobs:
               number: Number(process.env.PR_NUMBER),
             };
             const read = async () => (await github.graphql(query, variables)).repository.pullRequest;
+
+            // THE LANDING METHOD IS THE QUEUE'S WHERE A QUEUE EXISTS.
+            // On a merge-queue branch `enablePullRequestAutoMerge` succeeds and the resulting
+            // `autoMergeRequest.mergeMethod` reads MERGE, because the QUEUE performs the merge with
+            // its own configured method — so a literal SQUASH read-back reports an armed head as
+            // unarmed. The method that governs the landing is the queue's configuration when the
+            // base branch has a merge queue, and the request's own method when it has none.
+            const isArmed = (p) => p.autoMergeRequest != null;
+            const queueLandingMethod = async (branch) => {
+              const res = await github.graphql(`query($owner: String!, $repo: String!, $branch: String!) {
+                repository(owner: $owner, name: $repo) {
+                  mergeQueue(branch: $branch) { configuration { mergeMethod } }
+                }
+              }`, { owner: context.repo.owner, repo: context.repo.repo, branch });
+              return res.repository.mergeQueue?.configuration?.mergeMethod || null;
+            };
 
             // ARM AGAINST THE MUTATION, NOT AGAINST A PROXY STATE. The previous revision polled
             // `mergeable_state` for `clean` and then armed. MEASURED on crabbox#17: that window
@@ -2005,10 +2021,10 @@ jobs:
             };
 
             const pr = await armHead();
-            if (pr.autoMergeRequest?.mergeMethod !== 'SQUASH') {
+            if (!isArmed(pr)) {
               for (let attempt = 1; ; attempt += 1) {
                 const target = attempt === 1 ? pr : await armHead();
-                if (target.autoMergeRequest?.mergeMethod === 'SQUASH') {
+                if (isArmed(target)) {
                   core.info(`auto-merge was already armed by attempt ${attempt - 1}`);
                   break;
                 }
@@ -2053,10 +2069,12 @@ jobs:
               }`, { id: after.id }).catch((e) => core.warning(`could not disarm auto-merge: ${e?.message || e}`));
               throw new Error('PR head changed while arming — auto-merge disarmed');
             }
-            if (after.state !== 'MERGED' && after.autoMergeRequest?.mergeMethod !== 'SQUASH') {
-              throw new Error('native squash auto-merge was not armed');
+            const queueMethod = await queueLandingMethod(after.baseRefName);
+            const landingMethod = String(queueMethod || after.autoMergeRequest?.mergeMethod || '').toUpperCase();
+            if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
+              throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
             }
-            core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}`);
+            core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
 
       # A NON-GREEN HEAD IS REPORTED HERE, AND NOWHERE ELSE (opencharly/.github#313).
       # `continue-on-error` on the two steps above keeps this job's check run GREEN even when it
