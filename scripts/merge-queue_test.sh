@@ -55,6 +55,9 @@ gh() {
       local repo="${path#repos/}"; repo="${repo%/rulesets/11}"
       rm -f "$STATE/rs_${repo//\//_}"
       printf 'ok\n' ;;
+    "GET repos/"*)
+      local repo="${path#repos/}"
+      if [[ -f "$STATE/private_${repo//\//_}" ]]; then printf 'true\n'; else printf 'false\n'; fi ;;
     *) return 91 ;;
   esac
 }
@@ -128,4 +131,14 @@ run verify acme/empty >/dev/null || fail "verify failed on an empty repository i
 verify_out="$(run verify acme/empty 2>&1)"
 grep -q 'verify acme/empty: SKIPPED' <<<"$verify_out" || fail "verify did not name the empty repository: $verify_out"
 
-echo "merge-queue_test: OK (usage prints the header comment block and no shell line; apply posts the merge_queue payload on ~DEFAULT_BRANCH with SQUASH and the documented defaults, read from the named settings; a second apply updates; verify passes on the applied state and FAILS on a missing ruleset and on one without the rule; an empty repository is SKIPPED by name and the batch continues; remove deletes)"
+# ---- a PRIVATE repository is SKIPPED by name too (the merge queue needs Enterprise) --
+printf '' >"$STATE/private_acme_secret"
+out="$(run apply acme/secret acme/alpha3 2>&1)" || fail "a private repository aborted the batch: $out"
+grep -q 'apply acme/secret: SKIPPED — the repository is private' <<<"$out" \
+  || fail "the private repository was not reported as a named skip: $out"
+grep -q 'apply acme/alpha3: created ruleset' <<<"$out" \
+  || fail "the repository after a private one was not applied — the batch stopped: $out"
+[[ -f "$STATE/payload_acme_secret" ]] && fail "a payload was posted for the private repository"
+run verify acme/secret >/dev/null || fail "verify failed on a private repository instead of skipping it"
+
+echo "merge-queue_test: OK (usage prints the header comment block and no shell line; apply posts the merge_queue payload on ~DEFAULT_BRANCH with SQUASH and the documented defaults, read from the named settings; a second apply updates; verify passes on the applied state and FAILS on a missing ruleset and on one without the rule; an empty repository and a private one are SKIPPED by name and the batch continues; remove deletes)"
