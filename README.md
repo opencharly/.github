@@ -359,9 +359,12 @@ enforces the cross-axis uniqueness of bare values and the renames[] contract.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default);
 `.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
 forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
-is the org-default issue form: it requires Category, Type, Remedy/files and the cited
-decision/rule, applies no static labels, and is inherited by every repository without
-its own template. The full yes/no tests,
+is the org-default issue form, inherited by every repository without its own template: it asks
+for the C1/C2 record — Problem statement (expected vs actual, evidence, classification), Root
+cause analysis (mechanism, missed control, blast radius, root fix), Spike, Remedy and Cited —
+then the four label dropdowns, and applies no static labels. The audit turns those dropdown
+answers into labels and removes them from the body once applied, so a filed issue never repeats
+its labels. The full yes/no tests,
 precedence rules and the design/rulebook violation table live in the umbrella's
 `/charly-internals:issues` (`references/labels.md`).
 
