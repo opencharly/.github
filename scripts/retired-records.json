@@ -16,10 +16,10 @@
     },
     {
       "repo": "opencharly/marketplace",
-      "file": "build/skills/build/SKILL.md",
+      "file": "build/skills/build/references/merge-engine.md",
       "identifier": "engine.build",
       "contains": "There is no `engine.build`",
-      "why": "the corpus projection of the same denial"
+      "why": "the corpus projection of the same denial, in the merge-engine reference the build skill now carries"
     },
     {
       "repo": "opencharly/marketplace",
