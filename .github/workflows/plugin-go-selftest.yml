@@ -1,0 +1,20 @@
+# The shared plugin-go gate's own control: a fixture module in this repository, run through
+# the REAL reusable workflow. It proves the gate executes (toolchain, gofmt, vet, test) on a
+# tree that would fail it if any step were broken — the reusable workflow's own boundary.
+#
+# workflow_dispatch only: the reusable it calls lives on main, so this control runs after the
+# shared workflow has landed; it is not a per-PR check of this repository.
+name: plugin-go-selftest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: opencharly/.github/.github/workflows/plugin-go.yml@feat/plugin-go-reusable
+    with:
+      working-directory: .github/selftest/go
+      run-race: true
