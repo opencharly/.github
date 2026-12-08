@@ -79,6 +79,66 @@ jobs:
           permission-pull-requests: read
           permission-issues: write
 
+      # ---- SPIKE (temporary; opencharly/.github#408): which token shape can deliver the alarm?
+      - name: SPIKE A — app-id + permission subset
+        id: sp_a
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: write
+      - name: SPIKE probe A
+        env:
+          GH_TOKEN: ${{ steps.sp_a.outputs.token }}
+        run: |
+          echo "SPIKE-A perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
+          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-A $(date -u +%FT%TZ)" >/tmp/a.json 2>/tmp/a.err; then
+            echo "SPIKE-A comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/a.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-A comment: FAILED $(head -1 /tmp/a.err)"; fi
+      - name: SPIKE B — app-id, NO permission inputs
+        id: sp_b
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - name: SPIKE probe B
+        env:
+          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
+        run: |
+          echo "SPIKE-B perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
+          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-B $(date -u +%FT%TZ)" >/tmp/b.json 2>/tmp/b.err; then
+            echo "SPIKE-B comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/b.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-B comment: FAILED $(head -1 /tmp/b.err)"; fi
+      - name: SPIKE C — client-id + permission subset (the CURRENT shape)
+        id: sp_c
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-issues: write
+      - name: SPIKE probe C
+        env:
+          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
+        run: |
+          echo "SPIKE-C perms: $(gh api /installation --jq '.permissions' 2>&1 | head -1)"
+          if gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -F body="spike-C $(date -u +%FT%TZ)" >/tmp/c.json 2>/tmp/c.err; then
+            echo "SPIKE-C comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/c.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-C comment: FAILED $(head -1 /tmp/c.err)"; fi
+      # ---- end SPIKE
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
       # The filter must be able to FAIL before it is trusted to pass: a detector whose selection
