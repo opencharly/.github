@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The merge-queue rollout script's own coverage (opencharly/.github#405): apply, verify,
-# remove — against a mock gh, so the payload, the idempotence and the red direction are
-# PROVEN without touching a real repository.
+# The merge-queue rollout script's own coverage: apply, verify, remove — against a mock
+# gh, so the payload, the idempotence and the red direction are PROVEN without touching
+# a real repository, and the help text is PROVEN to carry no shell line.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -59,6 +59,12 @@ export -f gh 2>/dev/null || true
 
 run() { bash "$SCRIPT" "$@"; }
 
+# ---- usage prints the header comment block and NOT a shell line -----------------------
+if help="$(run 2>&1)"; then fail "usage exited 0 — an argument-less run is a usage error (exit 2)"; fi
+grep -q 'scripts/merge-queue.sh apply' <<<"$help" || fail "usage does not describe the verbs"
+grep -q 'set -euo pipefail' <<<"$help" && fail "usage leaked a shell line into the help text"
+grep -q '^REQUIRED PERMISSION' <<<"$help" || fail "usage dropped the permission paragraph"
+
 # ---- apply creates, with the queue rule and the default-branch condition -------------
 run apply acme/alpha >/dev/null
 grep -q '"merge_queue"' "$STATE/payload_acme_alpha" \
@@ -67,6 +73,15 @@ grep -q '"~DEFAULT_BRANCH"' "$STATE/payload_acme_alpha" \
   || fail "the apply payload does not target ~DEFAULT_BRANCH"
 grep -q '"merge_method": "SQUASH"' "$STATE/payload_acme_alpha" \
   || fail "the apply payload does not use the org's squash method"
+grep -q '"check_response_timeout_minutes": 60' "$STATE/payload_acme_alpha" \
+  || fail "the apply payload's default check timeout is not the documented 60 minutes"
+
+# ---- the queue parameters come from the named settings, not literals in the payload ---
+MQ_CHECK_TIMEOUT_MINUTES=90 MQ_MAX_ENTRIES_TO_BUILD=7 run apply acme/delta >/dev/null
+grep -q '"check_response_timeout_minutes": 90' "$STATE/payload_acme_delta" \
+  || fail "the check timeout is not read from MQ_CHECK_TIMEOUT_MINUTES"
+grep -q '"max_entries_to_build": 7' "$STATE/payload_acme_delta" \
+  || fail "the build fan-out is not read from MQ_MAX_ENTRIES_TO_BUILD"
 
 # ---- apply is IDEMPOTENT: the second run UPDATES, it does not stack a second ruleset --
 # The mock records the verbs it saw; an always-POST script (no id lookup, no update path)
@@ -96,4 +111,4 @@ fi
 run remove acme/alpha >/dev/null
 [[ -f "$STATE/rs_acme_alpha" ]] && fail "remove did not delete the ruleset"
 
-echo "merge-queue_test: OK (apply posts the merge_queue payload on ~DEFAULT_BRANCH with SQUASH; a second apply updates; verify passes on the applied state and FAILS on a missing ruleset and on one without the rule; remove deletes)"
+echo "merge-queue_test: OK (usage prints the header comment block and no shell line; apply posts the merge_queue payload on ~DEFAULT_BRANCH with SQUASH and the documented defaults, read from the named settings; a second apply updates; verify passes on the applied state and FAILS on a missing ruleset and on one without the rule; remove deletes)"

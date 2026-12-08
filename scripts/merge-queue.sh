@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# merge-queue.sh — the ONE owner of the per-repository MERGE QUEUE configuration
-# (opencharly/.github#405).
+# merge-queue.sh — the ONE owner of the per-repository MERGE QUEUE configuration.
 #
 # The queue is a REPOSITORY-level ruleset rule: an organization ruleset answers 422 for a
 # `merge_queue` rule, a repository ruleset accepts it. This script applies and verifies ONE
@@ -9,7 +8,7 @@
 # workflow, so nothing here duplicates them.
 #
 # The queue holds an armed PR until the required `validate / validate` runs green on the
-# QUEUE head (a `merge_group` run the required workflow now serves), which is what ends the
+# QUEUE head (a `merge_group` run the required workflow serves), which is what ends the
 # strict-up-to-date livelock: a PR is never BEHIND, because the queue re-runs the checks
 # against the current base for it.
 #
@@ -25,8 +24,22 @@ set -euo pipefail
 
 RULESET_NAME="merge queue"
 
-usage() {
-  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+# The queue's GitHub merge_queue parameters, named once. SQUASH is the org's landing
+# method; ALLGREEN merges only when every required check on the queue head is green;
+# the rest size the queue to the landing cadence — one hour of check time per entry,
+# five entries building and five merging in one batch, a single-entry minimum, and a
+# five-minute wait before a lone entry is merged on its own. Each is overridable for a
+# repository that needs another cadence.
+MQ_CHECK_TIMEOUT_MINUTES="${MQ_CHECK_TIMEOUT_MINUTES:-60}"
+MQ_GROUPING_STRATEGY="${MQ_GROUPING_STRATEGY:-ALLGREEN}"
+MQ_MAX_ENTRIES_TO_BUILD="${MQ_MAX_ENTRIES_TO_BUILD:-5}"
+MQ_MAX_ENTRIES_TO_MERGE="${MQ_MAX_ENTRIES_TO_MERGE:-5}"
+MQ_MERGE_METHOD="${MQ_MERGE_METHOD:-SQUASH}"
+MQ_MIN_ENTRIES_TO_MERGE="${MQ_MIN_ENTRIES_TO_MERGE:-1}"
+MQ_MIN_ENTRIES_MERGE_WAIT_MINUTES="${MQ_MIN_ENTRIES_MERGE_WAIT_MINUTES:-5}"
+
+usage() { # prints the header comment block, then exits 2
+  awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
   exit 2
 }
 
@@ -38,7 +51,7 @@ payload() {
   "enforcement": "active",
   "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
   "rules": [
-    {"type": "merge_queue", "parameters": {"check_response_timeout_minutes": 60, "grouping_strategy": "ALLGREEN", "max_entries_to_build": 5, "max_entries_to_merge": 5, "merge_method": "SQUASH", "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 5}}
+    {"type": "merge_queue", "parameters": {"check_response_timeout_minutes": $MQ_CHECK_TIMEOUT_MINUTES, "grouping_strategy": "$MQ_GROUPING_STRATEGY", "max_entries_to_build": $MQ_MAX_ENTRIES_TO_BUILD, "max_entries_to_merge": $MQ_MAX_ENTRIES_TO_MERGE, "merge_method": "$MQ_MERGE_METHOD", "min_entries_to_merge": $MQ_MIN_ENTRIES_TO_MERGE, "min_entries_to_merge_wait_minutes": $MQ_MIN_ENTRIES_MERGE_WAIT_MINUTES}}
   ]
 }
 JSON
