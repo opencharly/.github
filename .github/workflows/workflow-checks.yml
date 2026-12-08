@@ -42,15 +42,27 @@ jobs:
         run: |
           set -euo pipefail
           tools="$RUNNER_TEMP/workflow-lint"
-          mkdir -p "$tools"
-          curl -fsSL -o "$tools/jactionlint.tar.gz" \
-            "https://github.com/jdx/jactionlint/releases/download/v${JACTIONLINT_VERSION}/jactionlint_${JACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          echo "${JACTIONLINT_SHA256}  $tools/jactionlint.tar.gz" | sha256sum -c -
-          tar -xzf "$tools/jactionlint.tar.gz" -C "$tools" jactionlint
-          curl -fsSL -o "$tools/shellcheck.tar.gz" \
-            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz"
-          echo "${SHELLCHECK_SHA256}  $tools/shellcheck.tar.gz" | sha256sum -c -
-          tar -xzf "$tools/shellcheck.tar.gz" -C "$tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          cache="$HOME/.cache/charly/tools"
+          mkdir -p "$tools" "$cache"
+          # PERSISTENT TOOL CACHE (opencharly/.github#431): the runners are persistent and
+          # share HOME, but these two tarballs were fetched on every run. Each is verified
+          # against its PINNED sha256 on every use, cached under a version-keyed name, and
+          # installed by atomic rename; a corrupt or partial cache entry fails the check
+          # and is re-fetched, never used.
+          fetch_tool() {  # fetch_tool <url> <sha256> <cache-path>
+            if [ -f "$3" ] && echo "$2  $3" | sha256sum -c - >/dev/null 2>&1; then return 0; fi
+            curl -fsSL -o "$3.part.$$" "$1"
+            echo "$2  $3.part.$$" | sha256sum -c - >/dev/null
+            mv -f "$3.part.$$" "$3"
+          }
+          fetch_tool \
+            "https://github.com/jdx/jactionlint/releases/download/v${JACTIONLINT_VERSION}/jactionlint_${JACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            "$JACTIONLINT_SHA256" "$cache/jactionlint-${JACTIONLINT_VERSION}.tar.gz"
+          fetch_tool \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz" \
+            "$SHELLCHECK_SHA256" "$cache/shellcheck-${SHELLCHECK_VERSION}.tar.gz"
+          tar -xzf "$cache/jactionlint-${JACTIONLINT_VERSION}.tar.gz" -C "$tools" jactionlint
+          tar -xzf "$cache/shellcheck-${SHELLCHECK_VERSION}.tar.gz" -C "$tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           PATH="$tools:$PATH" jactionlint --version
           PATH="$tools:$PATH" jactionlint
       - name: "Run the image-build tag-derivation test (offline, extracted step text)"
