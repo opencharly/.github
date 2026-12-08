@@ -122,13 +122,32 @@ SWEEP_JOB="$(cat "$STATE/job.txt")"
 # not in this repository, so the tree under judgement cannot be checked out there.
 guard_count="$(awk '
   /^ *- name: (Check out the tree under judgement|Fetch the pinned contract|Fetch the org.s retired-records table|Set up Go \(the contract.s sweep is a Go command\)|Sweep the tree for withdrawn identifiers)$/ { in_step = 1; guarded = 0; next }
-  in_step && /^ *if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository$/ { guarded = 1; next }
+  in_step && /^ *if: (github\.event_name == .merge_group. \|\| )?github\.event\.pull_request\.head\.repo\.full_name == github\.repository$/ { guarded = 1; next }
   in_step && /^ *- name: / { if (guarded) n++; in_step = 0; guarded = 0; next }
   in_step && /^ *[a-z-]+:/ { if (guarded) { n++; in_step = 0; guarded = 0 } }
   END { print n + 0 }
 ' "$WF")"
 [[ "$guard_count" -eq 5 ]] \
   || fail "$guard_count of the arm's 5 steps carry the same-repository guard — a fork's head would break the checkout"
+
+# THE MERGE-QUEUE ENTRY IS VALIDATED LIKE A SAME-REPO PR (opencharly/.github#405): the
+# required caller must trigger on merge_group, and the reusable must derive the PR number
+# from the synthetic head_ref (gh-readonly-queue/<base>/pr-<N>-<sha>). Without both, an
+# armed PR joins a queue and waits forever on a required check that never runs.
+CALLER="$root/.github/workflows/org-wide-pr-validator-required.yml"
+mq_check() { # mq_check <caller-workflow> <reusable-workflow>
+  grep -q '^  merge_group:$' "$1" || { echo "the caller does not trigger on merge_group"; return 1; }
+  grep -q 'gh-readonly-queue' "$2" || { echo "the reusable does not derive a PR from a merge-group head_ref"; return 1; }
+  return 0
+}
+mq_check "$CALLER" "$WF" \
+  || fail "merge-group support missing: $(mq_check "$CALLER" "$WF")"
+# control: the same check over a caller with the trigger REMOVED must fail, so the check
+# has a red direction and is not a green no-op.
+grep -v '^  merge_group:$' "$CALLER" > "$STATE/caller-no-mq.yml"
+if mq_check "$STATE/caller-no-mq.yml" "$WF"; then
+  fail "control: merge-group check passed without the trigger — it cannot discriminate"
+fi
 
 # ---- the contract at that pin -----------------------------------------------------
 mkdir -p "$STATE/ws"
@@ -363,7 +382,7 @@ PY
   python3 - "$WF" "$CONTROLS/unguarded.yml" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-needle = "      - name: Sweep the tree for withdrawn identifiers\n        if: github.event.pull_request.head.repo.full_name == github.repository\n"
+needle = "      - name: Sweep the tree for withdrawn identifiers\n        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository\n"
 assert needle in text, "the shipped shape moved"
 open(sys.argv[2], "w", encoding="utf-8").write(text.replace(needle, "      - name: Sweep the tree for withdrawn identifiers\n", 1))
 PY

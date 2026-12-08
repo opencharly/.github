@@ -233,12 +233,19 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
         with:
           script: |
-            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
-              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
+            let num = process.env.PR_NUMBER ?? '';
+            if (!/^[0-9]+$/.test(num) && context.eventName === 'merge_group') {
+              // A merge-queue entry names its PR in the synthetic head_ref:
+              // gh-readonly-queue/<base>/pr-<N>-<sha>.
+              const m = /^gh-readonly-queue\/[^/]+\/pr-([0-9]+)-/.exec(context.payload.merge_group?.head_ref ?? '');
+              num = m ? m[1] : '';
+            }
+            if (!/^[0-9]+$/.test(num)) {
+              core.setFailed(`pr-number must be a number, got '${num}'`);
               return;
             }
             const { data: pr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
+              ...context.repo, pull_number: Number.parseInt(num, 10),
             });
             core.setOutput('head_sha', pr.head.sha);
             core.setOutput('head_ref', pr.head.ref);
@@ -309,7 +316,7 @@ jobs:
       # guard the org-wide caller carries, and it makes the sweep inert (rather
       # than broken) for a fork.
       - name: Check out the tree under judgement
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: ${{ github.repository }}
@@ -337,7 +344,7 @@ jobs:
       # same way, so the thing under test and the thing that runs are one
       # mechanism.
       - name: Fetch the pinned contract
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           # A RE-RUN MUST BE ABLE TO CLONE. `contract/` is a SIBLING of `repo/`, and
           # `actions/checkout` cleans only the directory it manages — so the previous
@@ -361,7 +368,7 @@ jobs:
       # table update is a change to the org's rules and takes effect when it
       # lands. Read without a credential, for the same reason as the contract.
       - name: Fetch the org's retired-records table
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           # Cleared for the same reason as `contract/` above: a sibling of `repo/`
           # that the checkout action does not own, so a second attempt finds the
@@ -371,7 +378,7 @@ jobs:
             https://github.com/opencharly/.github.git org-rules
 
       - name: Set up Go (the contract's sweep is a Go command)
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0, node24
         with:
           go-version-file: contract/go.mod
@@ -389,7 +396,7 @@ jobs:
           cache: false
 
       - name: Sweep the tree for withdrawn identifiers
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: contract
         run: |
           # WHY THE ORG'S TABLE IS CHOSEN PER REPOSITORY. The org's records table

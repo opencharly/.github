@@ -22,6 +22,10 @@ name: charly/pr-validator
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # A MERGE-QUEUE ENTRY is a synthetic branch (gh-readonly-queue/<base>/pr-<N>-<sha>): GitHub
+  # runs the required check again on that head, and the ruleset's merge_queue rule holds the
+  # entry until THIS context green-lights it. The reusable derives the PR number from the head_ref.
+  merge_group:
 
 # WHY NO `edited` HERE (the dotgithub#119 lesson, MEASURED). A REQUIRED workflow (the org
 # ruleset `workflows` rule) acts ONLY on the default push-driven pull_request types —
@@ -77,7 +81,9 @@ jobs:
     # untrusted — while running for every SAME-REPO PR regardless of whether the repo is a
     # fork of an upstream. A null head repo (a deleted fork) yields an absent `full_name`
     # and skips, the safe default.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # A merge-group head has no pull_request payload; the queue only ever carries same-repo PRs,
+    # so the entry is validated exactly like a same-repo PR.
+    if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       # contents: write — the reusable's `arm` job declares this scope (native auto-merge
       # arming), and a called workflow can hold no permission its caller does not also grant:
