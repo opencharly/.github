@@ -1,12 +1,94 @@
 name: Issue
-description: File an org-wide issue with exactly one category, one type and one basis, and optionally any number of requires.
+description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly one category, one type and one basis, and optionally any number of requires.
 title: "[issue] "
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        Every issue carries exactly one category, one type and one basis. It may also carry any number of requires. There is no fallback: if the evidence does not decide, improve the issue or split it.
+        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly one category, one type and one basis. It may also carry any number of requires. There is no fallback: if the evidence does not decide, improve the issue or split it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem statement — expected vs actual"
+      description: "What should happen and what does, with the command, its output and the revision, and what it blocks. The RCA record's first line (AGENTS.md C1)."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Problem statement — evidence (verified: commands with output, file:line, measurements)"
+      description: "The instrument's trace. Prose alone ('it seems to fail') is a hypothesis, which means the RCA is not finished."
+    validations:
+      required: true
+  - type: dropdown
+    id: classification
+    attributes:
+      label: "Problem statement — classification"
+      description: "A blocking finding blocks the filer's own progress, so the filer claims it at filing and fixes it; a non-blocking one is separable and left unclaimed."
+      options:
+        - "Blocking — it blocks the filer's own progress, so the filer claims it at filing and fixes it."
+        - "Non-blocking — genuinely separable; left unclaimed for a later session to pick up."
+    validations:
+      required: true
+  - type: textarea
+    id: mechanism
+    attributes:
+      label: "Root cause analysis — mechanism"
+      description: "The cause, and the test that showed it (AGENTS.md C1)."
+    validations:
+      required: true
+  - type: textarea
+    id: missed-control
+    attributes:
+      label: "Root cause analysis — missed control"
+      description: "The control that should have caught it, and why it did not fire."
+    validations:
+      required: true
+  - type: textarea
+    id: blast-radius
+    attributes:
+      label: "Root cause analysis — blast radius"
+      description: "Sibling code paths, other repos, every other text carrying the same claim, other sessions' work."
+    validations:
+      required: true
+  - type: textarea
+    id: root-fix
+    attributes:
+      label: "Root cause analysis — root fix"
+      description: "The fix at the mechanism and at the control — the candidate the spike proved."
+    validations:
+      required: true
+  - type: textarea
+    id: spike
+    attributes:
+      label: "Spike"
+      description: "Paste the C2 round with its commands, outputs and exit codes, or write 'none: <why>' for a finding nobody has started fixing."
+      value: |
+        **RCA claim:** <the cause, one sentence>
+        **Candidates spiked:** <each: the instrument, commands, output, exit code, works / fails>
+        **Winner:** <the candidate the diff implements, and why it beat the others — or "none worked">
+        **RCA verdict:** confirmed — <winner> works / refuted — no candidate works, RCA redone
+    validations:
+      required: true
+  - type: textarea
+    id: remedy
+    attributes:
+      label: "Remedy / files the remedy will touch"
+      description: "The primary action and the paths; the classifier uses these."
+    validations:
+      required: true
+  - type: input
+    id: cited
+    attributes:
+      label: "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)"
+      description: "What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none."
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ## Labels (applied by the label audit)
   - type: dropdown
     id: category
     attributes:
@@ -89,17 +171,3 @@ body:
         - requires:distro-ubuntu
     validations:
       required: false
-  - type: textarea
-    id: remedy
-    attributes:
-      label: Remedy / files the remedy will touch
-      description: The primary action and the paths; the classifier uses these.
-    validations:
-      required: true
-  - type: input
-    id: cited
-    attributes:
-      label: Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)
-      description: What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none.
-    validations:
-      required: true

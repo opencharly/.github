@@ -25,8 +25,13 @@ Canonical files:
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
   The sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
   verbs live in the ONE script; its offline mock-`gh` test is `scripts/labels-test.sh`. The
-  org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml` (five required fields plus
-  one optional multi-select; no static labels), which is the output of `labels.sh render`.
+  org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml`, the output of `labels.sh render`:
+  the C1/C2 record (Problem statement — expected vs actual, evidence, classification; Root cause
+  analysis — mechanism, missed control, blast radius, root fix; Spike with the C2 block; Remedy;
+  Cited) followed by the four label dropdowns, with no static labels. Because a form can choose a
+  label only by writing its answer into the body, `labels.sh audit --apply` removes the
+  Category/Type/Basis/Requires block from the body once those answers are labels, so a filed issue
+  never repeats its labels; a fenced `### ` heading is evidence and is never touched.
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
   (dry-run by default) and report missing-required, doubled-single-valued, forbidden and
   unknown labels
@@ -130,8 +135,10 @@ Canonical files:
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
   retire dry-run, render, verify-close, the decision/request classification, the
   cross-axis uniqueness refusal, migrate rename/backfill/dry-run/idempotence, the
-  retired-axis audit, and the optional multi-valued requires apply (many values allowed,
-  every selected value applied, --replace-axis refused).
+  retired-axis audit, the optional multi-valued requires apply (many values allowed,
+  every selected value applied, --replace-axis refused), and the form-answer strip (an
+  applied answer leaves the body, a fenced heading and the session footer survive, a
+  second run does not PATCH, and an incomplete or invalid answer is never stripped).
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and
   the settings).

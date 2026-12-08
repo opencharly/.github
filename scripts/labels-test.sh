@@ -23,6 +23,12 @@ record() { printf '%s\n' "$*" >> "$S/calls"; }
 case "$cmd" in
   api)
     case "$*" in
+      *"-X PATCH"*)
+        # The body PATCH carries the new body on stdin (`-F body=@-`).
+        cat > "$S/patched_body"
+        record "api $*"
+        printf '%s\n' "$*" >> "$S/patched"
+        exit 0 ;;
       *"-X POST"*|*"-X DELETE"*) record "api $*"; exit 0 ;;
     esac
     url=""; jqexpr=""
@@ -51,8 +57,10 @@ case "$cmd" in
       repos/opencharly/repo1/issues*labels=*)
         if [[ -f "$S/quota_migrate" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
         cat "$S/carriers" 2>/dev/null || : ;;
+      repos/opencharly/repo1/issues/19)
+        if [[ "$jqexpr" == *".body"* ]]; then [[ -f "$S/form_body_19" ]] && cat "$S/form_body_19" || printf ''; else printf 'category:runtime\ntype:fix\nbasis:behavior\nrequires:kvm\n'; fi ;;
       repos/opencharly/repo1/issues/[0-9]*)
-        printf 'category:runtime\ntype:fix\nbasis:behavior\n' ;;
+        if [[ "$jqexpr" == *".body"* ]]; then n="${url##*/}"; [[ -f "$S/body_$n" ]] && cat "$S/body_$n" || printf ''; else printf 'category:runtime\ntype:fix\nbasis:behavior\n'; fi ;;
       repos/opencharly/repo1/issues*)
         if [[ -f "$S/clean_issues" ]]; then
           if [[ "$jqexpr" == *".number"* && "$jqexpr" != *"@json"* ]]; then printf '20\n'
@@ -70,6 +78,7 @@ case "$cmd" in
           [[ -f "$S/retired_axis" ]] && printf '%s\n' '{"number":14,"title":"retired axis value","body":"### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n","labels":["category:runtime","type:design","basis:behavior"]}'
           [[ -f "$S/multi_requires" ]] && printf '%s\n' '{"number":17,"title":"two requires","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior"]}'
           [[ -f "$S/multi_requires_set" ]] && printf '%s\n' '{"number":18,"title":"requires already set","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior","requires:gpu-nvidia","requires:kvm"]}'
+          [[ -f "$S/form_body_19" ]] && jq -cn --arg b "$(cat "$S/form_body_19")" --argjson l "$(cat "$S/form_labels_19" 2>/dev/null || echo '[]')" '{number:19,title:"whole form",body:$b,labels:$l}'
         fi ;;
       repos/opencharly/repo1/pulls*)
         if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
@@ -330,10 +339,17 @@ grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named
 rm -f "$STATE/quota_pulls"
 echo "ok   audit --close-pass stops on a quota refusal"
 
-# 10. render emits the five required fields and the three closed sets.
+# 10. render emits the narrative fields then the four label dropdowns and the closed sets.
 capture render --out "$STATE/issue.yml"
 [[ $RC -eq 0 ]] || fail "render must succeed: $OUT"
-for f in category type basis remedy cited; do grep -q "id: $f" "$STATE/issue.yml" || fail "the form must require $f"; done
+for f in problem evidence classification mechanism missed-control blast-radius root-fix spike remedy cited category type basis requires; do
+  grep -q "^    id: $f$" "$STATE/issue.yml" || fail "the form must carry the field $f"
+done
+narr_last="$(grep -n '^    id: cited$' "$STATE/issue.yml" | cut -d: -f1)"
+axis_first="$(grep -n '^    id: category$' "$STATE/issue.yml" | cut -d: -f1)"
+[[ -n "$narr_last" && -n "$axis_first" && "$narr_last" -lt "$axis_first" ]] || fail "the label dropdowns must come after the narrative fields"
+grep -q '^        \*\*RCA claim:\*\*' "$STATE/issue.yml" || fail "the Spike field must be prefilled with the C2 block"
+grep -q '^        ## Labels (applied by the label audit)$' "$STATE/issue.yml" || fail "the form must head the label group"
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
 [[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
 [[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 5 ]] || fail "the form must offer 5 bases"
@@ -343,7 +359,7 @@ grep -q '^      multiple: true$' "$STATE/issue.yml" || fail "the requires dropdo
 grep -q '^      required: false$' "$STATE/issue.yml" || fail "the requires dropdown must be optional"
 grep -q 'any number of requires' "$STATE/issue.yml" || fail "the form must describe requires as optional and multi-valued"
 cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
-echo "ok   render emits the five fields and the closed sets, and the committed form is that output"
+echo "ok   render emits the narrative fields then the label dropdowns, and the committed form is that output"
 
 # 10b. the axes are the taxonomy's: a taxonomy whose form list and labels disagree is refused.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.good"
@@ -516,5 +532,89 @@ LABELS_REPOS=repo1 capture sync --dry-run
 [[ $RC -eq 0 ]] || fail "a LABELS_REPOS scope must succeed: $OUT"
 ! grep -q 'repo2' <<<"$OUT" || fail "LABELS_REPOS must exclude an unlisted repo: $OUT"
 echo "ok   LABELS_REPOS scopes the run to the named repos"
+
+# 15. audit --apply removes the form's label answers from the body once they are labels:
+# the narrative, a `### Category` inside a fenced evidence block and the session footer
+# survive; a second run with the labels present does not PATCH again; a read-only audit and
+# an invalid answer never strip.
+cat > "$STATE/form_body_19" <<'BODY'
+### Problem statement — expected vs actual
+
+expected A, actual B
+
+### Problem statement — evidence (verified: commands with output, file:line, measurements)
+
+```
+$ charly box build x
+### Category
+category:LEAK
+```
+
+### Spike
+
+none: reproduced above
+
+### Category
+
+category:runtime
+
+### Type
+
+type:fix
+
+### Basis
+
+basis:behavior
+
+### Requires
+
+requires:kvm
+
+*Agent: `t` · Test session `s`*
+*Assisted-by: Test Harness Test Model (fully tested and validated)*
+BODY
+cp "$STATE/form_body_19" "$STATE/form_body_orig"
+echo '[]' > "$STATE/form_labels_19"
+rm -f "$STATE/patched" "$STATE/patched_body"
+: > "$STATE/calls"
+capture audit --issue opencharly/repo1#19 --apply
+[[ $RC -eq 0 ]] || fail "audit --apply on a form issue must succeed (rc=$RC): $OUT"
+grep -q 'issue edit 19 -R opencharly/repo1 --add-label category:runtime' "$STATE/calls" || fail "the form's category must be applied: $STATE/calls"
+grep -q 'issue edit 19 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "the form's type must be applied: $STATE/calls"
+grep -q 'issue edit 19 -R opencharly/repo1 --add-label basis:behavior' "$STATE/calls" || fail "the form's basis must be applied: $STATE/calls"
+[[ -f "$STATE/patched" ]] || fail "the applied answers must be removed from the body"
+grep -q '^### Problem statement — expected vs actual$' "$STATE/patched_body" || fail "the problem statement must survive the strip"
+grep -qx 'category:LEAK' "$STATE/patched_body" || fail "a fenced ### Category block is evidence and must survive"
+! grep -qx 'category:runtime' "$STATE/patched_body" || fail "an applied answer must leave the body"
+! grep -qx '^### Type$' "$STATE/patched_body" || fail "an applied heading must leave the body"
+! grep -qx '^### Requires$' "$STATE/patched_body" || fail "the requires heading must leave the body"
+[[ "$(grep -c '^### Category$' "$STATE/patched_body")" -eq 1 ]] || fail "only the fenced ### Category may remain"
+grep -q '^\*Agent: ' "$STATE/patched_body" || fail "the session footer must survive the strip"
+grep -q '^\*Assisted-by: ' "$STATE/patched_body" || fail "the Assisted-by line must survive the strip"
+echo "ok   audit --apply removes the label answers it applied; the narrative, fenced evidence and footer survive"
+
+cp "$STATE/patched_body" "$STATE/form_body_19"
+printf '%s\n' '["category:runtime","type:fix","basis:behavior","requires:kvm"]' > "$STATE/form_labels_19"
+rm -f "$STATE/patched" "$STATE/patched_body"
+capture audit --issue opencharly/repo1#19 --apply
+[[ $RC -eq 0 ]] || fail "the second audit must succeed (rc=$RC): $OUT"
+[[ ! -f "$STATE/patched" ]] || fail "a fully labelled, stripped issue must not be PATCHed again"
+echo "ok   a second audit applies nothing and does not PATCH the body"
+
+cp "$STATE/form_body_orig" "$STATE/form_body_19"
+echo '[]' > "$STATE/form_labels_19"
+rm -f "$STATE/patched" "$STATE/patched_body"
+capture audit --issue opencharly/repo1#19
+[[ ! -f "$STATE/patched" ]] || fail "a read-only audit must never PATCH the body"
+echo "ok   audit without --apply never strips"
+
+cp "$STATE/form_body_orig" "$STATE/form_body_19"
+sed -i 's/^basis:behavior$/basis:design/' "$STATE/form_body_19"
+printf '%s\n' '["category:runtime","type:fix"]' > "$STATE/form_labels_19"
+rm -f "$STATE/patched" "$STATE/patched_body"
+capture audit --issue opencharly/repo1#19 --apply
+[[ ! -f "$STATE/patched" ]] || fail "an invalid axis answer must leave the body intact"
+echo "ok   an invalid axis answer is never stripped"
+rm -f "$STATE/form_body_19" "$STATE/form_body_orig" "$STATE/form_labels_19" "$STATE/patched" "$STATE/patched_body"
 
 echo "PASS: the label taxonomy tool syncs, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"

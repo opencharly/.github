@@ -12,6 +12,8 @@
 #   bash scripts/labels.sh sync       [--org] [--repo <name>]... [--repos "<a b>"] [--dry-run]
 #   bash scripts/labels.sh audit      [--org] [--repo ...] [--state open|closed|all] [--issue <owner/repo#N>] [--apply]
 #                                     [--strict] [--json] [--close-pass] [--dry-run]
+#                                     (--apply also removes the form's Category/Type/Basis/Requires block
+#                                      from an issue's body once the answers are labels)
 #   bash scripts/labels.sh classify   [--org] [--repo ...] [--state open] [--out FILE]
 #   bash scripts/labels.sh apply      --from FILE [--dry-run] [--replace-axis AXIS]...
 #   bash scripts/labels.sh migrate    [--from OLD --to NEW | --all] [--org] [--repo ...] [--repos "..."] [--dry-run]
@@ -253,22 +255,57 @@ propose_type() {
 }
 
 # form_value <body> <heading> — the strict first value after `### <heading>`; empty if
-# absent. The issue form is the source; free text is never read as an answer.
+# absent. The issue form is the source; free text is never read as an answer. A heading
+# quoted inside a ``` fence is evidence (a pasted log), never an answer.
 form_value() {
   awk -v h="### $2" '
-    $0 == h { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && $0 == h { inb = 1; next }
+    inb {
+      if (!fence && $0 ~ /^[[:space:]]*$/) next
+      print
+      exit
+    }
   ' <<<"$1"
 }
 
 # form_values <body> <heading> — every answer value of a multi-select field. GitHub renders a
 # `multiple: true` dropdown comma-separated on ONE line; split on commas and newlines, and
 # stop at the next `### ` heading so an empty optional answer does not leak the next field.
+# A heading inside a ``` fence is evidence, not the next field.
 form_values() {
   awk -v h="### $2" '
-    $0 == h { inb=1; next }
-    inb && /^### / { exit }
-    inb { print }
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && $0 == h { inb=1; next }
+    inb && !fence && /^### / { exit }
+    inb && !fence { print }
   ' <<<"$1" | tr -d '\r' | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | sed '/^$/d'
+}
+
+# form_has_axis_answers <body> — true when an UNFENCED heading is exactly one of the four
+# label answers. A `### Category` quoted inside a ``` block is evidence, never an answer.
+form_has_axis_answers() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && ($0 == "### Category" || $0 == "### Type" || $0 == "### Basis" || $0 == "### Requires") { found = 1; exit }
+    END { exit found ? 0 : 1 }
+  ' <<<"$1"
+}
+
+# strip_axis_answers <body> — drop the form's label answers once the audit has applied them
+# as labels. Each block runs from its exact `### Category|Type|Basis|Requires` heading to the
+# next heading or the session footer; a heading inside a ``` fence is content and survives.
+# Idempotent: a body with no such heading prints unchanged.
+strip_axis_answers() {
+  awk '
+    function axis(h) { return h == "### Category" || h == "### Type" || h == "### Basis" || h == "### Requires" }
+    function footer(h) { return h ~ /^\*(Agent|Assisted-by): / }
+    /^[[:space:]]*```/ { fence = !fence }
+    !fence && axis($0) { skip = 1; next }
+    skip && !fence && (footer($0) || $0 ~ /^#{1,6}[[:space:]]/) { skip = 0 }
+    skip { next }
+    { print }
+  ' <<<"$1"
 }
 
 # ---------------------------------------------------------------------------
@@ -354,9 +391,9 @@ cmd_sync() {
 # ---------------------------------------------------------------------------
 cmd_audit() {
   local state=open apply=0 strict=0 json=0 close_pass=0 ignore_retired=0 allow="" repo rc out out2 line cls
-  local number title body l
+  local number title body newbody l
   local only_item="" only_repo="" only_num=""
-  local issues=0 findings=0 missing=0 multi=0 forbidden=0 unknown_n=0 applied=0 failed=0
+  local issues=0 findings=0 missing=0 multi=0 forbidden=0 unknown_n=0 applied=0 stripped=0 failed=0
   while (($#)); do
     case "$1" in
       --org) ;;
@@ -411,6 +448,7 @@ cmd_audit() {
       title="$(jq -r '.title' <<<"$line")"
       body="$(jq -r '.body // ""' <<<"$line")"
       local -a axl=() unknown=() bad=()
+      local applied_here=0
       while IFS= read -r l; do
         [[ -z "$l" ]] && continue
         local pref hit=0
@@ -445,7 +483,7 @@ cmd_audit() {
               if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
                 gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
                 case $rc in
-                  0) axl+=("$v"); n=1; applied=$((applied + 1)) ;;
+                  0) axl+=("$v"); n=1; applied=$((applied + 1)); applied_here=$((applied_here + 1)) ;;
                   5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
                   4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $v at $repo#$number"; stop=1; break ;;
                   *) failed=$((failed + 1)); warn "apply failed: $repo#$number $v" ;;
@@ -465,7 +503,7 @@ cmd_audit() {
             if [[ ${#adds[@]} -gt 0 ]]; then
               gh_call out2 issue edit "$number" -R "$ORG/$repo" "${adds[@]}"; rc=$?
               case $rc in
-                0) for v in "${add_values[@]}"; do axl+=("$v"); n=$((n + 1)); applied=$((applied + 1)); done ;;
+                0) for v in "${add_values[@]}"; do axl+=("$v"); n=$((n + 1)); applied=$((applied + 1)); applied_here=$((applied_here + 1)); done ;;
                 5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
                 4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED applying $ax at $repo#$number"; stop=1; break ;;
                 *) failed=$((failed + 1)); warn "apply failed: $repo#$number $ax" ;;
@@ -476,6 +514,33 @@ cmd_audit() {
         [[ $n -eq 0 ]] && grep -qxF "$ax" <<<"$required_axes" && miss=$((miss + 1))
         [[ $single -eq 1 && $n -gt 1 ]] && mult=$((mult + 1))
       done <<<"$axes"
+      # The form's label answers are now labels. Remove them from the body so a filed issue
+      # never repeats what its labels say — but only when THIS run applied one (no mass
+      # rewrite of historical issues) and every axis is complete and valid (the strip is
+      # lossy: the label becomes the only record).
+      if [[ $stop -eq 0 && $apply -eq 1 && $applied_here -gt 0 && $miss -eq 0 && $mult -eq 0 && ${#bad[@]} -eq 0 && ${#unknown[@]} -eq 0 ]] && form_has_axis_answers "$body"; then
+        newbody="$(strip_axis_answers "$body")"
+        if [[ "$newbody" != "$body" ]]; then
+          gh_call out2 api "repos/$ORG/$repo/issues/$number" --jq '.body // ""'; rc=$?
+          case $rc in
+            0)
+              if [[ "$out2" != "$body" ]]; then
+                warn "strip skipped at $repo#$number — the body changed during the audit"
+              else
+                printf '%s' "$newbody" | gh_call out2 api -X PATCH "repos/$ORG/$repo/issues/$number" -F body=@- --silent; rc=$?
+                case $rc in
+                  0) stripped=$((stripped + 1)) ;;
+                  5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
+                  4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED stripping $repo#$number"; stop=1 ;;
+                  *) failed=$((failed + 1)); warn "body strip failed: $repo#$number" ;;
+                esac
+              fi ;;
+            4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); warn "API RATE LIMITED reading $repo#$number"; stop=1 ;;
+            5) die "audit: permission denied reading $repo#$number — the token needs issues: read" ;;
+            *) warn "strip skipped at $repo#$number — cannot re-read the body" ;;
+          esac
+        fi
+      fi
       [[ $stop -eq 1 ]] && break
       if [[ $miss -gt 0 || $mult -gt 0 || ${#bad[@]} -gt 0 || ${#unknown[@]} -gt 0 ]]; then
         findings=$((findings + 1))
@@ -528,7 +593,7 @@ cmd_audit() {
       done <<<"$merged"
     done <<<"$rows"
   fi
-  say "audit: repos=$(printf '%s\n' "$rows" | sed '/^$/d' | wc -l) issues=$issues findings=$findings missing=$missing multi=$multi forbidden=$forbidden unknown=$unknown_n applied=$applied failed=$failed"
+  say "audit: repos=$(printf '%s\n' "$rows" | sed '/^$/d' | wc -l) issues=$issues findings=$findings missing=$missing multi=$multi forbidden=$forbidden unknown=$unknown_n applied=$applied stripped=$stripped failed=$failed"
   [[ ${#L_UNEVAL[@]} -gt 0 ]] && { say "  NOT EVALUATED (${#L_UNEVAL[@]}): ${L_UNEVAL[*]}"; say "  retry with : LABELS_REPOS=\"${L_UNEVAL[*]}\" bash scripts/labels.sh audit --state $state"; exit 1; }
   [[ $failed -eq 0 ]] || exit 1
   [[ $strict -eq 1 && $findings -gt 0 ]] && exit 1
@@ -913,23 +978,56 @@ cmd_render() {
   mkdir -p "$(dirname "$out")"
   # The required axes read "one category, one type and one basis"; an optional multi axis
   # is named separately so the form never claims exactly one.
-  local axes_phrase optional_phrase
+  local axes_phrase optional_phrase labels_section
   axes_phrase="$(spec_axes | while IFS= read -r a; do
       [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == true ]] && printf 'one %s\n' "$a"
     done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   optional_phrase="$(spec_axes | while IFS= read -r a; do
       [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == false ]] && printf 'any number of %s\n' "$a"
     done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
+  labels_section="$(jq -r '.issue_form.labels_section' "$SPEC")"
   {
     printf 'name: Issue\n'
-    printf 'description: File an org-wide issue with exactly %s%s.\n' "$axes_phrase" "${optional_phrase:+, and optionally $optional_phrase}"
+    printf 'description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly %s%s.\n' "$axes_phrase" "${optional_phrase:+, and optionally $optional_phrase}"
     printf 'title: "[issue] "\n'
     printf 'labels: []\n'
     printf 'body:\n'
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
-    printf '        Every issue carries exactly %s.%s There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase" "${optional_phrase:+ It may also carry $optional_phrase.}"
+    printf '        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly %s.%s There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase" "${optional_phrase:+ It may also carry $optional_phrase.}"
+    # The narrative fields, in the taxonomy's order: the Problem statement, the Root cause
+    # analysis, the Spike, then the Remedy and the citation. GitHub submits a field's label as
+    # its `### ` heading and drops every markdown block, so the group lives in the label.
+    local field id kind required
+    while IFS= read -r field; do
+      id="$(jq -r '.id' <<<"$field")"
+      kind="$(jq -r '.kind' <<<"$field")"
+      required="$(jq -r '.required' <<<"$field")"
+      printf '  - type: %s\n' "$kind"
+      printf '    id: %s\n' "$id"
+      printf '    attributes:\n'
+      # @json gives a YAML double-quoted scalar: the headings carry `: ` and the options may
+      # carry `**`, both of which break an unquoted plain scalar.
+      printf '      label: %s\n' "$(jq -r '.label|@json' <<<"$field")"
+      printf '      description: %s\n' "$(jq -r '.description // ""|@json' <<<"$field")"
+      if [[ "$kind" == dropdown ]]; then
+        printf '      options:\n'
+        jq -r '.options[] | "        - " + (.|@json)' <<<"$field"
+      fi
+      if jq -e 'has("value_lines")' <<<"$field" >/dev/null; then
+        printf '      value: |\n'
+        jq -r '.value_lines[]' <<<"$field" | sed 's/^/        /'
+      fi
+      printf '    validations:\n'
+      printf '      required: %s\n' "$required"
+    done < <(jq -c '.issue_form.fields[]' "$SPEC")
+    # The label axes LAST: their answers are the labels, and an applied answer is removed from
+    # the body by `audit --apply`, so a filed issue never repeats its labels.
+    printf '  - type: markdown\n'
+    printf '    attributes:\n'
+    printf '      value: |\n'
+    printf '        ## %s\n' "$labels_section"
     # One dropdown per declared axis, in the taxonomy's order: a new axis is a taxonomy edit.
     local axis
     while IFS= read -r axis; do
@@ -944,20 +1042,6 @@ cmd_render() {
       printf '    validations:\n'
       printf '      required: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .required' "$SPEC")"
     done < <(spec_axes)
-    printf '  - type: textarea\n'
-    printf '    id: remedy\n'
-    printf '    attributes:\n'
-    printf '      label: Remedy / files the remedy will touch\n'
-    printf '      description: The primary action and the paths; the classifier uses these.\n'
-    printf '    validations:\n'
-    printf '      required: true\n'
-    printf '  - type: input\n'
-    printf '    id: cited\n'
-    printf '    attributes:\n'
-    printf '      label: Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n'
-    printf '      description: What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none.\n'
-    printf '    validations:\n'
-    printf '      required: true\n'
   } > "$out"
   say "render: wrote $out"
 }
