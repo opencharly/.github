@@ -137,6 +137,26 @@ jobs:
             id=$(python3 -c 'import json;print(json.load(open("/tmp/c.json"))["id"])' 2>/dev/null)
             [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/issues/comments/$id" >/dev/null 2>&1 || true
           else echo "SPIKE-C comment: FAILED $(head -1 /tmp/c.err)"; fi
+      - name: SPIKE probe D — shape C token, OTHER repo, -F body=@- (the script's exact call)
+        env:
+          GH_TOKEN: ${{ steps.sp_c.outputs.token }}
+        run: |
+          printf 'spike-D cross-repo %s\n' "$(date -u +%FT%TZ)" > /tmp/d.body
+          if gh api -X POST "repos/opencharly/spike-app-token/issues/1/comments" -F body=@- </tmp/d.body >/tmp/d.json 2>/tmp/d.err; then
+            echo "SPIKE-D cross-repo comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/d.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/spike-app-token/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-D cross-repo comment: FAILED $(head -1 /tmp/d.err)"; fi
+      - name: SPIKE probe E — shape B (full) token, OTHER repo
+        env:
+          GH_TOKEN: ${{ steps.sp_b.outputs.token }}
+        run: |
+          printf 'spike-E cross-repo %s\n' "$(date -u +%FT%TZ)" > /tmp/e.body
+          if gh api -X POST "repos/opencharly/spike-app-token/issues/1/comments" -F body=@- </tmp/e.body >/tmp/e.json 2>/tmp/e.err; then
+            echo "SPIKE-E cross-repo comment: OK"
+            id=$(python3 -c 'import json;print(json.load(open("/tmp/e.json"))["id"])' 2>/dev/null)
+            [ -n "$id" ] && gh api -X DELETE "repos/opencharly/spike-app-token/issues/comments/$id" >/dev/null 2>&1 || true
+          else echo "SPIKE-E cross-repo comment: FAILED $(head -1 /tmp/e.err)"; fi
       # ---- end SPIKE
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
