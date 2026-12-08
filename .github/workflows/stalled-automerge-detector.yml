@@ -39,8 +39,11 @@
 # session's GitHub watcher wakes on another account's comment, so the comment wakes the PR's owner.
 #
 # REQUIRED APP PERMISSION: `pull_requests: read` and `issues: write` (org-wide; a PR comment is an
-# issue comment). The `charly-auto-merge` App's installation already carries both
-# (`pull_requests: write`, `issues: write`), so no new grant is introduced.
+# issue comment). The `charly-auto-merge` App's installation carries both, so no new grant is
+# introduced, and the token carries the INSTALLATION's own permissions: a `permission-*` subset is
+# refused on an established repository's issues, so it cannot deliver the alarm. Before the scan the
+# channel is PROVEN with a canary comment on another established repository's anchor issue, so a
+# delivery failure is itself an alarm rather than silence.
 #
 # THE RUN IS ALSO RED, deliberately: exit 1 when anything is stalled, exit 0 when nothing is, and
 # exit 2 when the query itself failed or a stalled PR could not be told — a detector that reports
@@ -56,28 +59,36 @@ on:
     - cron: "*/30 * * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   detect:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      # The alarm channel's FALLBACK: when the app token cannot write, the detector says so on
+      # this repository's canary issue with the workflow's own token, so a broken alarm is never
+      # silence.
+      issues: write
     # The job's ceiling (opencharly/.github#338): the slowest of 18 successful runs took 18 min
     # start to finish; 30 leaves headroom and still frees a hung runner.
     timeout-minutes: 30
     steps:
       - name: Create bot token (charly-auto-merge App)
         id: app
+        # The alarm token carries the installation's own permissions: a `permission-*` subset is
+        # refused on an established repository's issues, which is where the comments go.
+        # jactionlint ignore=github-app
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          # The org secret is the App ID; `client-id` takes the OAuth client id instead.
+          # jactionlint ignore=deprecated-action-input
+          app-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
           # The detector scans every repository and comments org-wide, so this token is org-wide.
           # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-pull-requests: read
-          permission-issues: write
+
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
@@ -86,10 +97,33 @@ jobs:
       - name: Self-test the selection rule
         run: bash scripts/check-stalled-automerge.sh --self-test
 
-      # The four shapes this alarm reads: ARMED + BEHIND, ARMED + DIRTY, THE REQUIRED CHECK NEVER
-      # RESOLVED (#186) and ARMED + GREEN + CLEAN past the landing bound (#309). The self-test drives
-      # one fixture per class, the POISON pair (an older cancelled run beside a newer success, which
-      # keeps a PR blocked forever), class 4's near-misses and the comment dedupe.
+      # THE ALARM'S OWN CHANNEL IS PROVEN BEFORE IT IS TRUSTED: a delivery failure is otherwise
+      # indistinguishable from "nothing stalled" except by reading a red run's log. The canary posts
+      # a marker comment on ANOTHER ESTABLISHED repository's anchor issue and deletes it again — the
+      # capability the alarm needs. When the canary cannot write, the diagnosis goes to this
+      # repository's canary issue with the WORKFLOW's own token (the fallback channel) and the run
+      # exits 2, so an alarm that cannot speak still says so.
+      - name: Prove the alarm channel (canary write on opencharly/opencharly#1641)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          anchor="opencharly/opencharly#1641"
+          body="<!-- stalled-automerge-canary --> alarm channel canary $(date -u +%FT%TZ)"
+          ok=1
+          id=$(GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X POST "repos/${anchor%#*}/issues/${anchor##*#}/comments" -f body="$body" --jq .id 2>/dev/null) || ok=0
+          if [ "$ok" = 1 ]; then
+            GH_TOKEN="${{ steps.app.outputs.token }}" gh api -X DELETE "repos/${anchor%#*}/issues/comments/$id" >/dev/null 2>&1 || ok=0
+          fi
+          if [ "$ok" = 1 ]; then
+            echo "alarm channel proven: the app token posted and removed a canary comment on $anchor"
+            exit 0
+          fi
+          echo "ALARM CHANNEL BROKEN: the app token cannot write to $anchor — no stalled PR outside this repo can be told" >&2
+          gh api -X POST "repos/${{ github.repository }}/issues/409/comments" -f body="**Alarm channel broken** ($(date -u +%FT%TZ)): the alarm token could not post its canary to $anchor, so the stalled-automerge detector cannot reach owners outside this repository. opencharly/.github#408." >/dev/null 2>&1 \
+            || echo "the fallback comment failed too: the alarm is silent" >&2
+          exit 2
+
       - name: Detect silently stalled PRs org-wide and comment on each (BEHIND / DIRTY / non-resolving check / green-but-unmerged)
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
