@@ -61,8 +61,20 @@ ruleset_id() { # ruleset_id <owner/repo> ; prints the id or nothing
   gh api "repos/$1/rulesets" --jq ".[] | select(.name == \"$RULESET_NAME\") | .id" 2>/dev/null || true
 }
 
+# AN EMPTY REPOSITORY CANNOT CARRY THE RULE: ~DEFAULT_BRANCH names a ref that does not exist
+# there, so GitHub refuses the payload. That is a named condition to SKIP — the repository is
+# not yet a landing target — never a refusal to swallow: a repository WITH branches that
+# refuses the payload still fails the batch.
+has_branches() { # has_branches <owner/repo> ; true when it has at least one branch
+  [[ "$(gh api "repos/$1/branches" --jq length 2>/dev/null)" != "0" ]]
+}
+
 apply_one() {
   local repo="$1" id
+  if ! has_branches "$repo"; then
+    echo "apply $repo: SKIPPED — the repository has no branches, so a ~DEFAULT_BRANCH rule cannot exist yet"
+    return 0
+  fi
   id="$(ruleset_id "$repo")"
   if [[ -n "$id" ]]; then
     gh api --method PUT "repos/$repo/rulesets/$id" --input <(payload) --jq .id >/dev/null
@@ -75,6 +87,10 @@ apply_one() {
 
 verify_one() { # verify_one <owner/repo> ; exit 1 (via the caller's counter) on a miss
   local repo="$1" id
+  if ! has_branches "$repo"; then
+    echo "verify $repo: SKIPPED — the repository has no branches, so it cannot carry the rule yet"
+    return 0
+  fi
   id="$(ruleset_id "$repo")"
   if [[ -z "$id" ]]; then
     echo "verify $repo: FAIL — no '$RULESET_NAME' ruleset" >&2
