@@ -1,3 +1,3 @@
-module github.com/opencharly/.github/selftest/go
+module github.com/opencharly/selftest-go
 
 go 1.26.0

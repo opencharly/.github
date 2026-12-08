@@ -2,8 +2,8 @@
 # the REAL reusable workflow. It proves the gate executes (toolchain, gofmt, vet, test) on a
 # tree that would fail it if any step were broken — the reusable workflow's own boundary.
 #
-# workflow_dispatch only: the reusable it calls lives on main, so this control runs after the
-# shared workflow has landed; it is not a per-PR check of this repository.
+# It calls the workflow by LOCAL PATH, so it runs on every push of this repository and tests
+# the exact file in that commit, before and after merge alike.
 name: plugin-go-selftest
 
 on:
@@ -19,9 +19,6 @@ permissions:
 
 jobs:
   gate:
-    # The control runs where the shared workflow exists: a push to main. On any other
-    # branch the reusable it calls is not on the default branch yet, so the job skips.
-    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/plugin-go.yml
     with:
       working-directory: .github/selftest/go
