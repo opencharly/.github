@@ -1728,8 +1728,15 @@ jobs:
           if [ ! -x "$BIN" ] || ! "$BIN" version 2>/dev/null | grep -qF "$VER"; then
             D="${{ runner.temp }}/golangci-lint-$VER"
             mkdir -p "$D" "$TOOLS/golangci-lint-$VER"
-            curl -fsSL -o "$D/lint.tar.gz" \
-              "https://github.com/golangci/golangci-lint/releases/download/v$VER/golangci-lint-$VER-linux-amd64.tar.gz"
+            BASE="https://github.com/golangci/golangci-lint/releases/download/v$VER"
+            curl -fsSL -o "$D/lint.tar.gz" "$BASE/golangci-lint-$VER-linux-amd64.tar.gz"
+            # The tarball is verified against the release's own checksums file BEFORE its
+            # binary enters the cache; a cached binary is then re-verified by its `version`
+            # output on every hit.
+            curl -fsSL -o "$D/sums.txt" "$BASE/golangci-lint-$VER-checksums.txt"
+            WANT_SHA="$(awk -v f="golangci-lint-$VER-linux-amd64.tar.gz" '$2==f {print $1}' "$D/sums.txt")"
+            [ -n "$WANT_SHA" ] || { echo "::error::no checksum for golangci-lint $VER in $BASE/golangci-lint-$VER-checksums.txt"; exit 1; }
+            echo "$WANT_SHA  $D/lint.tar.gz" | sha256sum -c -
             tar -xzf "$D/lint.tar.gz" -C "$D"
             cp "$D/golangci-lint-$VER-linux-amd64/golangci-lint" "$BIN.part.$$"
             chmod +x "$BIN.part.$$"
