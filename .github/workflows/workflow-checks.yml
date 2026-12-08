@@ -44,11 +44,10 @@ jobs:
           tools="$RUNNER_TEMP/workflow-lint"
           cache="$HOME/.cache/charly/tools"
           mkdir -p "$tools" "$cache"
-          # PERSISTENT TOOL CACHE (opencharly/.github#431): the runners are persistent and
-          # share HOME, but these two tarballs were fetched on every run. Each is verified
-          # against its PINNED sha256 on every use, cached under a version-keyed name, and
-          # installed by atomic rename; a corrupt or partial cache entry fails the check
-          # and is re-fetched, never used.
+          # PERSISTENT TOOL CACHE: the runners are persistent and share HOME. Each tarball
+          # is verified against its PINNED sha256 on every use, cached under a
+          # version-keyed name, and installed by atomic rename; a corrupt or partial cache
+          # entry fails the check and is discarded rather than used.
           fetch_tool() {  # fetch_tool <url> <sha256> <cache-path>
             if [ -f "$3" ] && echo "$2  $3" | sha256sum -c - >/dev/null 2>&1; then return 0; fi
             curl -fsSL -o "$3.part.$$" "$1"

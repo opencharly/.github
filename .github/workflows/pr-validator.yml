@@ -519,15 +519,12 @@ jobs:
           D="${{ runner.temp }}/charly-$TAG"; mkdir -p "$D/bin" "$D/plugins"
           # ---- PERSISTENT, DIGEST-VERIFIED RELEASE CACHE -----------------------
           # The runner VMs are persistent and share a writable HOME across their four
-          # listeners, yet this step downloaded into runner.temp (wiped per job), so
-          # every validate job re-fetched the 40 MB binary and the 100 MB bundle
-          # (measured 37 s, job 147803513501). The cache is keyed by the PIN TAG and
-          # anchored on the asset digest GitHub publishes: a hit is used ONLY when the
-          # file's sha256 equals that digest, so a partial, corrupted, wrong-version or
-          # locally-tampered entry is a MISS and takes the unchanged download path.
-          # The bundle is still EXTRACTED into this job's own runner.temp dir, which is
-          # what keeps the stale-plugin crash that motivated the per-run dir from coming
-          # back; only the network transfer is removed.
+          # listeners. This cache is keyed by the PIN TAG and anchored on the digest GitHub
+          # publishes for each release asset: a cached file is used ONLY when its sha256
+          # equals that digest, so a partial, corrupted, wrong-version or locally altered
+          # entry is a MISS and takes the unchanged download path. The bundle is still
+          # EXTRACTED into this job's own runner.temp dir — a per-job plugin tree is what
+          # keeps a stale plugin binary in $HOME out of the gate.
           CACHE_ROOT="${CHARLY_RELEASE_CACHE:-$HOME/.cache/charly/releases}"
           CACHE="$CACHE_ROOT/$TAG"
           BIN_CACHE="$CACHE/charly-linux-amd64"
@@ -1722,11 +1719,10 @@ jobs:
           # is public, so the fetch is tokenless (the same reason ensure-charly curls
           # rather than using gh).
           VER="${GOLANGCI_LINT_VERSION#v}"
-          # PERSISTENT TOOL CACHE, keyed by the pinned version (opencharly/.github#431).
-          # The runner VMs are persistent and share HOME, yet this step downloaded and
-          # extracted the linter on every run. The binary is verified by its own `version`
-          # output on a hit, and installed by ATOMIC RENAME, so two co-tenant jobs can never
-          # observe a half-written binary — the "Text file busy" class of #425.
+          # PERSISTENT TOOL CACHE, keyed by the pinned version. The runner VMs are
+          # persistent and share HOME. A hit is verified by the binary's own `version`
+          # output; the install is an ATOMIC RENAME, so two co-tenant jobs can never
+          # observe a half-written binary (the "Text file busy" failure).
           TOOLS="$HOME/.cache/charly/tools"
           BIN="$TOOLS/golangci-lint-$VER/golangci-lint"
           if [ ! -x "$BIN" ] || ! "$BIN" version 2>/dev/null | grep -qF "$VER"; then
