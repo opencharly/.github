@@ -32,11 +32,13 @@ gh() {
       if [[ -f "$STATE/rs_${repo//\//_}" ]]; then printf '%s\n' 11; fi ;;
     "POST "*"/rulesets")
       local repo="${path#repos/}"; repo="${repo%/rulesets}"
+      printf 'POST\n' >>"$STATE/calls_${repo//\//_}"
       cat "$input" >"$STATE/payload_${repo//\//_}"
       printf 'present\n' >"$STATE/rs_${repo//\//_}"
       printf '%s\n' 11 ;;
     "PUT "*"/rulesets/11")
       local repo="${path#repos/}"; repo="${repo%/rulesets/11}"
+      printf 'PUT\n' >>"$STATE/calls_${repo//\//_}"
       cat "$input" >"$STATE/payload_${repo//\//_}"
       printf '%s\n' 11 ;;
     "GET "*"/rulesets/11")
@@ -66,10 +68,13 @@ grep -q '"~DEFAULT_BRANCH"' "$STATE/payload_acme_alpha" \
 grep -q '"merge_method": "SQUASH"' "$STATE/payload_acme_alpha" \
   || fail "the apply payload does not use the org's squash method"
 
-# ---- apply is IDEMPOTENT: a second run updates, it does not stack a second ruleset ---
+# ---- apply is IDEMPOTENT: the second run UPDATES, it does not stack a second ruleset --
+# The mock records the verbs it saw; an always-POST script (no id lookup, no update path)
+# would leave two POST lines here and be caught.
 run apply acme/alpha >/dev/null
-[[ "$(grep -c merge_queue "$STATE/payload_acme_alpha")" -ge 1 ]] \
-  || fail "the update payload lost the merge_queue rule"
+[[ "$(printf '%s' "$(cat "$STATE/calls_acme_alpha" 2>/dev/null)" | tr -d '\n')" = "POSTPUT" ]] \
+  || fail "idempotence: the second apply did not UPDATE (verbs seen: $(tr '\n' ' ' <"$STATE/calls_acme_alpha" 2>/dev/null))"
+grep -q '"merge_queue"' "$STATE/payload_acme_alpha" || fail "the update payload lost the merge_queue rule"
 
 # ---- verify passes on the applied state ---------------------------------------------
 run verify acme/alpha >/dev/null \
