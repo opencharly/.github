@@ -16,7 +16,7 @@ on:
   workflow_call:
     inputs:
       format:
-        description: "charly generate-packages --formats value: deb | rpm | archlinux."
+        description: "charly release-package --formats value: deb | rpm | archlinux."
         type: string
       base-image:
         description: The container image that assembles and install-tests the repository.
@@ -228,7 +228,7 @@ jobs:
                 deb) dest="pool/main/c/charly" ;;
                 *) dest="repo/$arch" ;;
               esac
-              charly generate-packages \
+              charly release-package \
                 --candy charly-candy-charly.yml \
                 --binary bin/charly-$arch \
                 --plugins plugins/$arch \
