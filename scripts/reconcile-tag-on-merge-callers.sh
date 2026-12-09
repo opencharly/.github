@@ -8,8 +8,9 @@
 # immutable Node 24 commit; the distributed copies were never swept. Nothing bound a copy to
 # the template. This script is that binding.  See opencharly/.github#192.
 #
-#   verify  (default, READ-ONLY, idempotent) — report every repo's caller state.
-#   --apply                                  — PUT canonical content where it DIFFERS.
+#   verify  (READ-ONLY, idempotent) — report every repo's caller state. This is the script's
+#   ONLY mode: a caller change lands as a pull request through the validator and the merge
+#   queue, never as a write from this tool.
 #
 # TWO ORTHOGONAL QUESTIONS, reported as two columns (one merged number read as `0` on the
 # question that matters):
@@ -123,43 +124,12 @@ fetch_caller() {
 
 show_how() { diff <(norm "$1") <(norm "$2") | grep -E '^[<>]' | head -4 | sed 's/^/        /' || true; }
 
-# write_caller <repo> <default> <body> <existing-sha|""> <birth:0|1> <pin> <prose>
-# ONE commit via the contents API, then a read-back. A BIRTH (the file did not exist) is
-# the initial install, so it is NOT tagged; an UPDATE is tagged, because a head left
-# untagged leaves a hole in the one-tag-per-landing record (#294).
-write_caller() {
-  local repo="$1" default="$2" body="$3" sha="$4" birth="$5" pin="$6" prose="$7" resp commit_sha tag
-  if [[ -n "$sha" ]]; then
-    resp="$(gh api --method PUT "repos/$ORG/$repo/contents/$CALLER_PATH" \
-      -f message="ci: reconcile the tag-on-merge caller with the canonical template (opencharly/.github#192)" \
-      -f content="$(printf '%s' "$body" | base64 -w0)" -f sha="$sha" -f branch="$default")"
-  else
-    resp="$(gh api --method PUT "repos/$ORG/$repo/contents/$CALLER_PATH" \
-      -f message="ci: install the canonical tag-on-merge caller (opencharly/.github#320)" \
-      -f content="$(printf '%s' "$body" | base64 -w0)" -f branch="$default")"
-  fi
-  commit_sha="$(printf '%s' "$resp" | jq -r '.commit.sha // empty')"
-  [[ -n "$commit_sha" ]] || { echo "  NO COMMIT SHA RETURNED — cannot tag it: $repo" >&2; exit 1; }
-  [[ "$(fetch_caller "$repo" "$default")" == "$body" ]] || { echo "  READ-BACK FAILED: $repo" >&2; exit 1; }
-  if [[ "$birth" == 1 ]]; then
-    echo "  installed on $default (birth commit — initial install): $repo"
-    return 0
-  fi
-  tag="$(calver_at "$ORG" "$repo" "$commit_sha")" || { echo "  CANNOT DERIVE A CALVER: $repo" >&2; exit 1; }
-  if ! gh api "repos/$ORG/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
-    gh api --method POST "repos/$ORG/$repo/git/refs" \
-      -f ref="refs/tags/$tag" -f sha="$commit_sha" >/dev/null \
-      || { echo "  TAG CREATE FAILED ($tag): $repo" >&2; exit 1; }
-  fi
-  echo "  reconciled (pin=$pin prose=$prose) at $tag on $default: $repo"
-}
 
-# The allow-list exists because a distribution is one commit on each repo's default branch:
-# it can be PILOTED on a named few and read back before it reaches the rest.
+# The allow-list narrows the report to a named few repos; empty means every discovered repo.
 # `.github/workflows/reconcile-tag-on-merge-callers.yml` exposes it as its `repos` input.
 main() {
   local mode="${1:-verify}"
-  case "$mode" in verify|--apply) ;; *) echo "usage: $0 [verify|--apply]" >&2; exit 2 ;; esac
+  case "$mode" in verify) ;; *) echo "usage: $0 verify (read-only)" >&2; exit 2 ;; esac
   [[ -f "$TEMPLATE" ]] || { echo "missing canonical template: $TEMPLATE" >&2; exit 1; }
   local canonical; canonical="$(cat "$TEMPLATE")"
   local blob; blob="$(git -C "$HERE/.." rev-parse HEAD:.github/workflows/tag-on-merge-dispatcher.yml 2>/dev/null || true)"
@@ -182,10 +152,10 @@ main() {
   dotgithub_sha="$(gh api "repos/$ORG/${SOURCE_REPO:-.github}/commits/main" --jq .sha 2>/dev/null || true)"
   [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned copy is left UNCHANGED (skipped)" >&2
 
-  local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0 installed=0
+  local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0
   local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
   local -A DEFAULTS=()
-  local repo default content pin prose refk want sha
+  local repo default content pin prose refk
   while IFS=$'\t' read -r repo default; do
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
@@ -201,22 +171,10 @@ main() {
     content="$(fetch_caller "$repo" "$default")"
     pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
     refk="$(ref_state "$content" "$dotgithub_sha")"
-    want="$(want_content "$content" "$canonical" "$dotgithub_sha")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }
     [[ "$pin" == pinned  && "$prose" == identical ]] && neither=$((neither+1))
-    if [[ "$mode" == "--apply" ]]; then
-      case "$(plan_action "$content" "$canonical" "$dotgithub_sha")" in
-        install)
-          write_caller "$repo" "$default" "$want" "" 1 "" ""
-          installed=$((installed+1)) ;;
-        replace)
-          sha="$(gh api "repos/$ORG/$repo/contents/$CALLER_PATH?ref=$default" --jq .sha)"
-          write_caller "$repo" "$default" "$want" "$sha" 0 "$pin" "$prose" ;;
-        noop) ;;
-      esac
-    fi
   done <<<"$rows"
 
   echo "reconcile-tag-on-merge-callers: mode=$mode scope=$SCOPE"
@@ -235,7 +193,6 @@ main() {
   echo "    prose-drifted                 : $prose_drift"
   echo "  BOTH (mutable pin AND drifted prose) : $both"
   echo "  NEITHER (pinned pin AND canonical prose) : $neither"
-  echo "  installed on a fork (birth)  : $installed"
   echo
   if [[ "$SCOPE" == forks ]]; then
     local arch
@@ -256,10 +213,10 @@ main() {
     show_how "$canonical" "$(fetch_caller "$repo" "${DEFAULTS[$repo]:-main}")"
   done
   for repo in "${L_ABSENT[@]+"${L_ABSENT[@]}"}"; do echo "  [caller-absent] $repo"; done
-  if [[ "$mode" != "--apply" && $((m_pin+prose_drift+a_caller)) -gt 0 ]]; then
+  if (( m_pin + prose_drift + a_caller > 0 )); then
     echo
-    echo "  (read-only run — nothing written. --apply INSTALLS an absent caller and brings every"
-    echo "   DIFFERING caller to canonical, in every scope; the scope selects the population.)"
+    echo "  (read-only. Drift is reported as debt; a caller change lands by pull request through"
+    echo "   the validator and the merge queue. The scope selects the population.)"
   fi
 }
 if [[ "${1:-}" == "--source-only" ]]; then return 0 2>/dev/null || exit 0; fi

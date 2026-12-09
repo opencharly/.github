@@ -46,11 +46,11 @@ Canonical files:
   redundant per-repo validator stubs. The fork scope deletes a fork's copy on the
   fork's DEFAULT branch; the default scope stays `discover_repos`, so widening it
   would delete the installed fork callers.
-- `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=targets|forks`) — brings every
-  repo's tag-on-merge caller to canonical: an absent caller is INSTALLED and a copy
-  that differs is REPLACED, in both scopes (one caller rule, one sweep), on the repo's
-  default branch; a copy that pins the reusable to a SHA keeps that policy with the
-  CURRENT sha. The scope selects the population, never a different caller policy.
+- `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=targets|forks`) — REPORTS every
+  repo's tag-on-merge caller against the canonical template; it is read-only. A caller
+  change lands as a pull request through the validator and the merge queue, never from
+  this tool; the shim's interface is frozen and `check-caller-permissions.py` proves a
+  template matches the reusable's declaration. The scope selects the population only.
 - `scripts/sync-forks.sh` + `.github/workflows/sync-forks.yml` — fast-forwards a
   fork from its upstream with the App token (the ruleset bypass actor), because
   org ruleset B's `workflows` rule blocks a user-token `gh repo sync` (#179). It
