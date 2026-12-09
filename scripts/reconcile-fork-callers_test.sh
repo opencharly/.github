@@ -25,9 +25,12 @@ cp "$root/scripts/lib-org.sh" "$STATE/repo/scripts/"
 CANON="$STATE/repo/.github/workflows/tag-on-merge-dispatcher.yml"
 DG_SHA="1111111111111111111111111111111111111111"
 BLOB_FORKB="2222222222222222222222222222222222222222"
+BLOB_BETA="5555555555555555555555555555555555555555"
 
 cp "$CANON" "$STATE/caller_fork-b"
 sed -i "s#tag-on-merge\.yml@main#tag-on-merge.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#" "$STATE/caller_fork-b"
+cp "$CANON" "$STATE/caller_beta"
+sed -i "s#tag-on-merge\.yml@main#tag-on-merge.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#" "$STATE/caller_beta"
 
 gh() {
   [[ "$1" == api ]] || return 90
@@ -54,9 +57,9 @@ gh() {
 
   case "$path" in
     orgs/fixture/repos?per_page=*)
-      printf 'alpha\tfalse\tfalse\tmain\nfork-a\tfalse\ttrue\tstable\nfork-b\tfalse\ttrue\tmain\n'; return 0 ;;
+      printf 'alpha\tfalse\tfalse\tmain\nbeta\tfalse\tfalse\tmain\nfork-a\tfalse\ttrue\tstable\nfork-b\tfalse\ttrue\tmain\n'; return 0 ;;
     orgs/fixture)
-      printf '3\n'; return 0 ;;
+      printf '4\n'; return 0 ;;
     repos/fixture/.github/commits/main)
       printf '%s\n' "$DG_SHA"; return 0 ;;
     repos/fixture/*/contents/.github/workflows/tag-on-merge.yml\?ref=*)
@@ -64,7 +67,7 @@ gh() {
       local st="$STATE/caller_$repo"
       if [[ ! -f "$st" ]]; then echo "gh: Not Found" >&2; return 1; fi
       if [[ "$jqexpr" == .sha ]]; then
-        [[ "$repo" == fork-b ]] && printf '%s\n' "$BLOB_FORKB" || printf '3333333333333333333333333333333333333333\n'
+        case "$repo" in fork-b) printf '%s\n' "$BLOB_FORKB" ;; beta) printf '%s\n' "$BLOB_BETA" ;; *) printf '3333333333333333333333333333333333333333\n' ;; esac
         return 0
       fi
       base64 -w0 <"$st"; return 0 ;;
@@ -75,6 +78,9 @@ gh() {
       if [[ "$repo" == fork-a || "$repo" == alpha ]]; then
         [[ -z "$want_sha" ]] || { echo "gh: an install must not send sha" >&2; return 1; }
         printf 'PUT %s branch=%s install\n' "$repo" "$want_branch" >>"$STATE/transcript"
+      elif [[ "$repo" == beta ]]; then
+        [[ "$want_sha" == "$BLOB_BETA" ]] || { echo "gh: beta's update must send its blob sha" >&2; return 1; }
+        printf 'PUT %s branch=%s sha=%s\n' "$repo" "$want_branch" "$want_sha" >>"$STATE/transcript"
       else
         [[ "$want_sha" == "$BLOB_FORKB" ]] || { echo "gh: update must send the blob sha" >&2; return 1; }
         printf 'PUT %s branch=%s sha=%s\n' "$repo" "$want_branch" "$want_sha" >>"$STATE/transcript"
@@ -91,7 +97,7 @@ gh() {
   echo "mock gh: unhandled: $*" >&2; return 97
 }
 export -f gh
-export STATE DG_SHA BLOB_FORKB
+export STATE DG_SHA BLOB_FORKB BLOB_BETA
 
 run() { # run <scope> <mode> [allow-list]
   SCOPE="$1" RECONCILE_REPOS="${3:-}" OPENCHARLY_ORG=fixture \
@@ -127,6 +133,13 @@ run targets --apply 'alpha' >"$STATE/tout" 2>"$STATE/terr" || { cat "$STATE/terr
 grep -qE 'installed on (main|stable|master) \(birth commit' "$STATE/tout" || { cat "$STATE/tout" >&2; fail "the targets scope must install an absent caller"; }
 run targets verify 'alpha' >"$STATE/tvout" 2>"$STATE/tverr" || { cat "$STATE/tverr" >&2; fail "targets verify failed"; }
 grep -q 'caller-absent                 : 0' "$STATE/tvout" || { cat "$STATE/tvout" >&2; fail "no caller may be absent after the targets install"; }
+
+# 5c: a TARGETS-scope copy that PINS the reusable to a SHA keeps that policy — the update
+#     renders the CURRENT dotgithub sha in a non-fork repo too.
+: >"$STATE/transcript"
+run targets --apply 'beta' >"$STATE/sout" 2>"$STATE/serr" || { cat "$STATE/serr" >&2; fail "targets SHA-pin apply failed"; }
+grep -q 'PUT beta branch=main sha='"$BLOB_BETA" "$STATE/transcript" || { cat "$STATE/transcript" >&2; fail "a targets-scope SHA-pinned copy must be updated with its blob sha"; }
+grep -q "tag-on-merge.yml@$DG_SHA" "$STATE/caller_beta" || fail "a targets-scope SHA pin must be BUMPED to the current opencharly/.github main sha"
 
 # PURE: ref_state / render_canonical / filter_fork_rows
 source "$STATE/repo/scripts/reconcile-tag-on-merge-callers.sh" --source-only
