@@ -133,8 +133,7 @@ Canonical files:
   exercises the function `main` calls (its URL, its marker, its failure path), so a defect in the
   seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
-  disposition, because a warning in a touched file is the cutover's own output (the `job.workflow_sha`
-  expression that could never resolve was admitted as pre-existing before it was cured).
+  disposition, because a warning in a touched file is the cutover's own output.
 - The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
   comment states what the code IS, and the incident history lives in the PR body.
   `scripts/check-comment-present-state.py` fails a new comment that narrates an incident,

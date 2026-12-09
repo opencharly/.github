@@ -71,9 +71,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     permissions:
-      # The reusable `tag-on-merge` job declares `pull-requests: write` for the post-run enqueue
-      # (opencharly/.github#448); a caller cannot grant less than a called job needs.
-      pull-requests: write
+      pull-requests: read
     # The probe's own bound is 20 minutes; the job's ceiling sits just above it.
     timeout-minutes: 25
     steps:
@@ -123,7 +121,9 @@ jobs:
     needs: wait-for-merge
     permissions:
       contents: write
-      pull-requests: read
+      # The called job enqueues an armed PASS into the merge queue (opencharly/.github#448);
+      # a caller cannot grant less than a called job declares.
+      pull-requests: write
     # Callers track the main branch ON PURPOSE: a merge to the tagger is every repo's tagger.
     # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/tag-on-merge.yml@main
