@@ -80,6 +80,7 @@ NON_RESOLVING='["CANCELLED","TIMED_OUT","STALE","STARTUP_FAILURE","ACTION_REQUIR
 # measured PASS->merge bound is 7m41s (opencharly/.github#309); the umbrella watcher's LANDING wake
 # uses the same 10.
 LAND_MIN="${LAND_MIN:-10}"
+QUEUE_GRACE="${QUEUE_GRACE:-10}"
 
 # The marker that keys a stall comment to its (class, head), so a scan never comments twice.
 MARKER_PREFIX="stalled-automerge"
@@ -92,6 +93,7 @@ query() {
 	cat <<GRAPHQL
 { search(query: "org:${ORG} is:pr is:open", type: ISSUE, first: 100) {
     nodes { ... on PullRequest { number repository { nameWithOwner } headRefOid autoMergeRequest { enabledAt } mergeStateStatus
+      mergeQueueEntry { state enqueuedAt headCommit { oid } }
       comments(last: 30) { nodes { body } }
       statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } } } } } } } }
 GRAPHQL
@@ -124,6 +126,72 @@ select_stalled() {
     | ("<!-- \($marker):\($hit[0]):\($pr.headRefOid // "") -->") as $key
     | ([ (($pr.comments // {}).nodes // [])[] | select((.body // "") | contains($key)) ] | length > 0) as $done
     | "\($pr | pr_name)\t\($hit[0])\t\($hit[1])\t\($pr.headRefOid // "")\t\(if $done then "yes" else "no" end)"'
+}
+
+# select_queued_empty is the SECOND pure filter: a merge-queue entry that has sat at
+# AWAITING_CHECKS past the grace while its synthetic head carries no required run at all
+# (opencharly/.github#439). The zero-run read is one REST call per hit, so this filter is pure and
+# narrows first. Prints "<owner>/<repo>#<n>\t<entry-head-oid>\t<commented>".
+select_queued_empty() {
+	jq -r --argjson grace "${QUEUE_GRACE}" --argjson now "${NOW:-$(date +%s)}" --arg marker "${MARKER_PREFIX}" '
+    def pr_name: "\(.repository.nameWithOwner)#\(.number)";
+    def epoch: (try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null);
+    .data.search.nodes[]
+    | . as $pr
+    | ($pr.mergeQueueEntry // null) as $e
+    | select($e != null and $e.state == "AWAITING_CHECKS" and ($e.headCommit.oid // "") != "")
+    | (($e.enqueuedAt // "") | epoch) as $at
+    | select($at != null and ($now - $at) >= ($grace * 60))
+    | ("<!-- \($marker):QUEUE-EMPTY:\($e.headCommit.oid) -->") as $key
+    | ([ (($pr.comments // {}).nodes // [])[] | select((.body // "") | contains($key)) ] | length > 0) as $done
+    | "\($pr | pr_name)\t\($e.headCommit.oid)\t\(if $done then "yes" else "no" end)"'
+}
+
+# queued_is_empty reads the entry head's latest check runs: true when they are ZERO (the run-less
+# entry), false when a run exists, and it fails loud when the read itself fails (an unreadable head
+# is never reported as healthy).
+queued_is_empty() { # <owner/repo> <entry-head-oid>
+	local raw n
+	raw="$(gh api "repos/$1/commits/$2/check-runs?filter=latest" 2>/dev/null </dev/null)" \
+		|| { echo "check-stalled-automerge: could not read the entry head's check-runs for $1@$2" >&2; return 2; }
+	n="$(printf '%s' "${raw}" | jq -r '.total_count' 2>/dev/null)" \
+		|| { echo "check-stalled-automerge: unparsable check-runs reply for $1@$2" >&2; return 2; }
+	[[ "${n}" =~ ^[0-9]+$ ]] || { echo "check-stalled-automerge: the check-runs reply for $1@$2 carries no numeric total_count" >&2; return 2; }
+	[[ "${n}" == "0" ]]
+}
+
+# scan_queued is the WIRED class-5 path: it filters, reads each candidate's entry head, and posts
+# the alarm comment. Extracted so the self-test drives the same packing and POST that main runs.
+scan_queued() { # <org reply>; returns 2 when an alarm could not be posted
+	local qpr qoid qdone qbody
+	while IFS=$'\t' read -r qpr qoid qdone; do
+		[[ -z "${qpr}" ]] && continue
+		[[ "${qdone}" == "yes" ]] && continue
+		local rc=0
+		queued_is_empty "${qpr%#*}" "${qoid}" || rc=$?
+		[[ "${rc}" == "1" ]] && continue          # a healthy head (runs exist)
+		[[ "${rc}" != "0" ]] && return 2          # an unreadable/unparsable head is NEVER skipped
+		report_queued_empty "${qpr}" "${qoid}"
+		qbody="$(queued_comment_body "${qoid}")"
+		printf '%s' "${qbody}" | gh api -X POST "repos/${qpr%#*}/issues/${qpr##*#}/comments" -F body=@- >/dev/null || {
+			echo "check-stalled-automerge: a run-less queue entry could not be told — the alarm did not reach ${qpr}" >&2
+			return 2
+		}
+	done < <(printf '%s' "$1" | select_queued_empty)
+}
+
+# queued_comment_body is the posted alarm: the class, the entry head, and the ONE action.
+queued_comment_body() { # <entry-head-oid>
+	printf '<!-- %s:QUEUE-EMPTY:%s -->\n' "${MARKER_PREFIX}" "$1"
+	printf '**Queue entry is run-less**, not slow: the synthetic head `%s` has ZERO check-runs past %sm.\n\n' "$1" "${QUEUE_GRACE}"
+	printf '**The ONE action:** dequeue and re-enqueue once (`dequeuePullRequest` then `enqueuePullRequest`); a re-enqueue produces a fresh synthetic head, and on the measured case the next entry ran normally. If it drops or hangs again, RCA the dispatch on opencharly/.github#439.\n'
+}
+
+# report_queued_empty prints the alarm line for one class-5 hit; the caller has already proven the
+# entry head has zero check-runs.
+report_queued_empty() {
+	local pr="$1" oid="$2"
+	echo "${pr}  QUEUE-EMPTY  queue entry AWAITING_CHECKS past ${QUEUE_GRACE}m, its synthetic head ${oid:0:12} has ZERO check-runs — dequeue and re-enqueue ONCE (the sanctioned mechanism); if it drops again, RCA the dispatch (opencharly/.github#439)"
 }
 
 # report_stalled prints each stalled PR WITH the remedy for its class, one line per PR. Extracted from
@@ -283,6 +351,25 @@ run_self_test() {
 	expect "LANDING near-misses" "$landing_near" ''
 	expect "a PR already carrying its (class, head) marker" "$commented" $'opencharly/sdk#591\tLANDING\tarmed 25m ago, CLEAN, validate / validate green\t9d13c40bc9c5b2c6499f2247278e48d4c330797b\tyes'
 	expect "an OLD head's marker does not count for the new head" "$commented_old_head" $'opencharly/sdk#591\tLANDING\tarmed 25m ago, CLEAN, validate / validate green\t5c8d08fdf44ca1b54b001bbfcfae2187adf12b1a\tno'
+	# CLASS 5 — opencharly/.github#439: an entry at AWAITING_CHECKS past the grace whose synthetic
+	# head has zero runs. Near-misses: inside the grace, a non-AWAITING state, no headCommit, and an
+	# entry already carrying its marker.
+	local queued='{"data":{"search":{"nodes":[
+		{"number":598,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c30b0bf7","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"380991f83d3100147a02ad0956deddec7e72e908"}},"comments":{"nodes":[]}},
+		{"number":21,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"a","updatedAt":"2026-12-02T11:55:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T11:55:00Z","headCommit":{"oid":"aaa"}},"comments":{"nodes":[]}},
+		{"number":22,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"b","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"MERGEABLE","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"bbb"}},"comments":{"nodes":[]}},
+		{"number":23,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":null},"comments":{"nodes":[]}},
+		{"number":24,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"d","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"ccc"}},"comments":{"nodes":[{"body":"x <!-- stalled-automerge:QUEUE-EMPTY:ccc --> y"}]}}]}}}'
+	expectq() { # expectq <label> <fixture> <expected output>
+		local got; got="$(printf '%s' "$2" | select_queued_empty)"
+		if [[ "$got" != "$3" ]]; then
+			echo "self-test: $1: expected [${3}] got [${got}]" >&2
+			failed=1
+		fi
+	}
+	expectq "an entry past the grace with zero runs" "$queued" $'opencharly/spec#598\t380991f83d3100147a02ad0956deddec7e72e908\tno\nopencharly/spec#24\tccc\tyes'
+	line="$(report_queued_empty opencharly/spec#598 380991f83d3100147a02ad0956deddec7e72e908)"
+	[[ "$line" == *"QUEUE-EMPTY"* && "$line" == *"dequeue and re-enqueue ONCE"* ]] || { echo "self-test: the QUEUE-EMPTY report lost its class or remedy; got: ${line}" >&2; failed=1; }
 
 	# The STALLED BRANCH is the detector's actual product: the exit code says something is wrong, and
 	# these lines say WHICH class it is and what to do. A live scan that took the exit-0 branch proves
@@ -324,6 +411,10 @@ run_self_test() {
 	cat >"${stubdir}/gh" <<'STUB'
 #!/usr/bin/env bash
 { printf 'ARGS %s\n' "$*"; cat; printf '\nEND\n'; } >>"$GH_STUB_CALLS"
+case "$*" in
+  *issues/*comments*) exit "${GH_STUB_POST_EXIT:-${GH_STUB_EXIT:-0}}" ;;
+esac
+[ -n "${GH_STUB_STDOUT:-}" ] && printf '%s\n' "${GH_STUB_STDOUT}"
 exit "${GH_STUB_EXIT:-0}"
 STUB
 	chmod +x "${stubdir}/gh"
@@ -337,6 +428,47 @@ STUB
 	if grep -q 'charly/issues/1369' "${calls}"; then echo "self-test: an already-told PR was posted again" >&2; failed=1; fi
 	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 comment_stalled "${lines}" 2>/dev/null; then
 		echo "self-test: a failed post did not make comment_stalled fail" >&2; failed=1
+	fi
+	# THE WIRED CLASS-5 PATH, offline: scan_queued on the fixture posts ONE alarm to the entry's PR
+	# with the marker, and fails loud when the post fails. This is the packing/POST main runs.
+	line="$(PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' scan_queued "$(printf '%s' "$queued")")"
+	[[ "$line" == *"QUEUE-EMPTY"* ]] || { echo "self-test: scan_queued printed no alarm line; got: ${line}" >&2; failed=1; }
+	grep -q '^ARGS api -X POST repos/opencharly/spec/issues/598/comments -F body=@-$' "${calls}" \
+		|| { echo "self-test: scan_queued posted to the wrong URL; calls: $(cat "${calls}")" >&2; failed=1; }
+	grep -q 'stalled-automerge:QUEUE-EMPTY:380991f83d3100147a02ad0956deddec7e72e908' "${calls}" \
+		|| { echo "self-test: the queued alarm body lost its marker" >&2; failed=1; }
+	grep -q 'dequeue and re-enqueue once' "${calls}" \
+		|| { echo "self-test: the queued alarm body lost its one action" >&2; failed=1; }
+	# The POST failure itself: the read SUCCEEDS (STDOUT set), only the comment POST fails; the
+	# branch is proven by BOTH its exit code and its own message, so removing the handler fails here.
+	local pout prc
+	set +e
+	pout="$(PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' GH_STUB_POST_EXIT=1 scan_queued "$(printf '%s' "$queued")" 2>&1)"
+	prc=$?
+	set -e
+	[[ "${prc}" == "2" ]] || { echo "self-test: a failed queued alarm post must return 2; got rc=${prc}" >&2; failed=1; }
+	[[ "${pout}" == *"could not be told"* ]] || { echo "self-test: the post-failure handler's own message is missing; got: ${pout}" >&2; failed=1; }
+
+	# THE ZERO-RUN READ, offline: an entry head with zero runs is the class-5 alarm; a head with
+	# runs is healthy; an unreadable head fails loud (never reported healthy).
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' queued_is_empty opencharly/spec 380991f8 \
+		|| { echo "self-test: a zero-run entry head must be class-5" >&2; failed=1; }
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":2}' queued_is_empty opencharly/spec 380991f8 \
+		&& { echo "self-test: a head WITH runs must not be class-5" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: an unreadable head must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":"abc"}' queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: a non-numeric total_count must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{}' queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: a missing total_count must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
+	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 scan_queued "$(printf '%s' "$queued")" </dev/null >/dev/null 2>&1; then
+		echo "self-test: scan_queued skipped an unreadable entry head instead of failing" >&2; failed=1
 	fi
 	rm -rf "${stubdir}"
 
@@ -352,6 +484,9 @@ main() {
 		echo "check-stalled-automerge: could not query the org — refusing to report 'nothing stalled' from a failed read" >&2
 		return 2
 	fi
+
+	# CLASS 5 — a queue entry whose synthetic head has received no required run (opencharly/.github#439).
+	if ! scan_queued "$reply"; then return 2; fi
 
 	local stalled
 	stalled="$(printf '%s' "$reply" | select_stalled)"
