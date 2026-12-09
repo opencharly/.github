@@ -48,7 +48,7 @@ ISSUE_REASON = re.compile(r"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d{2,}")
 CAUSAL = re.compile(r"\b(because|since|reason|justif)", re.IGNORECASE)
 
 
-def comment_text(path: str, line: str) -> str:
+def comment_text(line: str) -> str:
     s = line.strip()
     if s.startswith("#") and not s.startswith("#!"):
         return s
@@ -61,7 +61,7 @@ def scan_file(root: str, rel: str):
     hits = []
     with open(os.path.join(root, rel), encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
-            body = comment_text(rel, line)
+            body = comment_text(line)
             if not body:
                 continue
             for cls, pats in CLASSES.items():
