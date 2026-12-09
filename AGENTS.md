@@ -130,11 +130,12 @@ Canonical files:
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
   step and fails when the bundle is not supplied.
 - The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
-  comment states what the code IS, and the incident history lives in the PR body. A new
-  comment that narrates an incident, uses a history verb or gives an issue number as the
-  reason fails `scripts/check-comment-present-state.py`, a step in `workflow-checks.yml`
-  with its own self-test; its baseline (`scripts/comment-present-state-baseline.json`) is a
-  hit count per file that only counts DOWN in the change that removes mentions.
+  comment states what the code IS, and the incident history lives in the PR body.
+  `scripts/check-comment-present-state.py` fails a new comment that narrates an incident,
+  uses a history frame from its class list, or gives an issue number as the reason; a step
+  of `workflow-checks.yml` runs it with its self-test, and its baseline
+  (`scripts/comment-present-state-baseline.json`) is a hit count per file that only counts
+  DOWN in the change that removes mentions.
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota and permission classes, audit findings, the
