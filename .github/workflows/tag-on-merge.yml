@@ -265,7 +265,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: opencharly/.github
-          ref: ${{ job.workflow_sha }}
+          ref: ${{ github.workflow_sha }}
           path: .org-stall-detector
           sparse-checkout: scripts/check-stalled-automerge.sh
           sparse-checkout-cone-mode: false
