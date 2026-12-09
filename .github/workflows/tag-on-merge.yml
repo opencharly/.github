@@ -259,17 +259,18 @@ jobs:
       # nothing for 20 h), so it never ran during opencharly/opencharly#1398's 40-minute BEHIND stall.
       # This run is delivered by the one proven trigger (workflow_run on the validator), so the scan
       # rides it: one org-wide GraphQL read, and ONE comment per newly stalled (class, head), which
-      # wakes the owner's GitHub watcher. The script is checked out at THIS reusable's own commit
-      # (job.workflow_sha), never a moving ref. `continue-on-error`: another repository's stall
-      # must never redden or block THIS repository's tagging; the scheduled detector stays the red
-      # backstop.
-      - name: Check out the stall detector at this workflow's own commit
+      # wakes the owner's GitHub watcher. The script is checked out at the reusable's own default
+      # branch — the ref every caller names — because a `workflow_run` event carries no
+      # `github.workflow_sha`, so a checkout pinned to it resolves an empty ref and fails.
+      # `continue-on-error`: another repository's stall must never redden or block THIS
+      # repository's tagging; the scheduled detector stays the red backstop.
+      - name: Check out the stall detector at the reusable's default branch
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
         with:
           repository: opencharly/.github
-          ref: ${{ github.workflow_sha }}
+          ref: main
           path: .org-stall-detector
           sparse-checkout: scripts/check-stalled-automerge.sh
           sparse-checkout-cone-mode: false
@@ -298,8 +299,10 @@ jobs:
       # base branch takes the armed PR. One action per PASSed PR of the completed validator run.
       # The enqueue's write scope comes from the App, not GITHUB_TOKEN: a job-level
       # `pull-requests: write` here would exceed the dispatcher caller's grant and fail every
-      # installed caller at startup. Repo-scoped (no `owner:`) — the enqueue touches one repository.
-      - name: Create the enqueue token (GitHub App, this repository, pull-requests write)
+      # installed caller at startup. The token is minted from the ORG installation (the same one
+      # the detector token uses), because a repository-scoped installation token is refused when
+      # the App is not installed on that repository.
+      - name: Create the enqueue token (GitHub App, org installation, pull-requests + merge-queues write)
         id: token-enqueue
         if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
         continue-on-error: true
@@ -307,21 +310,30 @@ jobs:
         with:
           client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # jactionlint ignore=github-app
+          owner: ${{ github.repository_owner }}
           permission-contents: read
           permission-pull-requests: write
           # The mutation is a merge-queue action, and the App carries this scope too; a scoped
           # installation token holds only the scopes requested here.
           permission-merge-queues: write
 
+      # A token that could not be minted leaves the PR un-enqueued with no red check anywhere, so
+      # the failure is named in the log; the step above is `continue-on-error` because another
+      # repository's landing must never redden this repository's tagger.
+      - name: Report an unavailable enqueue token
+        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' && steps.token-enqueue.outputs.token == '' }}
+        run: echo "::warning::the enqueue token could not be minted — the PASSed PR stays un-enqueued (opencharly/.github#459)"
+
       - name: Enqueue an armed PASS into the merge queue
         id: enqueue-after-run
-        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' && steps.token-enqueue.outputs.token != '' }}
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:
-          # App first, the PAT as the fallback, GITHUB_TOKEN last (read-only here, so an enqueue
-          # through it warns per PR rather than throwing the run).
-          github-token: ${{ steps.token-enqueue.outputs.token || secrets.CHARLY_BOT_TOKEN || github.token }}
+          # Only a token that carries the write scopes runs the mutation: GITHUB_TOKEN here is
+          # read-only, and an attempt through it reports a refusal that reads like a code problem.
+          github-token: ${{ steps.token-enqueue.outputs.token }}
           script: |
             const repo = { ...context.repo };
             const read = async (n) => (await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
