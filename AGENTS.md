@@ -129,6 +129,12 @@ Canonical files:
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
   step and fails when the bundle is not supplied.
+- The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
+  comment states what the code IS, and the incident history lives in the PR body. A new
+  comment that narrates an incident, uses a history verb or gives an issue number as the
+  reason fails `scripts/check-comment-present-state.py`, a step in `workflow-checks.yml`
+  with its own self-test; its baseline (`scripts/comment-present-state-baseline.json`) is a
+  hit count per file that only counts DOWN in the change that removes mentions.
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota and permission classes, audit findings, the

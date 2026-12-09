@@ -12,11 +12,11 @@ authored guidance prose:
                `owner/repo#N`, or a bare `#NNN`, where the line also carries a
                causal word: because, since, reason, justifies)
 
-Existing hits are BASELINED per file, in the shape the umbrella's own
-history-narration ratchet uses: a new hit fails, and a baseline row that no longer
-matches fails too (the table is a live classification, not a list of excuses).
-Generate or refresh the baseline with `--write-baseline` in the change that
-removes mentions; never add a row by hand.
+Existing hits are BASELINED as a HIT COUNT PER FILE: a new hit beyond the
+baseline count fails, and a baseline row the tree no longer matches fails too
+(a baseline row counts down in the change that removes mentions; it is never
+raised by hand). Generate or refresh the baseline with `--write-baseline` in the
+change that removes mentions.
 
   scripts/check-comment-present-state.py [--root DIR] [--baseline FILE] [--write-baseline]
   scripts/check-comment-present-state.py --self-test
@@ -104,10 +104,18 @@ def main() -> int:
     if a.self_test:
         pre = "// MEASURED: PRs armed on a queue-enabled branch stayed OPEN for 30+ minutes"
         post = "// A MERGE-QUEUE BRANCH LANDS BY ENQUEUE: the step enqueues and verifies the entry."
+        reason = "// the retry exists because opencharly/.github#437"
+        neutral = "// the arm is a single action; an existing entry is success"
         bad = [c for c, pats in CLASSES.items() for pat in pats if re.search(pat, pre)]
         good = [c for c, pats in CLASSES.items() for pat in pats if re.search(pat, post)]
         if not bad or good:
             print("self-test FAIL: the pre-fix comment must be flagged and the present-tense one must not", file=sys.stderr)
+            return 1
+        if not (ISSUE_REASON.search(reason) and CAUSAL.search(reason)):
+            print("self-test FAIL: an issue number given as the reason must be flagged", file=sys.stderr)
+            return 1
+        if ISSUE_REASON.search(neutral) and CAUSAL.search(neutral):
+            print("self-test FAIL: a present-tense comment without an issue reason must pass", file=sys.stderr)
             return 1
         print("check-comment-present-state: self-test OK")
         return 0
