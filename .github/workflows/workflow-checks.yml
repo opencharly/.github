@@ -146,9 +146,10 @@ jobs:
       - name: Run the org-rulebook assert test (offline, extracted step text)
         run: bash scripts/assert-org-rulebook_test.sh
       # The DESIGN REFERENCE fetch step lives INSIDE the reusable workflow: it clones the
-      # umbrella at `main`, extracts DESIGN.md, exports AI_REVIEW_CONTEXT_FILES, and refuses
-      # a design that resolves to the PR head. Its coverage extracts the shipped step text
-      # and runs THAT against a stubbed `git`; a negative control removes the head-guard.
+      # umbrella at `--branch main` (so the design is always the merged design; no head
+      # comparison is needed), extracts DESIGN.md, and exports AI_REVIEW_CONTEXT_FILES. Its
+      # coverage extracts the shipped step text and runs THAT against a stubbed `git`; a
+      # negative control removes the empty/header checks.
       - name: Run the design-reference fetch test (offline, extracted step text)
         run: bash scripts/design-source_test.sh
       # The fail-closed DESIGN-REFERENCE guard inside the review step: a verdict is discarded
