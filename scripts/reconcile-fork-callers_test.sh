@@ -2,7 +2,7 @@
 # reconcile-fork-callers_test.sh — the caller reconcile's PURE decision table.
 #
 # NO GITHUB BOUNDARY IS MOCKED HERE (D-CODE-5). This file proves the pure functions the apply is
-# built from — state detection, the wanted caller (including the SHA-pin policy, which now applies
+# built from — state detection, the wanted caller (including the SHA-pin policy, which applies
 # in every scope), and the install/replace/noop decision. The transport (the contents API write)
 # is exercised LIVE or visibly SKIPPED by reconcile-tag-on-merge-callers_live_test.sh.
 set -euo pipefail
