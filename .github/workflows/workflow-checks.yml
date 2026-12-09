@@ -205,6 +205,14 @@ jobs:
         run: python3 scripts/check-action-runtimes.py
       - name: Prove the action runtime checker rejects Node 20
         run: python3 scripts/check-action-runtimes.py --self-test
+      # D-CODE-4 in this repo's own comments: a workflow's or script's comment states what
+      # the code IS. An incident narrative, a history verb or an issue number given as the
+      # reason is out of the shipped text; the history belongs in the PR body. The baseline
+      # holds the existing mentions; a new one fails here.
+      - name: Check the comments are present-state
+        run: python3 -I scripts/check-comment-present-state.py
+      - name: Prove the present-state checker rejects incident narration
+        run: python3 -I scripts/check-comment-present-state.py --self-test
       # The org-required caller is judged by the caller on `main`, never by the one a pull
       # request changes, so a caller grant below a scope the reusable's jobs declare reaches
       # `main` unexercised and then fails every org run at startup. This is the pre-merge

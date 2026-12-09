@@ -2165,6 +2165,38 @@ jobs:
             if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
               throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
             }
+            // A MERGE-QUEUE BRANCH LANDS BY ENQUEUE. The armed request alone is not the landing:
+            // GitHub does not add an auto-merge-armed PR to a queue by itself, so a queue-enabled
+            // base branch needs the explicit `enqueuePullRequest`, and the step verifies the
+            // entry. An entry that already exists (a prior attempt, or GitHub adding it) is
+            // success.
+            if (queueMethod && after.state === 'OPEN') {
+              const entryQuery = `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) { id state mergeQueueEntry { state } }
+                }
+              }`;
+              const readEntry = async () => (await github.graphql(entryQuery, variables)).repository.pullRequest;
+              const latest = await readEntry();
+              if (latest.state !== 'MERGED' && !latest.mergeQueueEntry) {
+                try {
+                  await github.graphql(`mutation($id: ID!) {
+                    enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { state position } }
+                  }`, { id: latest.id });
+                  core.info('enqueued the pull request into the merge queue');
+                } catch (error) {
+                  const message = String(error?.message || error);
+                  // The queue may have taken the PR between the read and the mutation.
+                  if (!/already (in|has) (a|the )?(merge queue|queue)|already enqueued|is already queued/i.test(message)) throw error;
+                  core.info(`the pull request was already queued: ${message}`);
+                }
+              }
+              const queued = await readEntry();
+              if (queued.state !== 'MERGED' && !queued.mergeQueueEntry) {
+                throw new Error('the landing is armed but not enqueued: the PR has no merge-queue entry');
+              }
+              core.info(`merge-queue entry verified: PR #${variables.number}, entry state ${queued.state === 'MERGED' ? 'merged' : queued.mergeQueueEntry.state}`);
+            }
             core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
 
       # A NON-GREEN HEAD IS REPORTED HERE, AND NOWHERE ELSE (opencharly/.github#313).
