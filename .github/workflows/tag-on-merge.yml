@@ -309,6 +309,9 @@ jobs:
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
           permission-contents: read
           permission-pull-requests: write
+          # The mutation is a merge-queue action, and the App carries this scope too; a scoped
+          # installation token holds only the scopes requested here.
+          permission-merge-queues: write
 
       - name: Enqueue an armed PASS into the merge queue
         id: enqueue-after-run
