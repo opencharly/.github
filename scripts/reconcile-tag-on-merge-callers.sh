@@ -86,6 +86,26 @@ render_canonical() {
   printf '%s\n' "$can" | sed -E "s#(uses: opencharly/\.github/\.github/workflows/tag-on-merge\.yml)@[^[:space:]]+#\1@$sha#"
 }
 
+# want_content <content> <canonical> <dotgithub_sha> — the caller this repo SHOULD carry: the
+# canonical template, rendered with the current dotgithub SHA when the copy pins the reusable to
+# a SHA. PURE: no network, no repository.
+want_content() {
+  local content="$1" canonical="$2" sha="$3" ref
+  ref="$(ref_state "$content" "$sha")"
+  case "$ref" in
+    sha-current|sha-stale) render_canonical "$canonical" "$sha" ;;
+    *) printf '%s\n' "$canonical" ;;
+  esac
+}
+
+# plan_action <content> <canonical> <dotgithub_sha> — PURE decision for one repo:
+# install (no caller), replace (a caller that differs from want_content), or noop.
+plan_action() {
+  local content="$1" canonical="$2" sha="$3"
+  if [[ -z "$content" ]]; then echo install; return 0; fi
+  if [[ "$content" == "$(want_content "$content" "$canonical" "$sha")" ]]; then echo noop; else echo replace; fi
+}
+
 # filter_fork_rows lives in lib-org.sh (shared with sync-forks.sh, C4).
 
 fetch_caller() {
@@ -176,22 +196,21 @@ main() {
     content="$(fetch_caller "$repo" "$default")"
     pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
     refk="$(ref_state "$content" "$dotgithub_sha")"
-    want="$canonical"
-    if [[ "$refk" == sha-current || "$refk" == sha-stale ]]; then
-      want="$(render_canonical "$canonical" "$dotgithub_sha")"
-    fi
+    want="$(want_content "$content" "$canonical" "$dotgithub_sha")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }
     [[ "$pin" == pinned  && "$prose" == identical ]] && neither=$((neither+1))
     if [[ "$mode" == "--apply" ]]; then
-      if [[ -z "$content" ]]; then
-        write_caller "$repo" "$default" "$want" "" 1 "" ""
-        installed=$((installed+1))
-      elif [[ "$content" != "$want" ]]; then
-        sha="$(gh api "repos/$ORG/$repo/contents/$CALLER_PATH?ref=$default" --jq .sha)"
-        write_caller "$repo" "$default" "$want" "$sha" 0 "$pin" "$prose"
-      fi
+      case "$(plan_action "$content" "$canonical" "$dotgithub_sha")" in
+        install)
+          write_caller "$repo" "$default" "$want" "" 1 "" ""
+          installed=$((installed+1)) ;;
+        replace)
+          sha="$(gh api "repos/$ORG/$repo/contents/$CALLER_PATH?ref=$default" --jq .sha)"
+          write_caller "$repo" "$default" "$want" "$sha" 0 "$pin" "$prose" ;;
+        noop) ;;
+      esac
     fi
   done <<<"$rows"
 
@@ -234,9 +253,8 @@ main() {
   for repo in "${L_ABSENT[@]+"${L_ABSENT[@]}"}"; do echo "  [caller-absent] $repo"; done
   if [[ "$mode" != "--apply" && $((m_pin+prose_drift+a_caller)) -gt 0 ]]; then
     echo
-    echo "  (read-only run — nothing written. --apply brings every DIFFERING caller to canonical;"
-    echo "   in the targets scope caller-absent and could-not-see are reported only, by design;"
-    echo "   in the forks scope an absent caller is INSTALLED, on the fork's default branch.)"
+    echo "  (read-only run — nothing written. --apply INSTALLS an absent caller and brings every"
+    echo "   DIFFERING caller to canonical, in every scope; the scope selects the population.)"
   fi
 }
 if [[ "${1:-}" == "--source-only" ]]; then return 0 2>/dev/null || exit 0; fi

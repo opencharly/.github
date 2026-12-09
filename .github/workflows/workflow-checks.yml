@@ -207,11 +207,15 @@ jobs:
       # is skipped exactly when the tagging step died.
       - name: Run the tag-on-merge untagged-merge detector test (offline, extracted step text)
         run: bash scripts/tag-on-merge-assert_test.sh
-      # The SCOPE=forks arm of the caller reconcile: an ABSENT fork caller is installed on
-      # the fork's DEFAULT branch (a birth, untagged), a SHA-pinned copy keeps its policy
-      # with the CURRENT sha, and the targets scope still never installs.
-      - name: Run the fork caller-reconcile test (offline, mock gh)
+      # The caller reconcile's PURE decision table: state detection, the wanted caller (the
+      # SHA-pin policy applies in every scope), and install/replace/noop. No GitHub boundary is
+      # mocked here (D-CODE-5); the transport is the live-or-skipped step below.
+      - name: Run the caller-reconcile decision test (pure)
         run: bash scripts/reconcile-fork-callers_test.sh
+      # The GitHub boundary, live or visibly skipped: the read-only verify leg runs when a
+      # credential exists; the write leg runs only on RECONCILE_LIVE_REPO and otherwise says so.
+      - name: Run the caller-reconcile live boundary test (live or visibly skipped)
+        run: bash scripts/reconcile-tag-on-merge-callers_live_test.sh
       # The App-token mirror sync: a fast-forward is read back, a merge is accepted, and a
       # conflict is REPORTED and fails the run — never forced.
       - name: Run the fork sync test (offline, mock gh)
