@@ -3,52 +3,32 @@
 # Every repo that has `.github/workflows/tag-on-merge.yml` carries a COPY of
 # `.github/workflows/tag-on-merge-dispatcher.yml`. `bootstrap-repo-main.sh` installs it into
 # NEW repos and deliberately leaves an existing one alone, so a template change never reaches
-# repos that already had a caller. `scripts/reconcile-tag-on-merge-callers.sh` is the binding
-# that does; its `verify` mode is read-only and reports the drift.
+# repos that already had a caller. `scripts/reconcile-tag-on-merge-callers.sh` is the verifier
+# that reports the drift; it is read-only.
 #
-# WHY IT IS A WORKFLOW: this writes to a protected `main` in every repo, and such a commit
-# must come from a ruleset BYPASS actor. The org ruleset's only bypass actor is the
-# `charly-auto-merge` App — deliberately, so that no human token can bypass main protection.
-# A contents-API PUT made with a user token therefore fails with
+# WHY IT IS A WORKFLOW: the report scans every repository of the org, which needs an
+# org-scoped token; the App token reads. It writes nothing: a caller change lands as a pull
+# request through the validator and the merge queue, and the shim template is frozen.
 #
-#   Required workflow 'charly/pr-validator, charly/pr-validator' is not satisfied
-#   Required status check "validate / validate" is expected.        (HTTP 409)
+# RUN: this is a read-only drift report. The schedule makes it the alarm; a dispatch narrows
+# it with `scope`/`repos`. Drift is debt, cured by a pull request (lazily in the change that
+# touches a repo, and by a bounded staged wave), never by a write from this tool. 
 #
-# MEASURED on 2026-10-23 against `spec`, `marketplace` and `plugin-task`. The App does the
-# write; the human-run script cannot.
-#
-# REQUIRED APP PERMISSIONS: `contents: write` (the write itself and the ruleset bypass) and
-# `workflows: write` (GitHub refuses create/update of any `.github/workflows/*` file without
-# it, even for an App that may otherwise push). Both are the same pair
-# `retire-per-repo-dispatchers.yml` documents.
-#
-# RUN ORDER: dispatch with `mode=verify` first and read the report; then dispatch with
-# `mode=apply` and a `repos` allow-list to PILOT a named few; then, once those read back
-# canonical and their post-merge job has landed on the fleet, dispatch `mode=apply` with an
-# empty `repos` for the rest. The script stops on the first read-back mismatch, so a broken
-# sweep cannot continue silently.
-#
-# SCOPE=forks is the fork half: an ABSENT fork caller IS installed (the keeper's decision,
-# opencharly/.github#320), on the fork's DEFAULT branch (`stable`/`master` included), and a
-# copy that pins the reusable to a SHA keeps that policy with the CURRENT opencharly/.github
-# `main` SHA, read at run time. The targets scope keeps "absent is reported, never installed".
+# SCOPE selects the population: targets (non-fork) or forks and their default branches. Both
+# are reported read-only; an absent caller is reported as debt.
 name: reconcile-tag-on-merge-callers
 
 on:
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       scope:
-        description: "targets (non-fork) or forks — the population. Both INSTALL an absent caller and replace a stale one."
+        description: "targets (non-fork) or forks — the population the report examines."
         required: true
         type: choice
         options: [targets, forks]
         default: targets
-      mode:
-        description: "verify (read-only) or apply (write the canonical caller)"
-        required: true
-        type: choice
-        options: [verify, apply]
-        default: verify
       repos:
         description: "Optional allow-list: space- or comma-separated repo names. Empty = every discovered repo."
         required: false
@@ -70,11 +50,10 @@ jobs:
         with:
           client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          # This token acts on every repository of the org, so it is org-wide.
+          # This token reads every repository of the org, so it is org-wide.
           # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
-          permission-contents: write
-          permission-workflows: write
+          permission-contents: read
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
@@ -83,10 +62,4 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RECONCILE_REPOS: ${{ inputs.repos }}
           SCOPE: ${{ inputs.scope }}
-        run: |
-          set -o pipefail
-          if [[ "${{ inputs.mode }}" == "apply" ]]; then
-            bash scripts/reconcile-tag-on-merge-callers.sh --apply
-          else
-            bash scripts/reconcile-tag-on-merge-callers.sh verify
-          fi
+        run: bash scripts/reconcile-tag-on-merge-callers.sh verify

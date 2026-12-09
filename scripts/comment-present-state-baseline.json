@@ -3,7 +3,7 @@
   ".github/workflows/image-build.yml": 1,
   ".github/workflows/org-wide-pr-validator-required.yml": 3,
   ".github/workflows/pr-validator.yml": 26,
-  ".github/workflows/reconcile-tag-on-merge-callers.yml": 1,
+  ".github/workflows/reconcile-tag-on-merge-callers.yml": 0,
   ".github/workflows/stalled-automerge-detector.yml": 1,
   ".github/workflows/tag-on-merge-dispatcher.yml": 1,
   ".github/workflows/tag-on-merge.yml": 2,
