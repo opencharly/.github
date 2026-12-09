@@ -177,10 +177,10 @@ main() {
   fi
 
   # The CURRENT reusable ref, for a copy that pins it to a SHA. Read once; a failed
-  # read leaves it empty (the copy is then rendered @main) and is REPORTED, never hidden.
+  # read leaves it empty (a SHA-pinned copy is then left UNCHANGED) and is REPORTED, never hidden.
   local dotgithub_sha=""
   dotgithub_sha="$(gh api "repos/$ORG/${SOURCE_REPO:-.github}/commits/main" --jq .sha 2>/dev/null || true)"
-  [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned copy will be rendered @main" >&2
+  [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned copy is left UNCHANGED (skipped)" >&2
 
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0 installed=0
   local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
