@@ -98,11 +98,12 @@ const core = {
 const pr = { id: "PR_test", headRefOid: process.env.REVIEWED_HEAD, state: "OPEN", baseRefName: "main" };
 const queued = mode.startsWith("queue");
 let armed = false;
+let entry = null;
 const graphql = async (query) => {
   const q = String(query);
-  if (q.includes("mergeQueue")) {
-    if (mode === "queue-ok") return { repository: { mergeQueue: { configuration: { mergeMethod: "SQUASH" } } } };
+  if (q.includes("mergeQueue(branch:")) {
     if (mode === "queue-bad") return { repository: { mergeQueue: { configuration: { mergeMethod: "MERGE" } } } };
+    if (mode.startsWith("queue")) return { repository: { mergeQueue: { configuration: { mergeMethod: "SQUASH" } } } };
     return { repository: { mergeQueue: null } };
   }
   if (q.includes("enablePullRequestAutoMerge")) {
@@ -123,7 +124,7 @@ const graphql = async (query) => {
     return { disablePullRequestAutoMerge: { pullRequest: { id: pr.id } } };
   }
   // Anything else is the PR read.
-  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null } } };
+  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, mergeQueueEntry: entry } } };
 };
 const github = { graphql };
 const context = { repo: { owner: "opencharly", repo: ".github" } };

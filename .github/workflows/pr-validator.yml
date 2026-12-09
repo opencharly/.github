@@ -524,6 +524,34 @@ jobs:
           # the gate (live evidence: plugin-review parseReviewArgs panic, exit 2,
           # while the same tag+tar runs green in a clean dir).
           D="${{ runner.temp }}/charly-$TAG"; mkdir -p "$D/bin" "$D/plugins"
+          # ---- PERSISTENT, DIGEST-VERIFIED RELEASE CACHE -----------------------
+          # The runner VMs are persistent and share a writable HOME across their four
+          # listeners. This cache is keyed by the PIN TAG and anchored on the digest GitHub
+          # publishes for each release asset: a cached file is used ONLY when its sha256
+          # equals that digest, so a partial, corrupted, wrong-version or locally altered
+          # entry is a MISS and takes the unchanged download path. The bundle is still
+          # EXTRACTED into this job's own runner.temp dir — a per-job plugin tree is what
+          # keeps a stale plugin binary in $HOME out of the gate.
+          CACHE_ROOT="${CHARLY_RELEASE_CACHE:-$HOME/.cache/charly/releases}"
+          CACHE="$CACHE_ROOT/$TAG"
+          BIN_CACHE="$CACHE/charly-linux-amd64"
+          PLG_CACHE="$CACHE/charly-plugins-linux-amd64.tar.gz"
+          API="https://api.github.com/repos/opencharly/charly"
+          mkdir -p "$CACHE"
+          rel_json="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/tags/$TAG" 2>/dev/null || true)"
+          BIN_DIGEST="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name=="charly-linux-amd64") | .digest // empty' 2>/dev/null || true)"
+          PLG_DIGEST="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name=="charly-plugins-linux-amd64.tar.gz") | .digest // empty' 2>/dev/null || true)"
+          sha_matches() {  # sha_matches <file> <sha256:hex> — the digest is the ONLY hit test
+            [ -n "$2" ] && [ -f "$1" ] && [ "sha256:$(sha256sum "$1" | awk '{print $1}')" = "$2" ]
+          }
+          BIN_READY=false; PLG_READY=false
+          if [ "$ENGINE_ON_PATH" != "true" ] && sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then BIN_READY=true; fi
+          if sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then PLG_READY=true; fi
+          if [ "$BIN_READY" = "true" ] && [ "$PLG_READY" = "true" ]; then
+            echo "pinned release $TAG verified in the persistent cache ($CACHE) — no download"
+          else
+            echo "pinned release $TAG is not fully cached — fetching the missing, digest-verified asset(s)"
+          fi
           # ---- THE ASSET PROBE: the detector this gate was missing -------------
           # opencharly/.github#285. The gate fetched with `curl -fsSL` and, on ANY
           # non-zero exit, asked the release API and reported "the release is
@@ -577,18 +605,47 @@ jobs:
           # failing asset is the one reported, and the bundle is only fetched when the
           # binary is good (or was not needed): on a failing download path the probe
           # must not spend a second round trip to learn what the first already measured.
-          if [ "$ENGINE_ON_PATH" != "true" ]; then
-            read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$D/charly-linux-amd64")"
+          if [ "$BIN_READY" != "true" ] && [ "$ENGINE_ON_PATH" != "true" ]; then
+            # PER-PROCESS temp name: four listeners share this HOME, so two co-tenant jobs must
+            # never write one path. Each verifies its OWN temp and installs it by atomic rename;
+            # the final path is re-checked after the rename before anything executes it.
+            PART_BIN="$CACHE/.charly-linux-amd64.part.$$"
+            read -r BIN_HTTP BIN_BYTES BIN_MAGIC BIN_FORM <<<"$(probe_asset "$BIN_URL" "$PART_BIN")"
             if [ "$BIN_HTTP" != "200" ] || [ "$BIN_MAGIC" != "7f454c46" ]; then
               asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
               asset_bytes="$BIN_BYTES"; asset_form="$BIN_FORM"
+            elif [ -n "$BIN_DIGEST" ] && ! sha_matches "$PART_BIN" "$BIN_DIGEST"; then
+              asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
+              asset_bytes="$BIN_BYTES"; asset_form="a body whose sha256 does not match the release digest"
+            else
+              mv "$PART_BIN" "$BIN_CACHE"
+              if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+                rm -f "$BIN_CACHE"
+                asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
+                asset_bytes="$BIN_BYTES"; asset_form="a cache entry that failed its digest re-check"
+              else
+                BIN_READY=true
+              fi
             fi
           fi
-          if [ "$asset_ok" = "true" ]; then
-            read -r PLG_HTTP PLG_BYTES PLG_MAGIC PLG_FORM <<<"$(probe_asset "$PLG_URL" "$D/charly-plugins-linux-amd64.tar.gz")"
+          if [ "$asset_ok" = "true" ] && [ "$PLG_READY" != "true" ]; then
+            PART_PLG="$CACHE/.charly-plugins-linux-amd64.tar.gz.part.$$"
+            read -r PLG_HTTP PLG_BYTES PLG_MAGIC PLG_FORM <<<"$(probe_asset "$PLG_URL" "$PART_PLG")"
             if [ "$PLG_HTTP" != "200" ] || [ "${PLG_MAGIC:0:6}" != "1f8b08" ]; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
               asset_bytes="$PLG_BYTES"; asset_form="$PLG_FORM"
+            elif [ -n "$PLG_DIGEST" ] && ! sha_matches "$PART_PLG" "$PLG_DIGEST"; then
+              asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
+              asset_bytes="$PLG_BYTES"; asset_form="a body whose sha256 does not match the release digest"
+            else
+              mv "$PART_PLG" "$PLG_CACHE"
+              if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+                rm -f "$PLG_CACHE"
+                asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
+                asset_bytes="$PLG_BYTES"; asset_form="a cache entry that failed its digest re-check"
+              else
+                PLG_READY=true
+              fi
             fi
           fi
 
@@ -645,13 +702,25 @@ jobs:
             exit 0
           fi
           if [ "$ENGINE_ON_PATH" != "true" ]; then
-            mv "$D/charly-linux-amd64" "$D/bin/charly" && chmod +x "$D/bin/charly"
+            # Re-check the FINAL path immediately before use: a co-tenant job may have replaced
+            # the entry since the hit test, and only a digest-verified binary is run.
+            if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+              echo "::error::the cached engine $BIN_CACHE failed its digest re-check before use — refusing to run it"
+              exit 1
+            fi
+            cp "$BIN_CACHE" "$D/bin/charly" && chmod +x "$D/bin/charly"
             echo "$D/bin" >> "$GITHUB_PATH"
             ENGINE_BIN="$D/bin/charly"
           else
             ENGINE_BIN="charly"
           fi
-          tar -xzf "$D/charly-plugins-linux-amd64.tar.gz" -C "$D/plugins"
+          if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+            echo "::error::the cached plugin bundle $PLG_CACHE failed its digest re-check before extraction — refusing to extract it"
+            exit 1
+          fi
+          # Extract the ONE digest-verified tarball — the cache entry on a hit, the file
+          # just moved into it on a miss — into THIS job's runner.temp directory.
+          tar -xzf "$PLG_CACHE" -C "$D/plugins"
           # THE BUNDLE MUST CARRY THE WELDED REVIEW PLUGIN, or the engine would fall
           # back to a host build — the class this gate must never depend on. A bundle
           # without it is an INFRASTRUCTURE failure (no review ran), not a verdict.
@@ -670,6 +739,11 @@ jobs:
             echo "::error::the pinned engine's plugin bundle $PLG_URL extracted without plugin-review (or its .providers manifest) — refusing to host-build the welded plugin; reporting it as an INFRASTRUCTURE INCONCLUSIVE (opencharly/.github#398)."
             exit 0
           fi
+          # Bound the cache: drop entries older than 24 h that are not this tag. A job
+          # extracts into its own runner.temp immediately and never reads the cache
+          # again, so a prune cannot break a running job; a prune racing another prune
+          # is harmless, which is why its failure is not a gate failure.
+          find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +0 ! -path "$CACHE" -exec rm -rf {} + 2>/dev/null || true
           echo "CHARLY_PLUGIN_DIR=$D/plugins" >> "$GITHUB_ENV"
           # The self-test is a sanity probe, NEVER a hard gate: on self-hosted
           # runners the released plugin-review can panic with a nil-deref in
@@ -1741,12 +1815,29 @@ jobs:
           # is public, so the fetch is tokenless (the same reason ensure-charly curls
           # rather than using gh).
           VER="${GOLANGCI_LINT_VERSION#v}"
-          D="${{ runner.temp }}/golangci-lint-$VER"
-          mkdir -p "$D"
-          curl -fsSL -o "$D/lint.tar.gz" \
-            "https://github.com/golangci/golangci-lint/releases/download/v$VER/golangci-lint-$VER-linux-amd64.tar.gz"
-          tar -xzf "$D/lint.tar.gz" -C "$D"
-          BIN="$D/golangci-lint-$VER-linux-amd64/golangci-lint"
+          # PERSISTENT TOOL CACHE, keyed by the pinned version. The runner VMs are
+          # persistent and share HOME. A hit is verified by the binary's own `version`
+          # output; the install is an ATOMIC RENAME, so two co-tenant jobs can never
+          # observe a half-written binary (the "Text file busy" failure).
+          TOOLS="$HOME/.cache/charly/tools"
+          BIN="$TOOLS/golangci-lint-$VER/golangci-lint"
+          if [ ! -x "$BIN" ] || ! "$BIN" version 2>/dev/null | grep -qF "$VER"; then
+            D="${{ runner.temp }}/golangci-lint-$VER"
+            mkdir -p "$D" "$TOOLS/golangci-lint-$VER"
+            BASE="https://github.com/golangci/golangci-lint/releases/download/v$VER"
+            curl -fsSL -o "$D/lint.tar.gz" "$BASE/golangci-lint-$VER-linux-amd64.tar.gz"
+            # The tarball is verified against the release's own checksums file BEFORE its
+            # binary enters the cache; a cached binary is then re-verified by its `version`
+            # output on every hit.
+            curl -fsSL -o "$D/sums.txt" "$BASE/golangci-lint-$VER-checksums.txt"
+            WANT_SHA="$(awk -v f="golangci-lint-$VER-linux-amd64.tar.gz" '$2==f {print $1}' "$D/sums.txt")"
+            [ -n "$WANT_SHA" ] || { echo "::error::no checksum for golangci-lint $VER in $BASE/golangci-lint-$VER-checksums.txt"; exit 1; }
+            echo "$WANT_SHA  $D/lint.tar.gz" | sha256sum -c -
+            tar -xzf "$D/lint.tar.gz" -C "$D"
+            cp "$D/golangci-lint-$VER-linux-amd64/golangci-lint" "$BIN.part.$$"
+            chmod +x "$BIN.part.$$"
+            mv -f "$BIN.part.$$" "$BIN"
+          fi
           FINDINGS="${RUNNER_TEMP}/golangci-findings.txt"
           : > "$FINDINGS"
           "$BIN" version
@@ -2143,6 +2234,10 @@ jobs:
             if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
               throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
             }
+            // THE ENQUEUE IS NOT THIS STEP'S ACT (opencharly/.github#448). The arm job is inside the
+            // required workflow, so GitHub refuses `enqueuePullRequest` here with "Required workflow
+            // … is still running" — the check cannot settle while this job runs. The enqueue runs
+            // after the run completes, in `tag-on-merge.yml`.
             core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
 
       # A NON-GREEN HEAD IS REPORTED HERE, AND NOWHERE ELSE (opencharly/.github#313).

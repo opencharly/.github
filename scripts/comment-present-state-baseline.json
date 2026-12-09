@@ -1,0 +1,22 @@
+{
+  ".github/workflows/clawsweeper-review.yml": 1,
+  ".github/workflows/image-build.yml": 1,
+  ".github/workflows/org-wide-pr-validator-required.yml": 3,
+  ".github/workflows/pr-validator.yml": 26,
+  ".github/workflows/reconcile-tag-on-merge-callers.yml": 1,
+  ".github/workflows/stalled-automerge-detector.yml": 1,
+  ".github/workflows/tag-on-merge-dispatcher.yml": 1,
+  ".github/workflows/tag-on-merge.yml": 2,
+  "scripts/arm-enable_test.sh": 1,
+  "scripts/assert-org-rulebook_test.sh": 3,
+  "scripts/backfill-missing-tags_test.sh": 1,
+  "scripts/bootstrap-repo-main.sh": 1,
+  "scripts/check-stalled-automerge.sh": 2,
+  "scripts/engine-pin-asset_test.sh": 3,
+  "scripts/head-settle_test.sh": 21,
+  "scripts/labels.sh": 2,
+  "scripts/proof-engine-pin.sh": 1,
+  "scripts/reconcile-tag-on-merge-callers.sh": 1,
+  "scripts/retired-sweep-arm_test.sh": 6,
+  "scripts/tag-on-merge-assert_test.sh": 1
+}

@@ -1,0 +1,25 @@
+# The shared plugin-go gate's own control: a fixture module in this repository, run through
+# the REAL reusable workflow. It proves the gate executes (toolchain, gofmt, vet, test) on a
+# tree that would fail it if any step were broken — the reusable workflow's own boundary.
+#
+# It calls the workflow by LOCAL PATH, so it runs on every push of this repository and tests
+# the exact file in that commit, before and after merge alike.
+name: plugin-go-selftest
+
+on:
+  push:
+
+# A push to one ref supersedes its own older control run.
+concurrency:
+  group: plugin-go-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: ./.github/workflows/plugin-go.yml
+    with:
+      working-directory: .github/selftest/go
+      run-race: true
