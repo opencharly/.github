@@ -129,6 +129,9 @@ Canonical files:
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
   step and fails when the bundle is not supplied.
+- **A tool script's test drives the WIRED function**, not only its parts: `workflow-checks`
+  exercises the function `main` calls (its URL, its marker, its failure path), so a defect in the
+  seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
   comment states what the code IS, and the incident history lives in the PR body.
   `scripts/check-comment-present-state.py` fails a new comment that narrates an incident,
