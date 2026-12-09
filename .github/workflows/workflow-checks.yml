@@ -205,6 +205,10 @@ jobs:
       # is skipped exactly when the tagging step died.
       - name: Run the tag-on-merge untagged-merge detector test (offline, extracted step text)
         run: bash scripts/tag-on-merge-assert_test.sh
+      # A CalVer names ONE minute: the shipped planCalver, extracted and run with a fixture lookup
+      # (no API fake) for two same-minute merges.
+      - name: Run the tag-on-merge CalVer test (extracted step text)
+        run: bash scripts/tag-on-merge-calver_test.sh
       # The caller reconcile's PURE decision table: state detection, the wanted caller (the
       # SHA-pin policy applies in every scope), and install/replace/noop. No GitHub boundary is
       # mocked here (D-CODE-5); the transport is the live-or-skipped step below.

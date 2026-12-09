@@ -162,6 +162,9 @@ Canonical files:
   API or visibly skipped when a credential is absent, with the write leg gated on
   `RECONCILE_LIVE_REPO`); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
   read-back, merge accepted, conflict reported, allow-list).
+- The tag-on-merge CalVer's minute-collision coverage is `scripts/tag-on-merge-calver_test.sh`:
+  it extracts the shipped `planCalver` and runs it with a fixture lookup (no API fake) for two
+  same-minute merges, the idempotent reuse and the module form.
 
 ## Modify this repo
 
@@ -193,9 +196,11 @@ Canonical files:
   first BLOCK: the gate cannot merge a promise of a future sign-off.
 - **A called job's `permissions:` stay within the OLDEST installed caller's grant.** A called
   workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
-  with zero jobs and no verdict. Installed tag-on-merge callers are copies updated only by
-  `scripts/reconcile-tag-on-merge-callers.sh`, so a new scope in the reusable breaks every
-  repository that has not run it. When a step needs a scope above the caller's ceiling, mint an
+  with zero jobs and no verdict. Installed tag-on-merge callers are copies of the canonical
+  template; the reconciler only REPORTS their drift and a caller change lands by pull request
+  through the validator and the merge queue, so a new scope in the reusable breaks every
+  repository whose copy has not been migrated. When a step needs a scope above the caller's
+  ceiling, mint an
   App token for the OWNER installation AND this one repository (`owner` + `repositories`) and
   pass it to the step instead of widening the job: `owner` alone reaches every repository of the
   org (jactionlint `[github-app]`), and `owner` unset mints for the repository installation, which
