@@ -164,8 +164,7 @@ Canonical files:
   read-back, merge accepted, conflict reported, allow-list).
 - The tag-on-merge CalVer's minute-collision coverage is `scripts/tag-on-merge-calver_test.sh`:
   it extracts the shipped `planCalver` and runs it with a fixture lookup (no API fake) for two
-  same-minute merges plus the idempotent and module-form cases — it fails on the pre-fix tree and
-  passes on the fix (`#456`).
+  same-minute merges, the idempotent reuse and the module form.
 
 ## Modify this repo
 

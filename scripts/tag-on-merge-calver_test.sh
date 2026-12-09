@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tag-on-merge-calver_test.sh — a CalVer names ONE minute (opencharly/.github#456).
+# tag-on-merge-calver_test.sh — a CalVer names ONE minute.
 #
 # It extracts the SHIPPED `planCalver` from the reusable workflow and runs THAT with a fixture
 # lookup — never a fake API (the choice is pure; the workflow binds the real probe). Two merges in
