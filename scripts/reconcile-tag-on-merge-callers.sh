@@ -125,8 +125,7 @@ fetch_caller() {
 show_how() { diff <(norm "$1") <(norm "$2") | grep -E '^[<>]' | head -4 | sed 's/^/        /' || true; }
 
 
-# The allow-list exists because a distribution is one commit on each repo's default branch:
-# it can be PILOTED on a named few and read back before it reaches the rest.
+# The allow-list narrows the report to a named few repos; empty means every discovered repo.
 # `.github/workflows/reconcile-tag-on-merge-callers.yml` exposes it as its `repos` input.
 main() {
   local mode="${1:-verify}"
@@ -156,7 +155,7 @@ main() {
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0
   local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
   local -A DEFAULTS=()
-  local repo default content pin prose refk want sha
+  local repo default content pin prose refk
   while IFS=$'\t' read -r repo default; do
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
@@ -172,7 +171,6 @@ main() {
     content="$(fetch_caller "$repo" "$default")"
     pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
     refk="$(ref_state "$content" "$dotgithub_sha")"
-    want="$(want_content "$content" "$canonical" "$dotgithub_sha")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }
