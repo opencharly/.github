@@ -73,11 +73,12 @@
 # `box:` defaults to the CALLING REPOSITORY'S NAME, which is the W5.2 convention (one repo per image,
 # the box named after the repo), so a caller that follows the convention passes nothing.
 #
-# WHY THE ENGINE PIN IS REFUSED RATHER THAN DEFAULTED. `vars.CHARLY_VERSION` is the org's single
-# engine pin (the same variable the PR validator reads). An unset or
-# not-visible-to-this-repo value silently builds with whatever is on the runner — a gate that
-# drifts without reddening. This step fails loud instead, and it is the FIRST thing the job does
-# after checkout.
+# ENGINE SELECTION IS ONE RULE: `vars.CHARLY_VERSION` is an EMERGENCY
+# OVERRIDE, and when it is empty the LATEST published charly release is resolved from the
+# release API. That is the same rule the PR validator applies, so the image build never tests
+# a different engine than the gate judges with. An unresolvable latest release fails loud —
+# never a silent build with whatever is on the runner — and this step is the FIRST thing the
+# job does after checkout.
 
 name: image-build
 
@@ -119,19 +120,27 @@ jobs:
           # A box's `import:` paths are submodules; without them the project cannot load.
           submodules: recursive
 
-      - name: Refuse an unpinned engine
+      - name: Resolve the engine (emergency override or latest release)
         env:
           CHARLY_VERSION: ${{ vars.CHARLY_VERSION || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "${CHARLY_VERSION:-}" ]; then
-            echo "::error::vars.CHARLY_VERSION is unset or not visible to this repo — refusing to build with an unpinned charly."
-            exit 1
+          API="https://api.github.com/repos/opencharly/charly"
+          if [ -n "${CHARLY_VERSION:-}" ]; then
+            TAG="$CHARLY_VERSION"
+            echo "::warning::engine OVERRIDE in force — engine_source=override tag=$TAG; this is an EMERGENCY path — delete the override once the fixed release is out (AGENTS.md, 'When the gate cannot judge its own repair')"
+          else
+            TAG="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>/dev/null \
+              | jq -r '.tag_name // empty' 2>/dev/null || true)"
+            if [ -z "$TAG" ]; then
+              echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to build with an unresolved engine."
+              exit 1
+            fi
+            echo "engine_source=latest tag=$TAG"
           fi
-          echo "engine pin: ${CHARLY_VERSION}"
+          echo "CHARLY_VERSION=$TAG" >> "$GITHUB_ENV"
 
-      - name: Fetch charly at the engine pin
-        env:
-          CHARLY_VERSION: ${{ vars.CHARLY_VERSION }}
+      - name: Fetch charly at the resolved engine
         run: |
           rm -rf "$RUNNER_TEMP/charly-src"
           git clone --depth 1 --branch "${CHARLY_VERSION}" \
@@ -360,5 +369,5 @@ jobs:
             echo "| box | \`${BOX:-$REPO_NAME}\` |"
             echo "| image tag | \`${IMAGE_TAG:-<underived>}\` |"
             echo "| pushed | \`${PUSHED}\` |"
-            echo "| engine | \`${{ vars.CHARLY_VERSION }}\` |"
+            echo "| engine | \`${CHARLY_VERSION:-<unresolved>}\` |"
           } >> "$GITHUB_STEP_SUMMARY"

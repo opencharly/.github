@@ -206,11 +206,13 @@ Canonical files:
   (`contents: write`, `pull-requests: read`).
 
 - **A gate repair uses the narrowest bootstrap.** The required caller reads this repository's
-  reusable from `main`, so a PR repairing it cannot be judged by its own text. Set a
-  repo-scoped `CHARLY_VERSION` on this repository to a published release already proven to
-  produce a verdict, rerun, merge, and DELETE it — one repository, recorded in the PR body
-  with its removal. Never move the org pin, add a ruleset bypass, patch the fleet's on-PATH
-  charly, or merge past a red required check.
+  reusable from `main`, so a PR repairing it cannot be judged by its own text. The engine is
+  the LATEST published charly release by default; when that release itself is the broken
+  input, set a repo-scoped `CHARLY_VERSION` on this repository to a published release already
+  proven to produce a verdict — the EMERGENCY OVERRIDE path (empty means latest, the normal
+  state) — rerun, merge, and DELETE it: one repository, recorded in the PR body with its
+  removal. Never set `CHARLY_VERSION` at org scope, add a ruleset bypass, patch the fleet's
+  on-PATH charly, or merge past a red required check.
 
 ## Landing
 

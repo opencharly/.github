@@ -228,6 +228,8 @@ charly review step as the `AI_REVIEW_*` env (`provider` / `model` / `base_url` /
 | `AI_REVIEW_BASE_URL` | variable | `https://ollama.com/v1` | Provider base URL override (empty = built-in) |
 | `AI_REVIEW_MODEL` | variable | `deepseek-v4.1-flash` | Exact model ID in the provider's catalog |
 | `AI_REVIEW_API_KEY` | secret | — | Provider API key (never committed) |
+| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | `5` | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
+| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | `5` | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
 
 The model id is passed **verbatim** to the provider's chat-completions endpoint
 (`deepseek-v4.1-flash` is an Ollama Cloud model id, served at `https://ollama.com/v1` —
@@ -236,23 +238,25 @@ selects the endpoint; no `models.json` is written and no model catalog is embedd
 gate is charly-native: plugin-review is welded into the charly release, driven by
 `charly review --plan review-plan.yml` (plan + prompt live in
 opencharly/action-review@main — the validator spec's single config source, updated without
-touching the workflow). The gate-mechanism version surface is the pinned charly release
-(`vars.CHARLY_VERSION`) — a **mandatory** org variable: the workflow has **no bundled
-fallback**. If the pin is unset or set with visibility narrower than `all` (invisible to
-this public repo), the validator **fails loudly** (`exit 3`, the INCONCLUSIVE class) with
-the recovery command rather than silently downgrading to an older engine. Set it with:
+touching the workflow). The gate-mechanism version surface is the **latest published charly
+release**, resolved per run from the release API
+(`GET /repos/opencharly/charly/releases/latest`); every run logs `engine_source=latest` and
+the resolved tag. `vars.CHARLY_VERSION` is an **emergency override** only: set it
+(repo-scoped, **never at org scope**) to the last-good tag when a release breaks validation,
+and the run announces `engine_source=override` with the latest tag beside it. An
+unresolvable latest release **fails loudly** (`exit 3`, the INCONCLUSIVE class) rather than
+silently downgrading to an older engine. Remove an override once the fixed release is out:
 
 ```
-gh variable set CHARLY_VERSION --org opencharly --body <tag> --visibility all
+gh variable set    CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag>
+gh variable delete CHARLY_VERSION --repo opencharly/<repo>
 ```
 
-Bump it deliberately per release.
-
-A pin that IS set can still be unobtainable, so the gate measures the fetch and names the
+The resolved release can still be unobtainable, so the gate measures the fetch and names the
 class it got instead of guessing at one. `asset unreachable — <url> answered HTTP <status>`
-means GitHub's download path failed to serve the asset: the pin and the release are both
-intact, so the remedy is a **re-run**, and moving the pin cannot help. `asset absent` means
-the published release does not serve the asset (re-upload it, or move the pin). `asset unreadable`
+means GitHub's download path failed to serve the asset: the engine tag and the release are both
+intact, so the remedy is a **re-run**, and moving an override cannot help. `asset absent` means
+the published release does not serve the asset (re-upload it, or move an override). `asset unreadable`
 means the fetch answered but the bytes are not the asset — an HTML or proxy page, or a partial
 body — so there is no review to read: re-upload that asset and re-run, and if the body is an HTML
 or proxy page the run's egress is intercepted, which is the keeper's (the runner's network path,
