@@ -93,7 +93,7 @@ query() {
 	cat <<GRAPHQL
 { search(query: "org:${ORG} is:pr is:open", type: ISSUE, first: 100) {
     nodes { ... on PullRequest { number repository { nameWithOwner } headRefOid autoMergeRequest { enabledAt } mergeStateStatus
-      mergeQueueEntry { state position enqueuedAt headCommit { oid } }
+      mergeQueueEntry { state enqueuedAt headCommit { oid } }
       comments(last: 30) { nodes { body } }
       statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } } } } } } } }
 GRAPHQL
