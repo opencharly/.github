@@ -18,14 +18,12 @@
 # A copy can be both, either or neither.  Measured: the norm is BOTH, because every copy
 # froze at whatever template revision existed at its bootstrap.
 #
-# `absent` is REPORTED, never installed IN THE DEFAULT (targets) SCOPE: a non-fork repo with
-# no caller has not drifted — it never had one, and installing a dispatcher there changes
-# that repo's behaviour. SCOPE=forks is the ONE scope that INSTALLS an absent caller, because
-# the keeper's rollout decision (opencharly/.github#320) is that every first-party fork
-# mints CalVer. The two scopes are separate call sites, never one policy. A fork write
-# targets the fork's DEFAULT branch (`stable`/`master` included), and a copy that pins the
-# reusable to a 40-hex SHA keeps that policy: the reconciler substitutes the CURRENT
-# opencharly/.github `main` SHA, read at run time, never a hand-bumped literal.
+# Every repository carries the canonical caller. An absent caller is INSTALLED and a copy
+# that differs is REPLACED, in every scope: the org has one caller rule, applied by this one
+# sweep, and no repository decides its own. A copy that pins the reusable to a 40-hex SHA
+# keeps that policy: the reconciler substitutes the CURRENT opencharly/.github `main` SHA,
+# read at run time, never a hand-bumped literal. The scope selects the POPULATION (targets
+# or forks and their default branches), never a different caller policy.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib-org.sh
@@ -153,13 +151,11 @@ main() {
     rows="$(printf '%s\n' "$raw" | awk 'NF { print $0 "\tmain" }')"
   fi
 
-  # The CURRENT reusable ref, for a fork whose copy pins it to a SHA. Read once; a failed
+  # The CURRENT reusable ref, for a copy that pins it to a SHA. Read once; a failed
   # read leaves it empty (the copy is then rendered @main) and is REPORTED, never hidden.
   local dotgithub_sha=""
-  if [[ "$SCOPE" == forks ]]; then
-    dotgithub_sha="$(gh api "repos/$ORG/${SOURCE_REPO:-.github}/commits/main" --jq .sha 2>/dev/null || true)"
-    [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned fork copy will be rendered @main" >&2
-  fi
+  dotgithub_sha="$(gh api "repos/$ORG/${SOURCE_REPO:-.github}/commits/main" --jq .sha 2>/dev/null || true)"
+  [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned copy will be rendered @main" >&2
 
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0 installed=0
   local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
@@ -181,7 +177,7 @@ main() {
     pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
     refk="$(ref_state "$content" "$dotgithub_sha")"
     want="$canonical"
-    if [[ "$SCOPE" == forks && ( "$refk" == sha-current || "$refk" == sha-stale ) ]]; then
+    if [[ "$refk" == sha-current || "$refk" == sha-stale ]]; then
       want="$(render_canonical "$canonical" "$dotgithub_sha")"
     fi
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
@@ -190,10 +186,8 @@ main() {
     [[ "$pin" == pinned  && "$prose" == identical ]] && neither=$((neither+1))
     if [[ "$mode" == "--apply" ]]; then
       if [[ -z "$content" ]]; then
-        if [[ "$SCOPE" == forks ]]; then
-          write_caller "$repo" "$default" "$want" "" 1 "" ""
-          installed=$((installed+1))
-        fi
+        write_caller "$repo" "$default" "$want" "" 1 "" ""
+        installed=$((installed+1))
       elif [[ "$content" != "$want" ]]; then
         sha="$(gh api "repos/$ORG/$repo/contents/$CALLER_PATH?ref=$default" --jq .sha)"
         write_caller "$repo" "$default" "$want" "$sha" 0 "$pin" "$prose"

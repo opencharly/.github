@@ -38,7 +38,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: "targets (non-fork) or forks. The forks scope INSTALLS an absent caller."
+        description: "targets (non-fork) or forks — the population. Both INSTALL an absent caller and replace a stale one."
         required: true
         type: choice
         options: [targets, forks]

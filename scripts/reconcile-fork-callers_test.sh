@@ -9,7 +9,7 @@
 #   3. a fork that PINS the reusable to a 40-hex SHA keeps that policy: the reconciler
 #      substitutes the CURRENT opencharly/.github main SHA, never a stale literal;
 #   4. an UPDATE is tagged (the #294 rule);
-#   5. the targets scope still does not install an absent caller (one policy per scope).
+#   5. the targets scope INSTALLS an absent caller too (one caller rule, every repo).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -72,7 +72,7 @@ gh() {
       local repo="${path#repos/fixture/}"; repo="${repo%%/*}"
       [[ "$method" == PUT ]] || return 90
       [[ -n "$want_branch" ]] || { echo "gh: the reconcile must name the branch" >&2; return 1; }
-      if [[ "$repo" == fork-a ]]; then
+      if [[ "$repo" == fork-a || "$repo" == alpha ]]; then
         [[ -z "$want_sha" ]] || { echo "gh: an install must not send sha" >&2; return 1; }
         printf 'PUT %s branch=%s install\n' "$repo" "$want_branch" >>"$STATE/transcript"
       else
@@ -120,11 +120,13 @@ grep -q 'reconciled (pin=' "$STATE/out" || { cat "$STATE/out" >&2; fail "fork-b'
 run forks verify 'fork-a,fork-b' >"$STATE/vout" 2>"$STATE/verr" || { cat "$STATE/verr" >&2; fail "fork verify failed"; }
 grep -q 'caller-absent                 : 0' "$STATE/vout" || { cat "$STATE/vout" >&2; fail "no caller may be absent after the installs"; }
 
-# 5b: the TARGETS scope still does not install an absent caller
+# 5b: the TARGETS scope installs an absent caller too — one caller rule, every repo
 rm -f "$STATE/caller_fork-a"
 : >"$STATE/transcript"
 run targets --apply 'alpha' >"$STATE/tout" 2>"$STATE/terr" || { cat "$STATE/terr" >&2; fail "targets apply failed"; }
-grep -qE 'installed on (main|stable|master) \(birth commit' "$STATE/tout" && { cat "$STATE/tout" >&2; fail "the targets scope must NEVER install an absent caller"; }
+grep -qE 'installed on (main|stable|master) \(birth commit' "$STATE/tout" || { cat "$STATE/tout" >&2; fail "the targets scope must install an absent caller"; }
+run targets verify 'alpha' >"$STATE/tvout" 2>"$STATE/tverr" || { cat "$STATE/tverr" >&2; fail "targets verify failed"; }
+grep -q 'caller-absent                 : 0' "$STATE/tvout" || { cat "$STATE/tvout" >&2; fail "no caller may be absent after the targets install"; }
 
 # PURE: ref_state / render_canonical / filter_fork_rows
 source "$STATE/repo/scripts/reconcile-tag-on-merge-callers.sh" --source-only
@@ -137,4 +139,4 @@ check other "$(ref_state "${CANON_S/@main/@v1}" "")" "a branch/tag ref is other"
 check absent "$(ref_state "" "")" "no caller is absent"
 check $'fork-a\tstable' "$(filter_fork_rows $'fork-a\tstable\nfork-b\tmain' 'fork-a')" "the allow-list keeps the named row WITH its default"
 
-echo "PASS: fork caller reconcile — install on the default branch (birth, untagged), SHA-pin bump, update tagged, targets never install"
+echo "PASS: caller reconcile — install on the default branch (birth, untagged), SHA-pin bump, update tagged, the targets scope installs too"
