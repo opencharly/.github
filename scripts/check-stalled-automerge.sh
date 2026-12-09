@@ -167,7 +167,10 @@ scan_queued() { # <org reply>; returns 2 when an alarm could not be posted
 	while IFS=$'\t' read -r qpr qoid qdone; do
 		[[ -z "${qpr}" ]] && continue
 		[[ "${qdone}" == "yes" ]] && continue
-		queued_is_empty "${qpr%#*}" "${qoid}" || continue
+		local rc=0
+		queued_is_empty "${qpr%#*}" "${qoid}" || rc=$?
+		[[ "${rc}" == "1" ]] && continue          # a healthy head (runs exist)
+		[[ "${rc}" != "0" ]] && return 2          # an unreadable/unparsable head is NEVER skipped
 		report_queued_empty "${qpr}" "${qoid}"
 		qbody="$(queued_comment_body "${qpr}" "${qoid}")"
 		printf '%s' "${qbody}" | gh api -X POST "repos/${qpr%#*}/issues/${qpr##*#}/comments" -F body=@- >/dev/null || {
@@ -448,6 +451,13 @@ STUB
 		&& { echo "self-test: a head WITH runs must not be class-5" >&2; failed=1; }
 	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 queued_is_empty opencharly/spec 380991f8 2>/dev/null \
 		&& { echo "self-test: an unreadable head must not read healthy" >&2; failed=1; }
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":"abc"}' queued_is_empty opencharly/spec 380991f8 </dev/null 2>/dev/null \
+		&& { echo "self-test: a non-numeric total_count must not read healthy" >&2; failed=1; }
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{}' queued_is_empty opencharly/spec 380991f8 </dev/null 2>/dev/null \
+		&& { echo "self-test: a missing total_count must not read healthy" >&2; failed=1; }
+	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 scan_queued "$(printf '%s' "$queued")" </dev/null >/dev/null 2>&1; then
+		echo "self-test: scan_queued skipped an unreadable entry head instead of failing" >&2; failed=1
+	fi
 	rm -rf "${stubdir}"
 
 	if [[ $failed -eq 0 ]]; then echo "check-stalled-automerge: self-test ok"; fi
