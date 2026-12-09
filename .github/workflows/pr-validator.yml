@@ -2059,7 +2059,7 @@ jobs:
           script: |
             const query = `query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) {
-                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } }
+                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } mergeQueueEntry { state } }
               }
             }`;
             const variables = {
@@ -2164,6 +2164,40 @@ jobs:
             const landingMethod = String(queueMethod || after.autoMergeRequest?.mergeMethod || '').toUpperCase();
             if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
               throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
+            }
+            // A MERGE-QUEUE BRANCH LANDS BY ENQUEUE, NOT BY ARM ALONE (opencharly/.github#437).
+            // MEASURED: PRs armed on a queue-enabled branch stayed OPEN, CLEAN and armed with
+            // `mergeQueueEntry: null` for 30+ minutes — GitHub does not add an auto-merge-armed
+            // PR to the queue by itself, so the required check on the queue head never ran and
+            // the landing never happened. The arm is only half the landing step; when the base
+            // branch carries a queue, the PR must be ENQUEUED explicitly, and the entry verified.
+            // An entry that already exists (a prior attempt, or GitHub adding it) is success.
+            if (queueMethod && after.state === 'OPEN') {
+              const entryQuery = `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) { id state mergeQueueEntry { state } }
+                }
+              }`;
+              const readEntry = async () => (await github.graphql(entryQuery, variables)).repository.pullRequest;
+              const latest = await readEntry();
+              if (latest.state !== 'MERGED' && !latest.mergeQueueEntry) {
+                try {
+                  await github.graphql(`mutation($id: ID!) {
+                    enqueuePullRequest(input: {pullRequestId: $id}) { pullRequest { id } }
+                  }`, { id: latest.id });
+                  core.info('enqueued the pull request into the merge queue');
+                } catch (error) {
+                  const message = String(error?.message || error);
+                  // The queue may have taken the PR between the read and the mutation.
+                  if (!/already (in|has) (a|the )?(merge queue|queue)|already enqueued|is already queued/i.test(message)) throw error;
+                  core.info(`the pull request was already queued: ${message}`);
+                }
+              }
+              const queued = await readEntry();
+              if (queued.state !== 'MERGED' && !queued.mergeQueueEntry) {
+                throw new Error('the PR is armed but has no merge-queue entry — the queue never took the landing');
+              }
+              core.info(`merge-queue entry verified: PR #${variables.number}, entry state ${queued.state === 'MERGED' ? 'merged' : queued.mergeQueueEntry.state}`);
             }
             core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
 

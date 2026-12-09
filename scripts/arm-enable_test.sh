@@ -23,6 +23,8 @@
 #   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails when the queue is ignored)
 #   6. queue branch, MERGE   -> still THROWS                         (the org's SQUASH policy)
 #   7. queue lookup removed  -> case 5 THROWS                        (the queue-lookup control)
+#   8. queue branch          -> the PR is ENQUEUED and its entry verified (fails without #437)
+#   9. enqueue removed       -> case 8 cannot be satisfied            (the enqueue control)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -76,6 +78,20 @@ lines[hits[0]] = lines[hits[0]].replace(target, "const queueMethod = null;")
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
 PY
 
+# The THIRD negative control: the shipped script with the #437 enqueue block removed — an
+# armed-but-queueless landing, the shape measured before the fix. Anchored on the block's
+# own comment and the following verification line, so a moved shape fails here.
+python3 -I - "$STATE/enable.js" "$STATE/enable-no-enqueue.js" <<'PY'
+import sys
+
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+start = [i for i, line in enumerate(lines) if "opencharly/.github#437" in line]
+end = [i for i, line in enumerate(lines) if "Native squash auto-merge verified" in line]
+assert len(start) == 1 and len(end) == 1, "the #437 enqueue block anchors moved"
+assert start[0] < end[0], "the #437 enqueue block sits after its verification anchor"
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines[:start[0]] + lines[end[0]:]))
+PY
+
 cat >"$STATE/harness.mjs" <<'HARNESS'
 import { readFileSync } from "node:fs";
 
@@ -98,9 +114,10 @@ const core = {
 const pr = { id: "PR_test", headRefOid: process.env.REVIEWED_HEAD, state: "OPEN", baseRefName: "main" };
 const queued = mode.startsWith("queue");
 let armed = false;
+let entry = null;
 const graphql = async (query) => {
   const q = String(query);
-  if (q.includes("mergeQueue")) {
+  if (q.includes("mergeQueue(branch:")) {
     if (mode === "queue-ok") return { repository: { mergeQueue: { configuration: { mergeMethod: "SQUASH" } } } };
     if (mode === "queue-bad") return { repository: { mergeQueue: { configuration: { mergeMethod: "MERGE" } } } };
     return { repository: { mergeQueue: null } };
@@ -122,8 +139,12 @@ const graphql = async (query) => {
   if (q.includes("disablePullRequestAutoMerge")) {
     return { disablePullRequestAutoMerge: { pullRequest: { id: pr.id } } };
   }
+  if (q.includes("enqueuePullRequest")) {
+    if (queued) entry = { state: "AWAITING_CHECKS" };
+    return { enqueuePullRequest: { pullRequest: { id: pr.id } } };
+  }
   // Anything else is the PR read.
-  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null } } };
+  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, mergeQueueEntry: entry } } };
 };
 const github = { graphql };
 const context = { repo: { owner: "opencharly", repo: ".github" } };
@@ -217,5 +238,27 @@ d=json.loads(sys.argv[1])
 assert d["threw"] and "landing method=MERGE" in d["threw"], "the queue-less shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
 ' "$out" || { echo "FAIL: (7) the script without the queue lookup must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
 echo "ok  (7) queue lookup removed -> the queue case throws (the queue-lookup control)"
+
+# ---- (8) A QUEUE-ENABLED branch: the PR is ENQUEUED and its entry VERIFIED (#437) -----
+out="$(run_case "$STATE/enable.js" queue-ok)"
+python3 -I -c '
+import json,sys
+d=json.loads(sys.argv[1])
+assert d["threw"] is None, "an armed queue landing must enqueue and verify, got: %r" % (d.get("threw"),)
+infos = d.get("infos") or []
+assert any("enqueued" in m for m in infos), "the PR was never enqueued: %r" % (d,)
+assert any("entry verified" in m for m in infos), "the queue entry was not verified: %r" % (d,)
+' "$out" || { echo "FAIL: (8) a queue-enabled landing must enqueue and verify the entry; got: $out" >&2; exit 1; }
+echo "ok  (8) queue branch        -> enqueued and the entry verified"
+
+# ---- (9) the NEGATIVE CONTROL: without the enqueue block, case 8 cannot be satisfied ---
+out="$(run_case "$STATE/enable-no-enqueue.js" queue-ok)"
+python3 -I -c '
+import json,sys
+d=json.loads(sys.argv[1])
+infos = d.get("infos") or []
+assert not any("enqueued" in m for m in infos), "the pre-#437 shape must not enqueue — the control is stale; got: %r" % (d,)
+' "$out" || { echo "FAIL: (9) the script without the enqueue block must not enqueue — the control is stale; got: $out" >&2; exit 1; }
+echo "ok  (9) enqueue removed     -> no enqueue (the #437 control)"
 
 echo "arm-enable_test: all assertions passed"
