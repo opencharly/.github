@@ -95,4 +95,20 @@ assert any("enqueue failed" in m for m in d["warnings"]), "the failure was not w
 ' "$out" || { echo "FAIL: (4) a failing enqueue must warn and not throw; got: $out" >&2; exit 1; }
 echo "ok  (4) mutation fails     -> warned, not thrown"
 
-echo "enqueue-after-run_test: all assertions passed"
+# (5) the step runs only on a MINTED, repository-scoped token, and an empty token is reported
+# (opencharly/.github#459): a token that fails to mint must not fall through to a read-only
+# default, and the missing-token path must exist as a named warning rather than a silent skip.
+python3 -I - "$WF" <<'PY' || { echo "FAIL: (5) the enqueue is not gated on a minted repository-scoped token, or no step reports an empty token" >&2; exit 1; }
+import re, sys
+wf = open(sys.argv[1]).read()
+blocks = re.split(r"\n      - ", wf)
+enq = [b for b in blocks if "id: enqueue-after-run" in b]
+assert enq, "the enqueue step is missing"
+assert "steps.token-enqueue.outputs.token != ''" in enq[0], "the enqueue is not gated on a minted token"
+assert "github-token: ${{ steps.token-enqueue.outputs.token }}" in enq[0], "the enqueue does not use the minted token"
+tok = [b for b in blocks if "id: token-enqueue" in b]
+assert tok, "the token step is missing"
+assert "repositories:" in tok[0], "the enqueue token is not scoped to this repository"
+assert any("Report an unavailable enqueue token" in b for b in blocks), "no step reports an empty enqueue token"
+PY
+echo "ok  (5) empty token         -> gated + reported"

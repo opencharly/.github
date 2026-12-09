@@ -191,8 +191,13 @@ Canonical files:
   workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
   with zero jobs and no verdict. Installed tag-on-merge callers are copies updated only by
   `scripts/reconcile-tag-on-merge-callers.sh`, so a new scope in the reusable breaks every
-  repository that has not run it. When a step needs a scope above the caller's ceiling, mint a
-  repo-scoped App token and pass it to the step instead of widening the job. `--self-test` of
+  repository that has not run it. When a step needs a scope above the caller's ceiling, mint an
+  App token for the OWNER installation AND this one repository (`owner` + `repositories`) and
+  pass it to the step instead of widening the job: `owner` alone reaches every repository of the
+  org (jactionlint `[github-app]`), and `owner` unset mints for the repository installation, which
+  is refused where the App has no installation on it. A step that cannot mint its token reports
+  the fact and does not fall back to `GITHUB_TOKEN`, and a `workflow_run` step checks a ref out by
+  a name the event carries (`main`), never `github.workflow_sha`. `--self-test` of
   `scripts/check-caller-permissions.py` holds the shipped tagger to the oldest ceiling
   (`contents: write`, `pull-requests: read`).
 
