@@ -23,10 +23,6 @@
 #   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails when the queue is ignored)
 #   6. queue branch, MERGE   -> still THROWS                         (the org's SQUASH policy)
 #   7. queue lookup removed  -> case 5 THROWS                        (the queue-lookup control)
-#   8. queue branch          -> the PR is ENQUEUED and its entry verified
-#   9. enqueue removed       -> case 8 cannot be satisfied            (the enqueue control)
-#  10. enqueue without an entry -> the step THROWS                     (the entry verification)
-#  11. already queued       -> recognised as success                  (the idempotent catch)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,11 +37,6 @@ extract_step_script "$WF" '^ *id: enable$' "$STATE/enable.js"
   || { echo "FAIL: the shipped Enable auto-merge script was not found in $WF" >&2; exit 1; }
 grep -q 'enablePullRequestAutoMerge' "$STATE/enable.js" \
   || { echo "FAIL: the extracted script has no arming mutation — the extraction drifted" >&2; exit 1; }
-# The enqueue mutation selects the field its payload exposes (mergeQueueEntry). A selection of a
-# field the payload does not carry throws on every queue-enabled PASS, and a mocked client cannot
-# see the schema — so the shipped text is asserted here.
-grep -Fq 'enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry' "$STATE/enable.js" \
-  || { echo "FAIL: the enqueue mutation does not select mergeQueueEntry — its payload exposes that field and the shipped text must select it" >&2; exit 1; }
 
 # The NEGATIVE CONTROL: the shipped script with EXACTLY the clean-status branch removed.
 # Isolated (one contiguous block), so if the shipped shape moves the removal count changes
@@ -83,20 +74,6 @@ hits = [i for i, line in enumerate(lines) if line.strip() == target]
 assert len(hits) == 1, f"the queue lookup appears {len(hits)} times — the shipped shape moved"
 lines[hits[0]] = lines[hits[0]].replace(target, "const queueMethod = null;")
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
-PY
-
-# The THIRD negative control: the shipped script with the enqueue block removed — an
-# armed-but-queueless landing, on which case 8 cannot be satisfied. Anchored on the block's
-# own comment and the following verification line, so a moved shape fails here.
-python3 -I - "$STATE/enable.js" "$STATE/enable-no-enqueue.js" <<'PY'
-import sys
-
-lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
-start = [i for i, line in enumerate(lines) if "A MERGE-QUEUE BRANCH LANDS BY ENQUEUE" in line]
-end = [i for i, line in enumerate(lines) if "Native squash auto-merge verified" in line]
-assert len(start) == 1 and len(end) == 1, "the enqueue block anchors moved"
-assert start[0] < end[0], "the enqueue block sits after its verification anchor"
-open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines[:start[0]] + lines[end[0]:]))
 PY
 
 cat >"$STATE/harness.mjs" <<'HARNESS'
@@ -146,18 +123,6 @@ const graphql = async (query) => {
   if (q.includes("disablePullRequestAutoMerge")) {
     return { disablePullRequestAutoMerge: { pullRequest: { id: pr.id } } };
   }
-  if (q.includes("enqueuePullRequest")) {
-    if (mode === "queue-already") {
-      entry = { state: "QUEUED" };
-      throw new Error("Request failed due to following response errors:\n - Pull request is already in the merge queue");
-    }
-    if (mode === "queue-no-entry") {
-      return { enqueuePullRequest: { mergeQueueEntry: null } };
-    }
-    if (queued) entry = { state: "AWAITING_CHECKS" };
-    // The real payload exposes mergeQueueEntry, not pullRequest.
-    return { enqueuePullRequest: { mergeQueueEntry: entry } };
-  }
   // Anything else is the PR read.
   return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, mergeQueueEntry: entry } } };
 };
@@ -173,19 +138,6 @@ try {
 }
 process.stdout.write(JSON.stringify({ threw, notices, warnings, infos }));
 HARNESS
-
-# The FOURTH negative control: the shipped script with the entry-verification throw removed — an
-# armed-but-queueless landing that reports success. Exactly one line.
-python3 -I - "$STATE/enable.js" "$STATE/enable-no-entrycheck.js" <<'CTRL'
-import sys
-
-target = "throw new Error('the landing is armed but not enqueued: the PR has no merge-queue entry');"
-lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
-hits = [i for i, line in enumerate(lines) if line.strip() == target]
-assert len(hits) == 1, f"the entry-verification throw appears {len(hits)} times — the shipped shape moved"
-lines[hits[0]] = lines[hits[0]].replace(target, "")
-open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
-CTRL
 
 run_case() { # run_case <script> <mode> -> prints the harness JSON
   (
@@ -266,55 +218,5 @@ d=json.loads(sys.argv[1])
 assert d["threw"] and "landing method=MERGE" in d["threw"], "the queue-less shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
 ' "$out" || { echo "FAIL: (7) the script without the queue lookup must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
 echo "ok  (7) queue lookup removed -> the queue case throws (the queue-lookup control)"
-
-# ---- (8) A QUEUE-ENABLED branch: the PR is ENQUEUED and its entry VERIFIED ------------
-out="$(run_case "$STATE/enable.js" queue-ok)"
-python3 -I -c '
-import json,sys
-d=json.loads(sys.argv[1])
-assert d["threw"] is None, "an armed queue landing must enqueue and verify, got: %r" % (d.get("threw"),)
-infos = d.get("infos") or []
-assert any("enqueued" in m for m in infos), "the PR was never enqueued: %r" % (d,)
-assert any("entry verified" in m for m in infos), "the queue entry was not verified: %r" % (d,)
-' "$out" || { echo "FAIL: (8) a queue-enabled landing must enqueue and verify the entry; got: $out" >&2; exit 1; }
-echo "ok  (8) queue branch        -> enqueued and the entry verified"
-
-# ---- (9) the NEGATIVE CONTROL: without the enqueue block, case 8 cannot be satisfied ---
-out="$(run_case "$STATE/enable-no-enqueue.js" queue-ok)"
-python3 -I -c '
-import json,sys
-d=json.loads(sys.argv[1])
-infos = d.get("infos") or []
-assert not any("enqueued" in m for m in infos), "the control shape must not enqueue — the control is stale; got: %r" % (d,)
-' "$out" || { echo "FAIL: (9) the script without the enqueue block must not enqueue — the control is stale; got: $out" >&2; exit 1; }
-echo "ok  (9) enqueue removed     -> no enqueue (the enqueue control)"
-
-# ---- (10) an enqueue that leaves no entry THROWS (the verification) -------------------
-out="$(run_case "$STATE/enable.js" queue-no-entry)"
-python3 -I -c '
-import json,sys
-d=json.loads(sys.argv[1])
-assert d["threw"] and "not enqueued" in d["threw"], "an enqueue without an entry must throw, got: %r" % (d,)
-' "$out" || { echo "FAIL: (10) an enqueue that leaves no entry must throw; got: $out" >&2; exit 1; }
-echo "ok  (10) no entry           -> throws (the entry verification)"
-
-# ---- (10b) the NEGATIVE CONTROL: without the throw, the same input reports success -----
-out="$(run_case "$STATE/enable-no-entrycheck.js" queue-no-entry)"
-python3 -I -c '
-import json,sys
-d=json.loads(sys.argv[1])
-assert not (d["threw"] and "not enqueued" in d["threw"]), "the control without the entry throw must not report the entry verification — the control is stale; got: %r" % (d,)
-' "$out" || { echo "FAIL: (10b) the script without the entry throw must pass — the control is stale; got: $out" >&2; exit 1; }
-echo "ok  (10b) throw removed     -> case 10 cannot pass (the entry-verification control)"
-
-# ---- (11) an ALREADY-QUEUED refusal is recognised as success --------------------------
-out="$(run_case "$STATE/enable.js" queue-already)"
-python3 -I -c '
-import json,sys
-d=json.loads(sys.argv[1])
-assert d["threw"] is None, "an already-queued refusal must be recognised, got: %r" % (d.get("threw"),)
-assert any("already queued" in m for m in (d.get("infos") or [])), "the already-queued path was not reported: %r" % (d,)
-' "$out" || { echo "FAIL: (11) an already-queued refusal must not fail the step; got: $out" >&2; exit 1; }
-echo "ok  (11) already queued     -> recognised as success"
 
 echo "arm-enable_test: all assertions passed"

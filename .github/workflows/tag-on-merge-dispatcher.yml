@@ -71,7 +71,9 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     permissions:
-      pull-requests: read
+      # The reusable `tag-on-merge` job declares `pull-requests: write` for the post-run enqueue
+      # (opencharly/.github#448); a caller cannot grant less than a called job needs.
+      pull-requests: write
     # The probe's own bound is 20 minutes; the job's ceiling sits just above it.
     timeout-minutes: 25
     steps:
