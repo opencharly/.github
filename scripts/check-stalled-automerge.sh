@@ -93,7 +93,7 @@ query() {
 	cat <<GRAPHQL
 { search(query: "org:${ORG} is:pr is:open", type: ISSUE, first: 100) {
     nodes { ... on PullRequest { number repository { nameWithOwner } headRefOid autoMergeRequest { enabledAt } mergeStateStatus updatedAt
-      mergeQueueEntry { state position headCommit { oid } }
+      mergeQueueEntry { state position enqueuedAt headCommit { oid } }
       comments(last: 30) { nodes { body } }
       statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } } } } } } } }
 GRAPHQL
@@ -140,7 +140,7 @@ select_queued_empty() {
     | . as $pr
     | ($pr.mergeQueueEntry // null) as $e
     | select($e != null and $e.state == "AWAITING_CHECKS" and ($e.headCommit.oid // "") != "")
-    | (($pr.updatedAt // "") | epoch) as $at
+    | (($e.enqueuedAt // "") | epoch) as $at
     | select($at != null and ($now - $at) >= ($grace * 60))
     | ("<!-- \($marker):QUEUE-EMPTY:\($e.headCommit.oid) -->") as $key
     | ([ (($pr.comments // {}).nodes // [])[] | select((.body // "") | contains($key)) ] | length > 0) as $done
@@ -172,7 +172,7 @@ scan_queued() { # <org reply>; returns 2 when an alarm could not be posted
 		[[ "${rc}" == "1" ]] && continue          # a healthy head (runs exist)
 		[[ "${rc}" != "0" ]] && return 2          # an unreadable/unparsable head is NEVER skipped
 		report_queued_empty "${qpr}" "${qoid}"
-		qbody="$(queued_comment_body "${qpr}" "${qoid}")"
+		qbody="$(queued_comment_body "${qoid}")"
 		printf '%s' "${qbody}" | gh api -X POST "repos/${qpr%#*}/issues/${qpr##*#}/comments" -F body=@- >/dev/null || {
 			echo "check-stalled-automerge: a run-less queue entry could not be told — the alarm did not reach ${qpr}" >&2
 			return 2
@@ -181,9 +181,9 @@ scan_queued() { # <org reply>; returns 2 when an alarm could not be posted
 }
 
 # queued_comment_body is the posted alarm: the class, the entry head, and the ONE action.
-queued_comment_body() { # <owner/repo#n> <entry-head-oid>
-	printf '<!-- %s:QUEUE-EMPTY:%s -->\n' "${MARKER_PREFIX}" "$2"
-	printf '**Queue entry is run-less**, not slow: the synthetic head `%s` has ZERO check-runs past %sm.\n\n' "$2" "${QUEUE_GRACE}"
+queued_comment_body() { # <entry-head-oid>
+	printf '<!-- %s:QUEUE-EMPTY:%s -->\n' "${MARKER_PREFIX}" "$1"
+	printf '**Queue entry is run-less**, not slow: the synthetic head `%s` has ZERO check-runs past %sm.\n\n' "$1" "${QUEUE_GRACE}"
 	printf '**The ONE action:** dequeue and re-enqueue once (`dequeuePullRequest` then `enqueuePullRequest`); a re-enqueue produces a fresh synthetic head, and on the measured case the next entry ran normally. If it drops or hangs again, RCA the dispatch on opencharly/.github#439.\n'
 }
 
@@ -355,11 +355,11 @@ run_self_test() {
 	# head has zero runs. Near-misses: inside the grace, a non-AWAITING state, no headCommit, and an
 	# entry already carrying its marker.
 	local queued='{"data":{"search":{"nodes":[
-		{"number":598,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c30b0bf7","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"headCommit":{"oid":"380991f83d3100147a02ad0956deddec7e72e908"}},"comments":{"nodes":[]}},
-		{"number":21,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"a","updatedAt":"2026-12-02T11:55:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"headCommit":{"oid":"aaa"}},"comments":{"nodes":[]}},
-		{"number":22,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"b","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"MERGEABLE","position":1,"headCommit":{"oid":"bbb"}},"comments":{"nodes":[]}},
-		{"number":23,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"headCommit":null},"comments":{"nodes":[]}},
-		{"number":24,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"d","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"headCommit":{"oid":"ccc"}},"comments":{"nodes":[{"body":"x <!-- stalled-automerge:QUEUE-EMPTY:ccc --> y"}]}}]}}}'
+		{"number":598,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c30b0bf7","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"380991f83d3100147a02ad0956deddec7e72e908"}},"comments":{"nodes":[]}},
+		{"number":21,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"a","updatedAt":"2026-12-02T11:55:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T11:55:00Z","headCommit":{"oid":"aaa"}},"comments":{"nodes":[]}},
+		{"number":22,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"b","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"MERGEABLE","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"bbb"}},"comments":{"nodes":[]}},
+		{"number":23,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"c","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":null},"comments":{"nodes":[]}},
+		{"number":24,"repository":{"nameWithOwner":"opencharly/spec"},"headRefOid":"d","updatedAt":"2026-12-02T10:00:00Z","mergeQueueEntry":{"state":"AWAITING_CHECKS","position":1,"enqueuedAt":"2026-12-02T10:00:00Z","headCommit":{"oid":"ccc"}},"comments":{"nodes":[{"body":"x <!-- stalled-automerge:QUEUE-EMPTY:ccc --> y"}]}}]}}}'
 	expectq() { # expectq <label> <fixture> <expected output>
 		local got; got="$(printf '%s' "$2" | select_queued_empty)"
 		if [[ "$got" != "$3" ]]; then
