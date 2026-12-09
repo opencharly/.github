@@ -14,13 +14,13 @@ if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
   exit 0
 fi
 
-repo="${RECONCILE_LIVE_REPO:-pod-ollama}"
-echo "LIVE verify (read-only) on $repo"
-SCOPE=targets RECONCILE_REPOS="$repo" bash "$script" verify
-
-if [[ -n "${RECONCILE_LIVE_REPO:-}" ]]; then
-  echo "LIVE apply on $RECONCILE_LIVE_REPO"
-  SCOPE=targets RECONCILE_REPOS="$RECONCILE_LIVE_REPO" bash "$script" --apply
-else
-  echo "SKIP: RECONCILE_LIVE_REPO unset — the write leg is not exercised"
+if [[ -z "${RECONCILE_LIVE_REPO:-}" ]]; then
+  echo "SKIP: RECONCILE_LIVE_REPO unset — the live boundary is not exercised (CI has no designated repo)"
+  exit 0
 fi
+
+echo "LIVE verify (read-only) on $RECONCILE_LIVE_REPO"
+SCOPE=targets RECONCILE_REPOS="$RECONCILE_LIVE_REPO" bash "$script" verify
+
+echo "LIVE apply on $RECONCILE_LIVE_REPO"
+SCOPE=targets RECONCILE_REPOS="$RECONCILE_LIVE_REPO" bash "$script" --apply

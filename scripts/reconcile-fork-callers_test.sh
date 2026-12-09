@@ -16,7 +16,7 @@ CANON_S="$(cat "$CANON")"
 DG_SHA="1111111111111111111111111111111111111111"
 OLD_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-check() { [[ "$1" == "$2" ]] || { echo "FAIL: $3: expected=$2 actual=$1" >&2; exit 1; }; }
+check() { [[ "$1" == "$2" ]] || { echo "FAIL: $3: expected=$1 actual=$2" >&2; exit 1; }; }
 
 # --- state detection -------------------------------------------------------
 check main        "$(ref_state "$CANON_S" "")"                                   "an @main caller is main"
