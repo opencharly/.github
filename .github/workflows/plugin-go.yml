@@ -1,0 +1,62 @@
+# THE ORG'S GO GATE (reusable via workflow_call) — the ONE test/vet/gofmt pipeline the
+# org's plugin modules call.
+#
+# A repo adopts it by adding one caller job (a `uses:` to this workflow with its module
+# directory) instead of carrying its own checkout/setup-go/gofmt/vet/test steps. The
+# runner, the toolchain source and the cache decision then live here, once: a runner-label
+# change or a Go-toolchain change is one edit in this file, not a sweep over every plugin
+# repository.
+#
+# The module directory is an input because the plugin repos keep their Go module under
+# `candy/<name>/`, while `sdk`/`spec` sit at the repo root.
+name: plugin-go
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Module directory the gate runs in, relative to the repo root.
+        type: string
+        default: "."
+      run-race:
+        description: Run the unit tests under the race detector as well.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    # The org's self-hosted fleet. `vars.CI_RUNNER_LABEL` is the org's single label
+    # variable, so a fleet rename is one variable change.
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+          # Explicitly OFF: the default caches a persistent self-hosted runner's whole Go
+          # cache, and the runners keep their module cache warm already
+          # (scripts/setup-go-cache_test.sh).
+          cache: false
+
+      - name: gofmt
+        working-directory: ${{ inputs.working-directory }}
+        run: test -z "$(gofmt -l .)"
+
+      - name: go vet
+        working-directory: ${{ inputs.working-directory }}
+        run: go vet ./...
+
+      - name: go test
+        working-directory: ${{ inputs.working-directory }}
+        run: go test ./...
+
+      - name: go test -race
+        if: inputs.run-race
+        working-directory: ${{ inputs.working-directory }}
+        run: go test -race -count=1 ./...
