@@ -439,9 +439,15 @@ STUB
 		|| { echo "self-test: the queued alarm body lost its marker" >&2; failed=1; }
 	grep -q 'dequeue and re-enqueue once' "${calls}" \
 		|| { echo "self-test: the queued alarm body lost its one action" >&2; failed=1; }
-	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' GH_STUB_POST_EXIT=1 scan_queued "$(printf '%s' "$queued")" >/dev/null 2>&1; then
-		echo "self-test: a failed queued alarm post did not fail scan_queued" >&2; failed=1
-	fi
+	# The POST failure itself: the read SUCCEEDS (STDOUT set), only the comment POST fails; the
+	# branch is proven by BOTH its exit code and its own message, so removing the handler fails here.
+	local pout prc
+	set +e
+	pout="$(PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' GH_STUB_POST_EXIT=1 scan_queued "$(printf '%s' "$queued")" 2>&1)"
+	prc=$?
+	set -e
+	[[ "${prc}" == "2" ]] || { echo "self-test: a failed queued alarm post must return 2; got rc=${prc}" >&2; failed=1; }
+	[[ "${pout}" == *"could not be told"* ]] || { echo "self-test: the post-failure handler's own message is missing; got: ${pout}" >&2; failed=1; }
 
 	# THE ZERO-RUN READ, offline: an entry head with zero runs is the class-5 alarm; a head with
 	# runs is healthy; an unreadable head fails loud (never reported healthy).
@@ -449,12 +455,18 @@ STUB
 		|| { echo "self-test: a zero-run entry head must be class-5" >&2; failed=1; }
 	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":2}' queued_is_empty opencharly/spec 380991f8 \
 		&& { echo "self-test: a head WITH runs must not be class-5" >&2; failed=1; }
-	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 queued_is_empty opencharly/spec 380991f8 2>/dev/null \
-		&& { echo "self-test: an unreadable head must not read healthy" >&2; failed=1; }
-	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":"abc"}' queued_is_empty opencharly/spec 380991f8 </dev/null 2>/dev/null \
-		&& { echo "self-test: a non-numeric total_count must not read healthy" >&2; failed=1; }
-	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{}' queued_is_empty opencharly/spec 380991f8 </dev/null 2>/dev/null \
-		&& { echo "self-test: a missing total_count must not read healthy" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: an unreadable head must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":"abc"}' queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: a non-numeric total_count must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
+	set +e
+	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{}' queued_is_empty opencharly/spec 380991f8 </dev/null >/dev/null 2>&1; qrc=$?
+	set -e
+	[[ "${qrc}" == "2" ]] || { echo "self-test: a missing total_count must return 2 (the failure path); got rc=${qrc}" >&2; failed=1; }
 	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 scan_queued "$(printf '%s' "$queued")" </dev/null >/dev/null 2>&1; then
 		echo "self-test: scan_queued skipped an unreadable entry head instead of failing" >&2; failed=1
 	fi
