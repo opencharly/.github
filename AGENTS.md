@@ -129,6 +129,9 @@ Canonical files:
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
   step and fails when the bundle is not supplied.
+- **A tool script's test drives the WIRED function**, not only its parts: `workflow-checks`
+  exercises the function `main` calls (its URL, its marker, its failure path), so a defect in the
+  seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
   disposition, because a warning in a touched file is the cutover's own output (the `job.workflow_sha`
   expression that could never resolve was admitted as pre-existing before it was cured).
