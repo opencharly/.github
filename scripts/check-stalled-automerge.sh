@@ -152,11 +152,36 @@ select_queued_empty() {
 # is never reported as healthy).
 queued_is_empty() { # <owner/repo> <entry-head-oid>
 	local raw n
-	raw="$(gh api "repos/$1/commits/$2/check-runs?filter=latest" 2>/dev/null)" \
+	raw="$(gh api "repos/$1/commits/$2/check-runs?filter=latest" 2>/dev/null </dev/null)" \
 		|| { echo "check-stalled-automerge: could not read the entry head's check-runs for $1@$2" >&2; return 2; }
 	n="$(printf '%s' "${raw}" | jq -r '.total_count' 2>/dev/null)" \
 		|| { echo "check-stalled-automerge: unparsable check-runs reply for $1@$2" >&2; return 2; }
+	[[ "${n}" =~ ^[0-9]+$ ]] || { echo "check-stalled-automerge: the check-runs reply for $1@$2 carries no numeric total_count" >&2; return 2; }
 	[[ "${n}" == "0" ]]
+}
+
+# scan_queued is the WIRED class-5 path: it filters, reads each candidate's entry head, and posts
+# the alarm comment. Extracted so the self-test drives the same packing and POST that main runs.
+scan_queued() { # <org reply>; returns 2 when an alarm could not be posted
+	local qpr qoid qdone qbody
+	while IFS=$'\t' read -r qpr qoid qdone; do
+		[[ -z "${qpr}" ]] && continue
+		[[ "${qdone}" == "yes" ]] && continue
+		queued_is_empty "${qpr%#*}" "${qoid}" || continue
+		report_queued_empty "${qpr}" "${qoid}"
+		qbody="$(queued_comment_body "${qpr}" "${qoid}")"
+		printf '%s' "${qbody}" | gh api -X POST "repos/${qpr%#*}/issues/${qpr##*#}/comments" -F body=@- >/dev/null || {
+			echo "check-stalled-automerge: a run-less queue entry could not be told — the alarm did not reach ${qpr}" >&2
+			return 2
+		}
+	done < <(printf '%s' "$1" | select_queued_empty)
+}
+
+# queued_comment_body is the posted alarm: the class, the entry head, and the ONE action.
+queued_comment_body() { # <owner/repo#n> <entry-head-oid>
+	printf '<!-- %s:QUEUE-EMPTY:%s -->\n' "${MARKER_PREFIX}" "$2"
+	printf '**Queue entry is run-less**, not slow: the synthetic head `%s` has ZERO check-runs past %sm.\n\n' "$2" "${QUEUE_GRACE}"
+	printf '**The ONE action:** dequeue and re-enqueue once (`dequeuePullRequest` then `enqueuePullRequest`); a re-enqueue produces a fresh synthetic head, and on the measured case the next entry ran normally. If it drops or hangs again, RCA the dispatch on opencharly/.github#439.\n'
 }
 
 # report_queued_empty prints the alarm line for one class-5 hit; the caller has already proven the
@@ -383,6 +408,9 @@ run_self_test() {
 	cat >"${stubdir}/gh" <<'STUB'
 #!/usr/bin/env bash
 { printf 'ARGS %s\n' "$*"; cat; printf '\nEND\n'; } >>"$GH_STUB_CALLS"
+case "$*" in
+  *issues/*comments*) exit "${GH_STUB_POST_EXIT:-${GH_STUB_EXIT:-0}}" ;;
+esac
 [ -n "${GH_STUB_STDOUT:-}" ] && printf '%s\n' "${GH_STUB_STDOUT}"
 exit "${GH_STUB_EXIT:-0}"
 STUB
@@ -398,6 +426,20 @@ STUB
 	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_EXIT=1 comment_stalled "${lines}" 2>/dev/null; then
 		echo "self-test: a failed post did not make comment_stalled fail" >&2; failed=1
 	fi
+	# THE WIRED CLASS-5 PATH, offline: scan_queued on the fixture posts ONE alarm to the entry's PR
+	# with the marker, and fails loud when the post fails. This is the packing/POST main runs.
+	line="$(PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' scan_queued "$(printf '%s' "$queued")")"
+	[[ "$line" == *"QUEUE-EMPTY"* ]] || { echo "self-test: scan_queued printed no alarm line; got: ${line}" >&2; failed=1; }
+	grep -q '^ARGS api -X POST repos/opencharly/spec/issues/598/comments -F body=@-$' "${calls}" \
+		|| { echo "self-test: scan_queued posted to the wrong URL; calls: $(cat "${calls}")" >&2; failed=1; }
+	grep -q 'stalled-automerge:QUEUE-EMPTY:380991f83d3100147a02ad0956deddec7e72e908' "${calls}" \
+		|| { echo "self-test: the queued alarm body lost its marker" >&2; failed=1; }
+	grep -q 'dequeue and re-enqueue once' "${calls}" \
+		|| { echo "self-test: the queued alarm body lost its one action" >&2; failed=1; }
+	if PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' GH_STUB_POST_EXIT=1 scan_queued "$(printf '%s' "$queued")" >/dev/null 2>&1; then
+		echo "self-test: a failed queued alarm post did not fail scan_queued" >&2; failed=1
+	fi
+
 	# THE ZERO-RUN READ, offline: an entry head with zero runs is the class-5 alarm; a head with
 	# runs is healthy; an unreadable head fails loud (never reported healthy).
 	PATH="${stubdir}:${PATH}" GH_STUB_CALLS="${calls}" GH_STUB_STDOUT='{"total_count":0}' queued_is_empty opencharly/spec 380991f8 \
@@ -422,25 +464,7 @@ main() {
 	fi
 
 	# CLASS 5 — a queue entry whose synthetic head has received no required run (opencharly/.github#439).
-	# The pure filter narrows to AWAITING_CHECKS past the grace; only then is each entry head's
-	# check-run count read, one REST call per candidate.
-	local queue_empty=() qpr qoid qdone qn
-	while IFS=$'\t' read -r qpr qoid qdone; do
-		[[ -z "${qpr}" ]] && continue
-		[[ "${qdone}" == "yes" ]] && continue
-		queued_is_empty "${qpr%#*}" "${qoid}" && queue_empty+=("${qpr}${qoid:+\t}${qoid}")
-	done < <(printf '%s' "$reply" | select_queued_empty)
-	for qpr in "${queue_empty[@]+"${queue_empty[@]}"}"; do
-		report_queued_empty "${qpr%%\t*}" "${qpr##*\t}"
-		local qbody; qbody="<!-- ${MARKER_PREFIX}:QUEUE-EMPTY:${qpr##*\t} -->
-**Queue entry is run-less**, not slow: the synthetic head \`${qpr##*\t}\` has ZERO check-runs past ${QUEUE_GRACE}m.
-
-**The ONE action:** dequeue and re-enqueue once (\`dequeuePullRequest\` then \`enqueuePullRequest\`); a re-enqueue produces a fresh synthetic head, and on the measured case the next entry ran normally. If it drops or hangs again, RCA the dispatch and report it on opencharly/.github#439.
-
-*Agent: \`stalled-automerge-detector\`*"
-		printf '%s' "${qbody}" | gh api -X POST "repos/${qpr%#*}/issues/${qpr##*#}/comments" -F body=@- >/dev/null || {
-			echo "check-stalled-automerge: a run-less queue entry could not be told — the alarm did not reach ${qpr}" >&2; return 2; }
-	done
+	if ! scan_queued "$reply"; then return 2; fi
 
 	local stalled
 	stalled="$(printf '%s' "$reply" | select_stalled)"
