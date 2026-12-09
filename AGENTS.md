@@ -46,10 +46,11 @@ Canonical files:
   redundant per-repo validator stubs. The fork scope deletes a fork's copy on the
   fork's DEFAULT branch; the default scope stays `discover_repos`, so widening it
   would delete the installed fork callers.
-- `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=targets|forks`) — brings the
-  tag-on-merge caller to canonical. The fork scope INSTALLS an absent caller (the
-  keeper's decision, opencharly/.github#320), on the fork's default branch, and a
-  copy that pins the reusable to a SHA keeps that policy with the CURRENT sha.
+- `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=targets|forks`) — brings every
+  repo's tag-on-merge caller to canonical: an absent caller is INSTALLED and a copy
+  that differs is REPLACED, in both scopes (one caller rule, one sweep), on the repo's
+  default branch; a copy that pins the reusable to a SHA keeps that policy with the
+  CURRENT sha. The scope selects the population, never a different caller policy.
 - `scripts/sync-forks.sh` + `.github/workflows/sync-forks.yml` — fast-forwards a
   fork from its upstream with the App token (the ruleset bypass actor), because
   org ruleset B's `workflows` rule blocks a user-token `gh repo sync` (#179). It
@@ -154,10 +155,13 @@ Canonical files:
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and
   the settings).
-- The fork gate's coverage is `scripts/reconcile-fork-callers_test.sh` (install on
-  the default branch as a birth, untagged; SHA-pin bump; update tagged; the targets
-  scope never installs) and `scripts/sync-forks_test.sh` (fast-forward read-back,
-  merge accepted, conflict reported, allow-list).
+- The caller reconcile's coverage is `scripts/reconcile-fork-callers_test.sh` (the PURE decision
+  table: state detection, the wanted caller with the SHA policy in every scope, and
+  install/replace/noop — no GitHub boundary is mocked) plus
+  `scripts/reconcile-tag-on-merge-callers_live_test.sh` (the transport, live against the real
+  API or visibly skipped when a credential is absent, with the write leg gated on
+  `RECONCILE_LIVE_REPO`); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
+  read-back, merge accepted, conflict reported, allow-list).
 
 ## Modify this repo
 
