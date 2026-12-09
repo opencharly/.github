@@ -52,9 +52,17 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         run: go vet ./...
 
+      # Build every package, not just the ones a test imports: a main package with no
+      # test compiles only here.
+      - name: go build
+        working-directory: ${{ inputs.working-directory }}
+        run: go build ./...
+
+      # -count=1 defeats Go's test cache: a cached PASS from an unchanged package can hide
+      # a failure whose inputs live outside it (the same rule the tools sweep carries).
       - name: go test
         working-directory: ${{ inputs.working-directory }}
-        run: go test ./...
+        run: go test -count=1 ./...
 
       - name: go test -race
         if: inputs.run-race
