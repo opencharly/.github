@@ -288,6 +288,45 @@ jobs:
           permission-pull-requests: read
           permission-issues: write
 
+      # A PASS LANDS ITSELF (opencharly/.github#437, #448). The arm step cannot enqueue: it runs
+      # inside the required workflow, so GitHub refuses `enqueuePullRequest` with "Required workflow
+      # … is still running". Here the run is COMPLETE, its checks are settled, and a queue-enabled
+      # base branch takes the armed PR. One action per PASSed PR of the completed validator run.
+      - name: Enqueue an armed PASS into the merge queue
+        id: enqueue-after-run
+        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        with:
+          script: |
+            const repo = { ...context.repo };
+            const read = async (n) => (await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
+              repository(owner: $owner, name: $repo) {
+                pullRequest(number: $number) { id state baseRefName autoMergeRequest { mergeMethod } mergeQueueEntry { state } }
+              }
+            }`, { ...repo, number: n })).repository.pullRequest;
+            const queueMethod = async (branch) => {
+              const r = await github.graphql(`query($owner: String!, $repo: String!, $branch: String!) {
+                repository(owner: $owner, name: $repo) { mergeQueue(branch: $branch) { configuration { mergeMethod } } }
+              }`, { ...repo, branch });
+              return r.repository.mergeQueue?.configuration?.mergeMethod || null;
+            };
+            for (const p of (context.payload.workflow_run.pull_requests || [])) {
+              try {
+                const pr = await read(p.number);
+                if (pr.state !== 'OPEN' || !pr.autoMergeRequest) { core.info(`#${p.number}: not an open armed PR — skipped`); continue; }
+                const m = await queueMethod(pr.baseRefName);
+                if (!m) { core.info(`#${p.number}: base ${pr.baseRefName} has no merge queue — nothing to enqueue`); continue; }
+                if (pr.mergeQueueEntry) { core.info(`#${p.number}: already ${pr.mergeQueueEntry.state}`); continue; }
+                await github.graphql(`mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { state position } } }`, { id: pr.id });
+                const after = await read(p.number);
+                if (after.state !== 'MERGED' && !after.mergeQueueEntry) throw new Error(`#${p.number}: no entry after enqueue`);
+                core.info(`#${p.number}: enqueued (${after.mergeQueueEntry ? after.mergeQueueEntry.state : 'merged'})`);
+              } catch (e) {
+                core.warning(`#${p.number}: enqueue failed — ${String(e?.message || e)}`);
+              }
+            }
+
       - name: Scan the org for silently stalled PRs and tell their owners
         if: ${{ !cancelled() }}
         continue-on-error: true

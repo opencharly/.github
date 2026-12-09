@@ -96,6 +96,8 @@ jobs:
       # `clean status` is a head that is ready (opencharly/.github#313, #316).
       - name: Run the arm-enable step test (offline, extracted script text)
         run: bash scripts/arm-enable_test.sh
+      - name: Run the post-run enqueue step test (offline, extracted script text)
+        run: bash scripts/enqueue-after-run_test.sh
       # The stalled-automerge detector's selection rule, its four classes, the comment it posts and
       # the dedupe marker: run on every PR here, not only on the detector's own schedule.
       - name: Self-test the stalled-automerge detector (offline fixtures)
