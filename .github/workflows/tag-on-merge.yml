@@ -52,6 +52,27 @@ jobs:
           script: |
             const repo = { ...context.repo };
 
+            // planCalver names a merge's CalVer: start at the merge commit's minute and probe
+            // forward until a minute is free. lookup(tag) reports 'free', 'ours' (a tag already
+            // pointing at this merge, the idempotent reuse) or 'other' (another merge owns it).
+            // PURE: lookup is the caller's probe, so a test binds a fixture and never fakes an API.
+            async function planCalver(base, lookup, isGoModuleRepo, repoName) {
+              for (let offset = 0; offset < 60; offset++) {
+                const d = new Date(base.getTime() + offset * 60000);
+                const y = d.getUTCFullYear();
+                const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
+                const hh = String(d.getUTCHours()).padStart(2, '0');
+                const mm = String(d.getUTCMinutes()).padStart(2, '0');
+                const tag = isGoModuleRepo
+                  ? `v0.${y}${doy}.${parseInt(hh + mm)}`
+                  : `v${y}.${doy}.${hh}${mm}`;
+                const state = await lookup(tag);
+                if (state === 'other') continue;
+                return { tag, moduleTag: `candy/${repoName}/v0.${y}${doy}.${parseInt(hh + mm)}`, free: state === 'free' };
+              }
+              return null;
+            }
+
             async function processMergedPr(pr) {
               if (!pr.merged_at || !pr.merge_commit_sha) return;
 
@@ -82,31 +103,16 @@ jobs:
               const goModuleRepos = ['sdk', 'spec', 'plugin-gh'];
               const isGoModuleRepo = goModuleRepos.includes(repo.repo);
 
-              // A CalVer names ONE minute. A second merge in the same minute must not
-              // take the first merge's name: probe forward a minute at a time until a
-              // free minute is found. A tag already pointing at THIS merge is the
-              // idempotent case and is reused.
-              let tag = '', moduleTag = '', free = false;
-              for (let offset = 0; offset < 60 && tag === ''; offset++) {
-                const d = new Date(base.getTime() + offset * 60000);
-                const y = d.getUTCFullYear();
-                const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
-                const hh = String(d.getUTCHours()).padStart(2, '0');
-                const mm = String(d.getUTCMinutes()).padStart(2, '0');
-                const candidate = isGoModuleRepo
-                  ? `v0.${y}${doy}.${parseInt(hh + mm)}`
-                  : `v${y}.${doy}.${hh}${mm}`;
-                let existing = '';
+              // A CalVer names ONE minute; planCalver probes to a free one.
+              const plan = await planCalver(base, async (candidate) => {
                 try {
                   const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${candidate}` });
-                  existing = ref.object.sha;
-                } catch { existing = ''; }
-                if (existing && existing !== pr.merge_commit_sha) continue;
-                tag = candidate;
-                moduleTag = `candy/${repo.repo}/v0.${y}${doy}.${parseInt(hh + mm)}`;
-                free = existing === '';
-              }
-              if (tag === '') throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
+                  return ref.object.sha === pr.merge_commit_sha ? 'ours' : 'other';
+                } catch { return 'free'; }
+              }, isGoModuleRepo, repo.repo);
+              if (!plan) throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
+              const { tag, moduleTag, free } = plan;
+
 
               if (free) {
                 await github.rest.git.createRef({
