@@ -108,8 +108,24 @@ jobs:
     if problems("caller.yml", caller, "called.yml", called_read):
         print("FAIL: self-test fired on a matching grant", file=sys.stderr)
         return 1
+    # The SHIPPED tagger against the OLDEST installed caller's ceiling (`contents: write`,
+    # `pull-requests: read`). An installed copy is updated only by the reconcile script, so the
+    # reusable's declarations must clear the oldest ceiling, not only the canonical template's.
+    shipped = pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/tag-on-merge.yml"
+    if shipped.exists():
+        called = yaml.safe_load(shipped.read_text()) or {}
+        old_caller = {"permissions": {"contents": "write", "pull-requests": "read"},
+                      "jobs": {"tag": {"uses": "opencharly/.github/.github/workflows/tag-on-merge.yml@main"}}}
+        bad = problems("old-caller.yml", old_caller, "tag-on-merge.yml", called)
+        if bad:
+            names = {v: k for k, v in LEVEL.items()}
+            for _caller, _cjob, _called, job, scope, given, declared in bad:
+                print(f"FAIL: tag-on-merge.yml job {job} declares {scope}: {names[declared]} above the "
+                      f"oldest installed caller's {names[given]} — every repository that has not run "
+                      "the reconcile script would fail the run at startup", file=sys.stderr)
+            return 1
     print("check-caller-permissions self-test: OK (fires on a read grant under a write declaration; "
-          "green on a matching pair)")
+          "green on a matching pair; the shipped tagger clears the oldest installed caller's ceiling)")
     return 0
 
 

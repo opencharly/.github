@@ -26,11 +26,13 @@ jobs:
     # The job's ceiling: a run measured 76 s at most (6 runs on opencharly/opencharly); a
     # hung API call must not hold a runner for the 6 h default (opencharly/.github#338).
     timeout-minutes: 15
+    # The caller's grant is the CEILING: a called job that declares a scope above it fails the
+    # WHOLE run at startup, with zero jobs and no verdict. Installed callers are copies of the
+    # dispatcher updated only by `scripts/reconcile-tag-on-merge-callers.sh`, so this job declares
+    # nothing beyond the dispatcher's `contents: write`; the enqueue's `pull-requests: write`
+    # comes from the App token below, never from GITHUB_TOKEN.
     permissions:
       contents: write
-      # The post-run enqueue mutates a pull request's merge-queue state, which GitHub refuses
-      # without `pull-requests: write` ("Resource not accessible by integration").
-      pull-requests: write
     env:
       # ONE literal for the sweep window, read by BOTH the sweep (which decides
       # which merges to tag) and the detector below (which decides which merges
@@ -294,12 +296,29 @@ jobs:
       # inside the required workflow, so GitHub refuses `enqueuePullRequest` with "Required workflow
       # … is still running". Here the run is COMPLETE, its checks are settled, and a queue-enabled
       # base branch takes the armed PR. One action per PASSed PR of the completed validator run.
+      # The enqueue's write scope comes from the App, not GITHUB_TOKEN: a job-level
+      # `pull-requests: write` here would exceed the dispatcher caller's grant and fail every
+      # installed caller at startup. Repo-scoped (no `owner:`) — the enqueue touches one repository.
+      - name: Create the enqueue token (GitHub App, this repository, pull-requests write)
+        id: token-enqueue
+        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
       - name: Enqueue an armed PASS into the merge queue
         id: enqueue-after-run
         if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:
+          # App first, the PAT as the fallback, GITHUB_TOKEN last (read-only here, so an enqueue
+          # through it warns per PR rather than throwing the run).
+          github-token: ${{ steps.token-enqueue.outputs.token || secrets.CHARLY_BOT_TOKEN || github.token }}
           script: |
             const repo = { ...context.repo };
             const read = async (n) => (await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {

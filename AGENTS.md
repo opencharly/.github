@@ -187,6 +187,15 @@ Canonical files:
   alone, whatever the diff proves (`opencharly/.github#196` was first BLOCKed on exactly
   this; `#287` repeats the shape). Raise it when you START the change, not after the
   first BLOCK: the gate cannot merge a promise of a future sign-off.
+- **A called job's `permissions:` stay within the OLDEST installed caller's grant.** A called
+  workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
+  with zero jobs and no verdict. Installed tag-on-merge callers are copies updated only by
+  `scripts/reconcile-tag-on-merge-callers.sh`, so a new scope in the reusable breaks every
+  repository that has not run it. When a step needs a scope above the caller's ceiling, mint a
+  repo-scoped App token and pass it to the step instead of widening the job. `--self-test` of
+  `scripts/check-caller-permissions.py` holds the shipped tagger to the oldest ceiling
+  (`contents: write`, `pull-requests: read`).
+
 - **A gate repair uses the narrowest bootstrap.** The required caller reads this repository's
   reusable from `main`, so a PR repairing it cannot be judged by its own text. Set a
   repo-scoped `CHARLY_VERSION` on this repository to a published release already proven to
