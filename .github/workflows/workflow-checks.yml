@@ -151,6 +151,12 @@ jobs:
       # and runs THAT against a stubbed `git`; a negative control removes the head-guard.
       - name: Run the design-reference fetch test (offline, extracted step text)
         run: bash scripts/design-source_test.sh
+      # The fail-closed DESIGN-REFERENCE guard inside the review step: a verdict is discarded
+      # when AI_REVIEW_CONTEXT_FILES was set but the engine did not load it (context-not-loaded /
+      # context-missing, both INFRA). The coverage extracts the guard block and sources it with
+      # fixtures, proving both trip paths and both clean paths.
+      - name: Run the design-reference guard test (offline, extracted guard text)
+        run: bash scripts/context-guard_test.sh
       # The engine-pin ASSET PROBE lives INSIDE the reusable workflow too: it decides
       # whether the pinned release's binary is actually FETCHABLE before a review is
       # attempted, and it names the class when it is not (opencharly/.github#285). Its

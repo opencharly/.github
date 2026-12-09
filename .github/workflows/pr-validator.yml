@@ -765,7 +765,7 @@ jobs:
           PR_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           # A re-run finds the previous attempt's clone; actions/checkout cleans only
-          # its own dir, so clear this sibling (the .github#265 class).
+          # its own dir, so clear this sibling so a re-run cannot find a non-empty clone.
           rm -rf design-src
           git clone --quiet --depth 1 --filter=blob:none --no-checkout \
             --branch main https://github.com/opencharly/opencharly.git design-src
@@ -992,6 +992,7 @@ jobs:
             inconclusive_class="engine-build"
           fi
 
+          # >>> design-reference guard (exercised by scripts/context-guard_test.sh)
           # CONTEXT NOT LOADED — a fail-open the gate must close. A pinned engine that
           # predates AI_REVIEW_CONTEXT_FILES silently ignores the env, so the review runs
           # with no design. The engine's unconditional `context files=N reference_bytes=M`
@@ -1016,6 +1017,7 @@ jobs:
               verdict=""
             fi
           fi
+          # <<< design-reference guard
 
           # INFRA vs EVAL (the auto-close split; opencharly/.github#170). An INCONCLUSIVE is
           # NOT a code finding either way, but for the auto-close bound the question is whether
