@@ -129,6 +129,9 @@ Canonical files:
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
   step and fails when the bundle is not supplied.
+- **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
+  disposition, because a warning in a touched file is the cutover's own output (the `job.workflow_sha`
+  expression that could never resolve was admitted as pre-existing before it was cured).
 - The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
   comment states what the code IS, and the incident history lives in the PR body.
   `scripts/check-comment-present-state.py` fails a new comment that narrates an incident,

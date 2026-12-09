@@ -28,7 +28,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      pull-requests: read
+      # The post-run enqueue mutates a pull request's merge-queue state, which GitHub refuses
+      # without `pull-requests: write` ("Resource not accessible by integration").
+      pull-requests: write
     env:
       # ONE literal for the sweep window, read by BOTH the sweep (which decides
       # which merges to tag) and the detector below (which decides which merges
