@@ -2181,7 +2181,7 @@ jobs:
               if (latest.state !== 'MERGED' && !latest.mergeQueueEntry) {
                 try {
                   await github.graphql(`mutation($id: ID!) {
-                    enqueuePullRequest(input: {pullRequestId: $id}) { pullRequest { id } }
+                    enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { state position } }
                   }`, { id: latest.id });
                   core.info('enqueued the pull request into the merge queue');
                 } catch (error) {

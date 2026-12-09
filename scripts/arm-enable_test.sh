@@ -41,6 +41,11 @@ extract_step_script "$WF" '^ *id: enable$' "$STATE/enable.js"
   || { echo "FAIL: the shipped Enable auto-merge script was not found in $WF" >&2; exit 1; }
 grep -q 'enablePullRequestAutoMerge' "$STATE/enable.js" \
   || { echo "FAIL: the extracted script has no arming mutation — the extraction drifted" >&2; exit 1; }
+# The enqueue mutation selects the field its payload exposes (mergeQueueEntry). A selection of a
+# field the payload does not carry throws on every queue-enabled PASS, and a mocked client cannot
+# see the schema — so the shipped text is asserted here.
+grep -Fq 'enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry' "$STATE/enable.js" \
+  || { echo "FAIL: the enqueue mutation does not select mergeQueueEntry — its payload exposes that field and the shipped text must select it" >&2; exit 1; }
 
 # The NEGATIVE CONTROL: the shipped script with EXACTLY the clean-status branch removed.
 # Isolated (one contiguous block), so if the shipped shape moves the removal count changes
@@ -147,10 +152,11 @@ const graphql = async (query) => {
       throw new Error("Request failed due to following response errors:\n - Pull request is already in the merge queue");
     }
     if (mode === "queue-no-entry") {
-      return { enqueuePullRequest: { pullRequest: { id: pr.id } } };
+      return { enqueuePullRequest: { mergeQueueEntry: null } };
     }
     if (queued) entry = { state: "AWAITING_CHECKS" };
-    return { enqueuePullRequest: { pullRequest: { id: pr.id } } };
+    // The real payload exposes mergeQueueEntry, not pullRequest.
+    return { enqueuePullRequest: { mergeQueueEntry: entry } };
   }
   // Anything else is the PR read.
   return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, mergeQueueEntry: entry } } };
