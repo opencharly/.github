@@ -23,7 +23,7 @@
 #   5. queue branch, SQUASH  -> PASSES though the request reads MERGE (fails when the queue is ignored)
 #   6. queue branch, MERGE   -> still THROWS                         (the org's SQUASH policy)
 #   7. queue lookup removed  -> case 5 THROWS                        (the queue-lookup control)
-#   8. queue branch          -> the PR is ENQUEUED and its entry verified (fails without #437)
+#   8. queue branch          -> the PR is ENQUEUED and its entry verified
 #   9. enqueue removed       -> case 8 cannot be satisfied            (the enqueue control)
 set -euo pipefail
 
@@ -78,17 +78,17 @@ lines[hits[0]] = lines[hits[0]].replace(target, "const queueMethod = null;")
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
 PY
 
-# The THIRD negative control: the shipped script with the #437 enqueue block removed — an
-# armed-but-queueless landing, the shape measured before the fix. Anchored on the block's
+# The THIRD negative control: the shipped script with the enqueue block removed — an
+# armed-but-queueless landing, on which case 8 cannot be satisfied. Anchored on the block's
 # own comment and the following verification line, so a moved shape fails here.
 python3 -I - "$STATE/enable.js" "$STATE/enable-no-enqueue.js" <<'PY'
 import sys
 
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
-start = [i for i, line in enumerate(lines) if "opencharly/.github#437" in line]
+start = [i for i, line in enumerate(lines) if "A MERGE-QUEUE BRANCH LANDS BY ENQUEUE" in line]
 end = [i for i, line in enumerate(lines) if "Native squash auto-merge verified" in line]
-assert len(start) == 1 and len(end) == 1, "the #437 enqueue block anchors moved"
-assert start[0] < end[0], "the #437 enqueue block sits after its verification anchor"
+assert len(start) == 1 and len(end) == 1, "the enqueue block anchors moved"
+assert start[0] < end[0], "the enqueue block sits after its verification anchor"
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines[:start[0]] + lines[end[0]:]))
 PY
 
@@ -239,7 +239,7 @@ assert d["threw"] and "landing method=MERGE" in d["threw"], "the queue-less shap
 ' "$out" || { echo "FAIL: (7) the script without the queue lookup must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
 echo "ok  (7) queue lookup removed -> the queue case throws (the queue-lookup control)"
 
-# ---- (8) A QUEUE-ENABLED branch: the PR is ENQUEUED and its entry VERIFIED (#437) -----
+# ---- (8) A QUEUE-ENABLED branch: the PR is ENQUEUED and its entry VERIFIED ------------
 out="$(run_case "$STATE/enable.js" queue-ok)"
 python3 -I -c '
 import json,sys
@@ -257,8 +257,8 @@ python3 -I -c '
 import json,sys
 d=json.loads(sys.argv[1])
 infos = d.get("infos") or []
-assert not any("enqueued" in m for m in infos), "the pre-#437 shape must not enqueue — the control is stale; got: %r" % (d,)
+assert not any("enqueued" in m for m in infos), "the control shape must not enqueue — the control is stale; got: %r" % (d,)
 ' "$out" || { echo "FAIL: (9) the script without the enqueue block must not enqueue — the control is stale; got: $out" >&2; exit 1; }
-echo "ok  (9) enqueue removed     -> no enqueue (the #437 control)"
+echo "ok  (9) enqueue removed     -> no enqueue (the enqueue control)"
 
 echo "arm-enable_test: all assertions passed"

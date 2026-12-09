@@ -2165,13 +2165,11 @@ jobs:
             if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
               throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
             }
-            // A MERGE-QUEUE BRANCH LANDS BY ENQUEUE, NOT BY ARM ALONE (opencharly/.github#437).
-            // MEASURED: PRs armed on a queue-enabled branch stayed OPEN, CLEAN and armed with
-            // `mergeQueueEntry: null` for 30+ minutes — GitHub does not add an auto-merge-armed
-            // PR to the queue by itself, so the required check on the queue head never ran and
-            // the landing never happened. The arm is only half the landing step; when the base
-            // branch carries a queue, the PR must be ENQUEUED explicitly, and the entry verified.
-            // An entry that already exists (a prior attempt, or GitHub adding it) is success.
+            // A MERGE-QUEUE BRANCH LANDS BY ENQUEUE. The armed request alone is not the landing:
+            // GitHub does not add an auto-merge-armed PR to a queue by itself, so a queue-enabled
+            // base branch needs the explicit `enqueuePullRequest`, and the step verifies the
+            // entry. An entry that already exists (a prior attempt, or GitHub adding it) is
+            // success.
             if (queueMethod && after.state === 'OPEN') {
               const entryQuery = `query($owner: String!, $repo: String!, $number: Int!) {
                 repository(owner: $owner, name: $repo) {
@@ -2195,7 +2193,7 @@ jobs:
               }
               const queued = await readEntry();
               if (queued.state !== 'MERGED' && !queued.mergeQueueEntry) {
-                throw new Error('the PR is armed but has no merge-queue entry — the queue never took the landing');
+                throw new Error('the landing is armed but not enqueued: the PR has no merge-queue entry');
               }
               core.info(`merge-queue entry verified: PR #${variables.number}, entry state ${queued.state === 'MERGED' ? 'merged' : queued.mergeQueueEntry.state}`);
             }
