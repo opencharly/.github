@@ -73,7 +73,7 @@
 # `box:` defaults to the CALLING REPOSITORY'S NAME, which is the W5.2 convention (one repo per image,
 # the box named after the repo), so a caller that follows the convention passes nothing.
 #
-# ENGINE SELECTION IS ONE RULE (opencharly/.github#463): `vars.CHARLY_VERSION` is an EMERGENCY
+# ENGINE SELECTION IS ONE RULE: `vars.CHARLY_VERSION` is an EMERGENCY
 # OVERRIDE, and when it is empty the LATEST published charly release is resolved from the
 # release API. That is the same rule the PR validator applies, so the image build never tests
 # a different engine than the gate judges with. An unresolvable latest release fails loud —

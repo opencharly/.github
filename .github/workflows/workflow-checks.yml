@@ -98,7 +98,7 @@ jobs:
         run: bash scripts/arm-enable_test.sh
       # The auto-close step's TWO bounds (BLOCK+eval, and an independent engine/eval bound),
       # the INFRA exclusion, the `0` off switch and their negative control: shipped JS,
-      # extracted and run under node with mocked GitHub (opencharly/.github#463).
+      # extracted and run under node with mocked GitHub.
       - name: Run the auto-close bound test (offline, extracted script text)
         run: bash scripts/auto-close-count_test.sh
       - name: Run the post-run enqueue step test (offline, extracted script text)

@@ -478,14 +478,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # ENGINE SELECTION — DEFAULT = the LATEST PUBLISHED RELEASE. A manual pin is a
-          # default nobody maintains: a stale repo-scoped override (v2026.313.0209,
-          # 2026-11-09) ran the gate without the DESIGN reference for every charly PR the
-          # moment the workflow began supplying it, and every run was discarded as
-          # INCONCLUSIVE (opencharly/.github#463). So the default is resolved PER RUN from
-          # the release API (authenticated JSON — never the abuse-limited HTML
-          # releases/latest redirect), and CHARLY_VERSION is an EMERGENCY OVERRIDE only:
-          # set it (repo-scoped) to the last-good tag when a release breaks validation, and
-          # this run ANNOUNCES it on every surface. Never set it at org scope.
+          # default nobody maintains: a stale override silently runs an engine that does
+          # not meet the gate's input contract, and every run is then discarded as
+          # INCONCLUSIVE. So the default is resolved PER RUN from the release API
+          # (authenticated JSON — never the abuse-limited HTML releases/latest redirect),
+          # and CHARLY_VERSION is an EMERGENCY OVERRIDE only: set it (repo-scoped) to the
+          # last-good tag when a release breaks validation, and this run ANNOUNCES it on
+          # every surface. Never set it at org scope.
           #
           # The engine and its plugins are ONE released unit (the behaviour lives in the
           # WELDED plugin-review), so an on-PATH charly is used ONLY when its version EQUALS
@@ -527,7 +526,7 @@ jobs:
               echo "asset_bytes=0"
               echo "asset_form=the release API answered no tag_name"
             } >> "$GITHUB_OUTPUT"
-            echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to review with any other engine. Re-run the gate (opencharly/.github#463)."
+            echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to review with any other engine. Re-run the gate."
             exit 0
           fi
           WANT="${TAG#v}"   # the tag minus its leading 'v': v<CalVer> -> <CalVer>
@@ -1174,9 +1173,9 @@ jobs:
           echo "verdict=$distinct" >> "$GITHUB_OUTPUT"
 
       # AUTO-CLOSE — restore the COUNT-based thread terminator (opencharly/.github#170).
-      # TWO numbers bound the loop (opencharly/.github#170, #463):
+      # TWO numbers bound the loop:
       #   * `AI_REVIEW_AUTO_CLOSE_AFTER` (default 5) — the thread's `BLOCK` comments PLUS
-      #     its ENGINE/EVAL `INCONCLUSIVE` comments, as before;
+      #     its ENGINE/EVAL `INCONCLUSIVE` comments;
       #   * `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` (default 5) — an INDEPENDENT bound on
       #     the thread's engine/EVAL `INCONCLUSIVE` count alone, so a thread that only ever
       #     gets unusable reviews terminates even when the BLOCK bound is large (charly
@@ -1352,7 +1351,7 @@ jobs:
             # All three stay INFRA (excluded from AI_REVIEW_AUTO_CLOSE_AFTER): none is
             # a finding about the diff, so none may count toward a thread's bound.
             if [ "$ASSET_STATE" = "latest-unavailable" ]; then
-              class="the latest charly release could not be resolved — no review ran (opencharly/.github#463)"
+              class="the latest charly release could not be resolved — no review ran"
               rootcause="**Root cause (measured in this run).** The gate resolves its engine from \`GET /repos/opencharly/charly/releases/latest\` when no emergency override is set, and that call answered no \`tag_name\`. So the engine was never selected: no diff was read. This is a release-API/network condition, not a finding about this diff, and it is EXCLUDED from both auto-close bounds."
               remedy1="1. RE-RUN this review on the same head — the release API is the failing hop, and an explicit re-run is the remedy for a transient failure (the gate keeps NO in-job retry, C5);"
               remedy2="2. if it persists, set a repo-scoped emergency override to the last-good tag and file the RCA; delete it once the release API is healthy (AGENTS.md, 'When the gate cannot judge its own repair')."
@@ -1410,7 +1409,7 @@ jobs:
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
             class="the design reference was supplied but the engine did not load it — no review ran with the design (fail-closed)"
             rootcause="**Root cause (measured in this run).** \`AI_REVIEW_CONTEXT_FILES\` was set, but the review log carries no \`context files=N reference_bytes=M\` provenance line, so the engine did not support or did not read the reference. A verdict produced without the design the gate supplied must not pass, so it was discarded. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
-            remedy1="1. confirm the resolved engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line) — and if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used (opencharly/.github#463);"
+            remedy1="1. confirm the resolved engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line) — and if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
             remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
             class="the named design reference could not be read by the engine — the review failed closed (INFRA)"

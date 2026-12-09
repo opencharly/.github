@@ -163,7 +163,7 @@ echo "ok  (d) bundle without plugin-review -> incomplete-bundle (INFRA), never h
 
 # ---- (e) the DEFAULT is the latest release, not a pin ------------------------------
 # No CHARLY_VERSION: the step resolves the release API and uses that tag. This is the
-# state the org runs in by default — and the one a forgotten manual pin silently replaced.
+# state the org runs in by default.
 run_step latest "$STATE/step-run.sh" ok yes "" v2026.343.0547 ok
 assert_has "$STATE/run-latest/env" "ENGINE_SOURCE=latest"
 assert_has "$STATE/run-latest/env" "ENGINE_TAG=v2026.343.0547"

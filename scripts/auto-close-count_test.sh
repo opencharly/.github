@@ -8,8 +8,8 @@
 #
 # WHAT IT PINS. `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
 # `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` is an INDEPENDENT bound on engine/EVAL
-# INCONCLUSIVE alone. A clear INFRA INCONCLUSIVE counts toward NEITHER (opencharly/.github#170),
-# and `0` on either variable disables that bound. The last case is a NEGATIVE CONTROL:
+# INCONCLUSIVE alone. A clear INFRA INCONCLUSIVE counts toward NEITHER, and `0` on
+# either variable disables that bound. The last case is a NEGATIVE CONTROL:
 # the shipped text with the INCONCLUSIVE trigger removed must NOT close, so the
 # INCONCLUSIVE-bound assertions can actually fire.
 #
