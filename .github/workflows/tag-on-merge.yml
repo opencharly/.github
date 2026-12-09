@@ -59,11 +59,8 @@ jobs:
               const { data: commit } = await github.rest.git.getCommit({
                 ...repo, commit_sha: pr.merge_commit_sha,
               });
-              const d = new Date(commit.committer.date);
-              const y = d.getUTCFullYear();
-              const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
-              const hh = String(d.getUTCHours()).padStart(2, '0');
-              const mm = String(d.getUTCMinutes()).padStart(2, '0');
+              const base = new Date(commit.committer.date);
+
               // The ROOT Go-module repos that are CONSUMED VIA THE MODULE PROXY
               // are tagged in Go's form; everything else gets the plain repo
               // CalVer. A consumer's go.mod pins them at `v0.<YYYYDDD>.<HHMM>`
@@ -84,14 +81,34 @@ jobs:
               // `candy/<repo>/v0.…` form.
               const goModuleRepos = ['sdk', 'spec', 'plugin-gh'];
               const isGoModuleRepo = goModuleRepos.includes(repo.repo);
-              const tag = isGoModuleRepo
-                ? `v0.${y}${doy}.${parseInt(hh + mm)}`
-                : `v${y}.${doy}.${hh}${mm}`;
 
-              // Tag: create if missing (idempotent)
-              try {
-                await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
-              } catch {
+              // A CalVer names ONE minute. A second merge in the same minute must not
+              // take the first merge's name: probe forward a minute at a time until a
+              // free minute is found. A tag already pointing at THIS merge is the
+              // idempotent case and is reused.
+              let tag = '', moduleTag = '', free = false;
+              for (let offset = 0; offset < 60 && tag === ''; offset++) {
+                const d = new Date(base.getTime() + offset * 60000);
+                const y = d.getUTCFullYear();
+                const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
+                const hh = String(d.getUTCHours()).padStart(2, '0');
+                const mm = String(d.getUTCMinutes()).padStart(2, '0');
+                const candidate = isGoModuleRepo
+                  ? `v0.${y}${doy}.${parseInt(hh + mm)}`
+                  : `v${y}.${doy}.${hh}${mm}`;
+                let existing = '';
+                try {
+                  const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${candidate}` });
+                  existing = ref.object.sha;
+                } catch { existing = ''; }
+                if (existing && existing !== pr.merge_commit_sha) continue;
+                tag = candidate;
+                moduleTag = `candy/${repo.repo}/v0.${y}${doy}.${parseInt(hh + mm)}`;
+                free = existing === '';
+              }
+              if (tag === '') throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
+
+              if (free) {
                 await github.rest.git.createRef({
                   ...repo, ref: `refs/tags/${tag}`, sha: pr.merge_commit_sha,
                 });
@@ -111,7 +128,6 @@ jobs:
               // mint a bogus `candy/plugin-gh/v0.…` tag resolving to nothing. Every genuine
               // subdir-module plugin repo has no root go.mod, so this preserves their tags.
               if (repo.repo.startsWith('plugin-') && !isGoModuleRepo) {
-                const moduleTag = `candy/${repo.repo}/v0.${y}${doy}.${parseInt(hh + mm)}`;
                 try {
                   await github.rest.git.getRef({ ...repo, ref: `tags/${moduleTag}` });
                 } catch {
