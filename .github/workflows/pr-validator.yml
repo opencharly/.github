@@ -2059,7 +2059,7 @@ jobs:
           script: |
             const query = `query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) {
-                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } mergeQueueEntry { state } }
+                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } }
               }
             }`;
             const variables = {
