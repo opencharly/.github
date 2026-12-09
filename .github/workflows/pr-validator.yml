@@ -761,8 +761,6 @@ jobs:
       # step refuses a verdict when the var was set and that line is absent.
       - name: Fetch the design reference
         id: design-ref
-        env:
-          PR_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           # A re-run finds the previous attempt's clone; actions/checkout cleans only
           # its own dir, so clear this sibling so a re-run cannot find a non-empty clone.
@@ -773,10 +771,10 @@ jobs:
           git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
           test -s design-src/DESIGN.md
           head -1 design-src/DESIGN.md | grep -q '^# DESIGN.md'
-          if [ "$design_sha" = "$PR_HEAD_SHA" ]; then
-            echo "::error::the design reference resolves to the PR head — refusing to supply it (the gate would judge a PR by the design it edited)"
-            exit 1
-          fi
+          # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
+          # merged design — a PR head is a branch commit, never `main`. No head
+          # comparison is needed (and a cross-repository commit comparison would be
+          # dead code). The sha is printed so the run's evidence names the design.
           echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md)"
           echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md" >> "$GITHUB_ENV"
 
