@@ -145,6 +145,19 @@ jobs:
       # content, and is never copied into the repo.
       - name: Run the org-rulebook assert test (offline, extracted step text)
         run: bash scripts/assert-org-rulebook_test.sh
+      # The DESIGN REFERENCE fetch step lives INSIDE the reusable workflow: it clones the
+      # umbrella at `--branch main` (so the design is always the merged design; no head
+      # comparison is needed), extracts DESIGN.md, and exports AI_REVIEW_CONTEXT_FILES. Its
+      # coverage extracts the shipped step text and runs THAT against a stubbed `git`; a
+      # negative control removes the empty/header checks.
+      - name: Run the design-reference fetch test (offline, extracted step text)
+        run: bash scripts/design-source_test.sh
+      # The fail-closed DESIGN-REFERENCE guard inside the review step: a verdict is discarded
+      # when AI_REVIEW_CONTEXT_FILES was set but the engine did not load it (context-not-loaded /
+      # context-missing, both INFRA). The coverage extracts the guard block and sources it with
+      # fixtures, proving both trip paths and both clean paths.
+      - name: Run the design-reference guard test (offline, extracted guard text)
+        run: bash scripts/context-guard_test.sh
       # The engine-pin ASSET PROBE lives INSIDE the reusable workflow too: it decides
       # whether the pinned release's binary is actually FETCHABLE before a review is
       # attempted, and it names the class when it is not (opencharly/.github#285). Its
