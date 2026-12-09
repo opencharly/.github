@@ -93,7 +93,12 @@ want_content() {
   local content="$1" canonical="$2" sha="$3" ref
   ref="$(ref_state "$content" "$sha")"
   case "$ref" in
-    sha-current|sha-stale) render_canonical "$canonical" "$sha" ;;
+    sha-current|sha-stale)
+      # A SHA-pinned copy whose current SHA could not be read is left UNCHANGED: converting the
+      # pin to @main would silently drop the repo's pin policy (C5: no fallback). The caller has
+      # already reported the failed read.
+      if [[ -z "$sha" ]]; then printf '%s\n' "$content"; return 0; fi
+      render_canonical "$canonical" "$sha" ;;
     *) printf '%s\n' "$canonical" ;;
   esac
 }

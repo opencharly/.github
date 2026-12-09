@@ -31,6 +31,11 @@ check "$(render_canonical "$CANON_S" "$DG_SHA")" \
       "a SHA-pinned copy's wanted caller is the current SHA (any scope)"
 check "$CANON_S" "$(want_content "$CANON_S" "$CANON_S" "$DG_SHA")" \
       "an @main copy's wanted caller is the canonical template"
+check "$(render_canonical "$CANON_S" "$OLD_SHA")" \
+      "$(want_content "$(render_canonical "$CANON_S" "$OLD_SHA")" "$CANON_S" "")" \
+      "an UNREADABLE current SHA leaves a SHA-pinned copy UNCHANGED (no fallback to @main)"
+check noop "$(plan_action "$(render_canonical "$CANON_S" "$OLD_SHA")" "$CANON_S" "")" \
+      "an unreadable SHA -> noop (never a silent policy change)"
 grep -q "tag-on-merge.yml@$DG_SHA" <(want_content "$(render_canonical "$CANON_S" "$OLD_SHA")" "$CANON_S" "$DG_SHA") \
   || { echo "FAIL: the wanted caller must name the current SHA" >&2; exit 1; }
 
