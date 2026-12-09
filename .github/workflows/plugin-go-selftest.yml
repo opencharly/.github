@@ -23,3 +23,37 @@ jobs:
     with:
       working-directory: .github/selftest/go
       run-race: true
+
+  controls:
+    # THE STEPS' OWN CONTROLS. Each fails if the step it guards stops catching its failure
+    # mode: a LINK-ONLY failure must be caught by go build (vet and test pass on the same
+    # tree), and a stale cached PASS must be caught by -count=1.
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
+        with:
+          go-version-file: .github/selftest/linkfail/go.mod
+          cache: false
+      - name: a link-only failure is caught by go build
+        run: |
+          cd .github/selftest/linkfail
+          gofmt -l . | (! grep .)
+          go vet ./...
+          go test ./...
+          if go build ./...; then
+            echo "go build accepted a link-only failure — the build step is not catching it" >&2
+            exit 1
+          fi
+      - name: a stale cached PASS is caught by -count=1
+        run: |
+          cd .github/selftest/cache
+          go test ./... >/dev/null
+          echo bad > input.txt
+          go test ./... >/dev/null || { echo "the second run was not served from the test cache" >&2; exit 1; }
+          if go test -count=1 ./...; then
+            echo "-count=1 accepted the stale input — the cache-defeat is not in effect" >&2
+            exit 1
+          fi
