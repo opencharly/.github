@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# auto-close-count_test.sh — the TWO auto-close bounds on a validated pull request.
+#
+# WHY THIS TEST EXISTS. The auto-close step is shipped JAVASCRIPT inside the reusable
+# `pr-validator.yml`, so a text assertion cannot see the counting logic drift. The
+# coverage EXTRACTS the shipped `script:` text (the same discipline arm-enable_test.sh
+# uses) and runs THAT under node with mocked `github`/`context`/`core`.
+#
+# WHAT IT PINS. `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
+# `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` is an INDEPENDENT bound on engine/EVAL
+# INCONCLUSIVE alone. A clear INFRA INCONCLUSIVE counts toward NEITHER (opencharly/.github#170),
+# and `0` on either variable disables that bound. The last case is a NEGATIVE CONTROL:
+# the shipped text with the INCONCLUSIVE trigger removed must NOT close, so the
+# INCONCLUSIVE-bound assertions can actually fire.
+#
+# Usage: bash scripts/auto-close-count_test.sh
+# exit 0 clean · 1 a finding
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WF="$ROOT/.github/workflows/pr-validator.yml"
+STATE="$(mktemp -d)"
+trap 'rm -rf "$STATE"' EXIT
+
+# shellcheck source=scripts/lib-org.sh
+source "$ROOT/scripts/lib-org.sh"
+
+extract_step_script "$WF" '^ *id: auto-close$' "$STATE/auto-close.js"
+[[ -s "$STATE/auto-close.js" ]] \
+  || { echo "FAIL: the shipped auto-close script was not found in $WF" >&2; exit 1; }
+grep -q 'AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER' "$STATE/auto-close.js" \
+  || { echo "FAIL: the extracted script has no INCONCLUSIVE bound — the extraction drifted" >&2; exit 1; }
+
+# The NEGATIVE CONTROL: the shipped script with EXACTLY the INCONCLUSIVE trigger removed.
+# Isolated on one line, so a moved shape fails this test rather than silently testing nothing.
+python3 -I - "$STATE/auto-close.js" "$STATE/auto-close-no-inconclusive.js" <<'PY'
+import sys
+
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+hits = [i for i, line in enumerate(lines) if line.strip().startswith("const byInconclusive =")]
+assert len(hits) == 1, f"the byInconclusive trigger appears {len(hits)} times — the shipped shape moved"
+lines[hits[0]] = "const byInconclusive = false;"
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines))
+PY
+
+cat >"$STATE/harness.mjs" <<'HARNESS'
+import { readFileSync } from "node:fs";
+
+// argv: <script.js> <comments.json>
+const [, , stepPath, commentsPath] = process.argv;
+const src = readFileSync(stepPath, "utf8");
+const comments = JSON.parse(readFileSync(commentsPath, "utf8"));
+
+const infos = [];
+const core = { info: (m) => infos.push(String(m)), warning: () => {}, notice: () => {} };
+
+let posted = null;
+let closed = false;
+const github = {
+  paginate: async () => comments.map((b, i) => ({
+    id: i + 1,
+    user: { login: b.login },
+    body: b.body,
+  })),
+  rest: {
+    issues: {
+      listComments: async () => ({ data: [] }),
+      createComment: async ({ body }) => { posted = body; return { data: {} }; },
+    },
+    pulls: {
+      update: async () => { closed = true; return { data: { state: "closed" } }; },
+    },
+  },
+};
+const context = { repo: { owner: "opencharly", repo: ".github" } };
+
+const fn = new Function("github", "context", "core", "process", `return (async () => {\n${src}\n})()`);
+let threw = null;
+try {
+  await fn(github, context, core, process);
+} catch (e) {
+  threw = String(e?.message || e);
+}
+process.stdout.write(JSON.stringify({ threw, closed, posted, infos }));
+HARNESS
+
+fails=0
+fail() { echo "  FAIL  $*" >&2; fails=$((fails + 1)); }
+
+# run_case <name> <script> <comments-json> <threshold> <inconclusive-threshold> <verdict> <this-infra>
+run_case() {
+  local name="$1" script="$2" comments="$3" threshold="$4" inconc="$5" verdict="$6" infra="$7"
+  printf '%s' "$comments" >"$STATE/comments-$name.json"
+  PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" \
+    VERDICT="$verdict" THIS_INFRA="$infra" \
+    node "$STATE/harness.mjs" "$script" "$STATE/comments-$name.json"
+}
+
+# eval-comment — one counting engine/eval INCONCLUSIVE posted by the bot.
+eval_comment='{"login":"github-actions[bot]","body":"## validator INCONCLUSIVE — no verdict\n- Verdict class: eval (counts)\n"}'
+infra_comment='{"login":"github-actions[bot]","body":"## validator INCONCLUSIVE — no verdict\n- Verdict class: infra (does not count)\n"}'
+block_comment='{"login":"github-actions[bot]","body":"## Review — BLOCK\n"}'
+four_eval="[$eval_comment,$eval_comment,$eval_comment,$eval_comment]"
+five_blocks="[$block_comment,$block_comment,$block_comment,$block_comment,$block_comment]"
+
+check() { # check <name> <json> <want-closed> <want-substring|-> [<want-absent>]
+  local name="$1" out="$2" want_closed="$3" want="$4" absent="${5:-}"
+  local got
+  got="$(printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"threw":d.get("threw"),"closed":d.get("closed"),"posted":d.get("posted"),"infos":d.get("infos")}))')"
+  if ! printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['threw'] is None, d; assert d['closed'] is $([ "$want_closed" = yes ] && echo True || echo False), d"; then
+    fail "$name: expected closed=$want_closed; got $got"; return
+  fi
+  if [ "$want" != "-" ] && ! printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert sys.argv[1] in (d.get('posted') or ''), d" "$want"; then
+    fail "$name: the notice does not contain '$want'; got $got"; return
+  fi
+  if [ -n "$absent" ] && printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert sys.argv[1] not in (d.get('posted') or ''), d" "$absent"; then
+    fail "$name: the notice must not contain '$absent'; got $got"; return
+  fi
+  echo "  PASS  $name"
+}
+
+# (1) 4 eval INCONCLUSIVEs + this run eval -> the INCONCLUSIVE bound (5) closes it,
+# even while the BLOCK bound is 20.
+check "inconclusive-bound" \
+  "$(run_case ib "$STATE/auto-close.js" "$four_eval" 20 5 INCONCLUSIVE false)" \
+  yes "AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=5"
+
+# (2) the SAME shape with an INFRA current run does not close (infra excluded).
+check "infra-excluded" \
+  "$(run_case infra "$STATE/auto-close.js" "$four_eval" 20 5 INCONCLUSIVE true)" \
+  no "-"
+
+# (3) the BLOCK bound still closes on its own (5 BLOCKs, INCONCLUSIVE bound disabled).
+check "block-bound" \
+  "$(run_case bb "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
+  yes "AI_REVIEW_AUTO_CLOSE_AFTER=5"
+
+# (4) both bounds 0 -> never closes.
+check "both-off" \
+  "$(run_case off "$STATE/auto-close.js" "$four_eval" 0 0 INCONCLUSIVE false)" \
+  no "-"
+
+# (5) 4 eval comments + a BLOCK run: the eval count is 4, so the INCONCLUSIVE bound
+# (5) is NOT reached and the BLOCK bound (20) is not either — the boundary is real.
+check "eval-boundary" \
+  "$(run_case boundary "$STATE/auto-close.js" "$four_eval" 20 5 BLOCK false)" \
+  no "-"
+
+# (6) 5 eval INCONCLUSIVEs with the INCONCLUSIVE bound DISABLED does not close.
+check "inconclusive-off" \
+  "$(run_case ioff "$STATE/auto-close.js" "[$eval_comment,$eval_comment,$eval_comment,$eval_comment,$eval_comment]" 20 0 INCONCLUSIVE false)" \
+  no "-"
+
+# (7) NEGATIVE CONTROL: without the INCONCLUSIVE trigger the same case must NOT close.
+check "negative-control" \
+  "$(run_case nc "$STATE/auto-close-no-inconclusive.js" "$four_eval" 20 5 INCONCLUSIVE false)" \
+  no "-"
+
+if [ "$fails" -ne 0 ]; then
+  echo "auto-close-count self-test: $fails finding(s)" >&2
+  exit 1
+fi
+echo "auto-close-count self-test: OK (two independent bounds; infra excluded; 0 disables; the control fires)"

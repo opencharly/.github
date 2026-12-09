@@ -26,11 +26,11 @@
 #                                          release_state=published (the pin is NOT at fault);
 #   3. 200 + an HTML body               -> `wrong-body`: a status check alone is fooled;
 #   4. 404 on a published release       -> `absent`: the release does not serve the asset;
-#   5. 404 with no release AND no tag   -> `no-tag`: the pin itself is wrong;
+#   5. 404 with no release AND no tag   -> `no-tag`: the engine tag itself is wrong;
 #   6. binary fine, tarball 504         -> the SECOND asset is measured, not assumed.
 # Then the GATE step is run on those outputs and the posted comment body is asserted: the
 # class line must carry the URL and the HTTP status, the verdict class must stay `infra`,
-# and the remedy must match the class (re-run for 2, publish for 3/4, move the pin for 5).
+# and the remedy must match the class (re-run for 2, publish for 3/4, move the override for 5).
 #
 # THE NEGATIVE CONTROLS AT THE END prove the coverage can FAIL: each one neuters ONE
 # branch of the shipped step (or of the gate's class table) in a copy, and the coverage
@@ -262,8 +262,8 @@ expect "$STATE/case2.comment.md" "class: asset unreachable — https://github.co
 expect "$STATE/case2.comment.md" 'Verdict class: infra' \
   "an unobtainable engine no longer counts as infra — it would count toward auto-close"
 expect "$STATE/case2.comment.md" 'RE-RUN' "the transient class does not name the re-run remedy"
-expect "$STATE/case2.comment.md" 'Do NOT move the pin' \
-  "the transient class does not warn against the pin move that cannot help"
+expect "$STATE/case2.comment.md" 'Do NOT move the override' \
+  "the transient class does not warn against the override move that cannot help"
 refute "$STATE/case2.comment.md" 'partial upload' "the RETIRED misdiagnosis is still posted"
 
 run_gate case4 "$STATE/case4.out"
@@ -272,8 +272,8 @@ expect "$STATE/case4.comment.md" "class: asset absent — the published release 
 expect "$STATE/case4.comment.md" 'gh release upload' "the absent-asset class does not name the publish remedy"
 
 run_gate case5 "$STATE/case5.out"
-expect "$STATE/case5.comment.md" 'the pin names no existing tag' \
-  "a dead tag was not reported as a pin defect"
+expect "$STATE/case5.comment.md" 'the engine tag names no existing release tag' \
+  "a dead tag was not reported as an engine defect"
 expect "$STATE/case5.comment.md" 'ls-remote --tags' "the dead-tag class does not name the tag-check remedy"
 
 run_gate case3 "$STATE/case3.out"
@@ -328,8 +328,8 @@ PY
   if bash "$0" --workflow "$CONTROLS/collapsed-classes.yml" --no-controls >"$CONTROLS/collapsed.log" 2>&1; then
     fail "NEGATIVE CONTROL: collapsing the class table must fail this coverage, but it passed"
   fi
-  grep -q 'a dead tag was not reported as a pin defect' "$CONTROLS/collapsed.log" \
+  grep -q 'a dead tag was not reported as an engine defect' "$CONTROLS/collapsed.log" \
     || { cat "$CONTROLS/collapsed.log"; fail "the collapsed-classes control failed for the wrong reason"; }
 fi
 
-echo "engine-pin-asset_test: OK (a good asset pair installs the engine; a 504 is 'asset unreachable' with its URL and status and stays infra with the RE-RUN remedy; a 200 HTML body is unreadable; a 4xx is an absent asset with the publish remedy; a dead tag is a pin defect; the tarball is measured too; three negative controls turn this RED)"
+echo "engine-pin-asset_test: OK (a good asset pair installs the engine; a 504 is 'asset unreachable' with its URL and status and stays infra with the RE-RUN remedy; a 200 HTML body is unreadable; a 4xx is an absent asset with the publish remedy; a dead tag is an engine defect; the tarball is measured too; three negative controls turn this RED)"

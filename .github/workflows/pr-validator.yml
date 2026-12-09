@@ -29,13 +29,16 @@
 # Runs the plugin-review charly plugin to review this PR and gate it with a
 # deterministic Verdict: PASS|BLOCK, ONE review comment, $GITHUB_OUTPUT outputs.
 # (A policy auto-close step posts a SECOND, distinct notice once the counting
-# verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER; that notice is not a review comment.)
-# The COUNT is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; an INFRASTRUCTURE
-# INCONCLUSIVE — the provider or the GitHub runner failed, or the runner-config does not
-# load, so no diff is read — is EXCLUDED from the count. The check still goes RED for
-# every class.
-# The engine invoked is whatever the pinned charly release (vars.CHARLY_VERSION)
-# welds. This workflow passes no plan path: the plain `charly review --out ...`
+# verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER, or once the engine/eval INCONCLUSIVE
+# count reaches AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER; that notice is not a review
+# comment.) The BLOCK count is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; an
+# INFRASTRUCTURE INCONCLUSIVE — the provider or the GitHub runner failed, or the
+# runner-config does not load, so no diff is read — is EXCLUDED from both counts. The
+# check still goes RED for every class.
+# The engine invoked is the LATEST PUBLISHED charly release, resolved per run from
+# the release API; `vars.CHARLY_VERSION` is an EMERGENCY OVERRIDE only (empty =
+# latest), announced on every run when it is in force.
+# This workflow passes no plan path: the plain `charly review --out ...`
 # form is accepted by BOTH the pre-rewrite engine and the embedded-prompt engine,
 # so the invocation is weld-independent. The rulebook is supplied ENTIRELY from
 # configuration: AI_REVIEW_PROMPT (an opencharly org variable) REPLACES the
@@ -76,8 +79,8 @@
 # INCONCLUSIVE notice quotes it). THIS COMMENT NAMES NO VALUE, which would drift;
 # read them with `gh variable get <NAME> --org opencharly`.
 #   * AI_REVIEW_REASONING_EFFORT — the thinking depth. It must STAY SET to a
-#     non-empty value until opencharly/plugin-review#36 is welded into the org
-#     pin: this workflow forwards an UNSET var as '' (below), and the pinned engine
+#     non-empty value until opencharly/plugin-review#36 is in the release the gate
+#     runs: this workflow forwards an UNSET var as '' (below), and the engine
 #     reads THAT ONE knob as "send no reasoning_effort", so the provider applies
 #     its own, unbounded, default instead of the declared `high`.
 #   * AI_REVIEW_MAX_TOKENS — the shared reasoning+answer budget (unset: the
@@ -88,12 +91,12 @@
 # A cap only DETECTS a generation that is too long; the effort and the token
 # budget BOUND it. Raising a cap never fixes an unbounded generation (C5).
 #
-# THE ACTIVE ENGINE is whatever the org pin vars.CHARLY_VERSION welds — read it
-# with `gh variable get CHARLY_VERSION --org opencharly`; this comment names no version,
-# because a literal here would drift the moment the pin moves.
-# There is NO built-in fallback TAG: ensure-charly uses vars.CHARLY_VERSION verbatim
-# (TAG="$CHARLY_VERSION"; it FAILS LOUD, exit 3, when the pin is unset or invisible) and
-# replaces any on-PATH charly whose version differs from the pin.
+# THE ACTIVE ENGINE is the latest PUBLISHED charly release, resolved per run from
+# the release API; this comment names no version, because a literal here would drift
+# the moment a release is cut. `vars.CHARLY_VERSION` (or the `charly-version` input) is
+# an EMERGENCY OVERRIDE: when set it is used AND announced on every run; when empty the
+# latest release is used. ensure-charly replaces any on-PATH charly whose version
+# differs from the resolved tag, so the resolved engine always wins.
 #
 # This workflow retries NOTHING in-job (C5): a run that produced no verdict is a
 # class to REPORT, not a flake to paper over. The runner image stays
@@ -138,10 +141,10 @@ on:
       pr-number:
         required: true
         type: string
-      # ENGINE PIN OVERRIDE (opencharly/charly#723). The gate uses the org variable
-      # `vars.CHARLY_VERSION` verbatim; this input exists so a specific pin — including one
-      # whose release does not exist, which is the unresolvable-pin class — can be exercised
-      # on demand, WITHOUT touching the keeper's variable. Empty = the variable.
+      # EMERGENCY ENGINE OVERRIDE (opencharly/charly#723). Empty = resolve the latest
+      # published release (the default). Set = use this tag and announce it; it exists so a
+      # specific engine — including one whose release does not exist, the unresolvable-engine
+      # class — can be exercised on demand WITHOUT touching the keeper's variable.
       charly-version:
         type: string
         required: false
@@ -165,7 +168,7 @@ on:
         required: true
         type: string
       charly-version:
-        description: "Engine pin override (default: vars.CHARLY_VERSION)"
+        description: "Emergency engine override (default: resolve the latest release)"
         required: false
         type: string
 
@@ -451,7 +454,7 @@ jobs:
         with:
           repository: opencharly/action-review
           # THE GATE'S OWN CONFIG IS KEEPER-PINNABLE. The runner-config is read from
-          # `vars.REVIEW_CONFIG_REF`, defaulting to `main`. A config the pinned engine cannot
+          # `vars.REVIEW_CONFIG_REF`, defaulting to `main`. A config the engine cannot
           # load blocks every pull request, including the one that repairs it; the variable lets
           # the keeper serve a fixed branch or tag without a merge, and `main` is the steady
           # state.
@@ -474,27 +477,62 @@ jobs:
           # tokenless (see its comment below).
           GH_TOKEN: ${{ github.token }}
         run: |
-          # ENGINE PIN ENFORCEMENT (the stale-engine gate defect). The gate must run
-          # the ORG-PINNED engine (vars.CHARLY_VERSION), because the engine's behaviour
-          # lives in the charly binary's WELDED plugin-review: the runaway/empty-completion
-          # fix landed in plugin-review v2026.264.1425 (the tool loop deleted), and any
-          # charly built before it welds the pre-fix engine that produces no verdict.
+          # ENGINE SELECTION — DEFAULT = the LATEST PUBLISHED RELEASE. A manual pin is a
+          # default nobody maintains: a stale repo-scoped override (v2026.313.0209,
+          # 2026-11-09) ran the gate without the DESIGN reference for every charly PR the
+          # moment the workflow began supplying it, and every run was discarded as
+          # INCONCLUSIVE (opencharly/.github#463). So the default is resolved PER RUN from
+          # the release API (authenticated JSON — never the abuse-limited HTML
+          # releases/latest redirect), and CHARLY_VERSION is an EMERGENCY OVERRIDE only:
+          # set it (repo-scoped) to the last-good tag when a release breaks validation, and
+          # this run ANNOUNCES it on every surface. Never set it at org scope.
           #
-          # The former `if command -v charly; then exit 0` trusted ANY on-PATH charly —
-          # so on a self-hosted runner whose image bakes an OLD charly (live: charly
-          # 2026.256.1316 -> plugin-review v2026.255.1648, the tool-loop engine) the pin
-          # was NEVER downloaded, the gate silently ran the stale engine, and every run
-          # returned no verdict (INCONCLUSIVE, check RED). An on-PATH charly is now used
-          # ONLY when its version EQUALS the pin; otherwise the pinned release is
-          # downloaded and PREPENDED to PATH, so the pinned engine always wins.
-          if [ -z "${CHARLY_VERSION:-}" ]; then
-            echo "::error::vars.CHARLY_VERSION is unset or not visible to this repo — refusing to run an unpinned review engine"
-            exit 3
+          # The engine and its plugins are ONE released unit (the behaviour lives in the
+          # WELDED plugin-review), so an on-PATH charly is used ONLY when its version EQUALS
+          # the resolved tag; otherwise the release is downloaded and PREPENDED to PATH, so
+          # the resolved engine always wins.
+          API="https://api.github.com/repos/opencharly/charly"
+          OVERRIDE="${CHARLY_VERSION:-}"
+          ENGINE_SOURCE="latest"
+          LATEST_TAG=""
+          if [ -n "$OVERRIDE" ]; then
+            ENGINE_SOURCE="override"
+            TAG="$OVERRIDE"
+            PIN_FROM="${PIN_FROM:-vars.CHARLY_VERSION}"
+            # Resolve latest best-effort so a forgotten override is visible on this run.
+            LATEST_TAG="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>/dev/null \
+              | jq -r '.tag_name // empty' 2>/dev/null || true)"
+            echo "::warning::engine OVERRIDE in force — engine_source=override tag=$TAG latest=${LATEST_TAG:-unresolved}; this is an EMERGENCY path — delete the override once the fixed release is out (AGENTS.md, 'When the gate cannot judge its own repair')"
+          else
+            PIN_FROM="latest"
+            LATEST_TAG="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>/dev/null \
+              | jq -r '.tag_name // empty' 2>/dev/null || true)"
+            TAG="$LATEST_TAG"
+            echo "engine_source=latest tag=${TAG:-<unresolved>}"
           fi
-          TAG="$CHARLY_VERSION"
-          WANT="${TAG#v}"   # the pin tag minus its leading 'v': v<CalVer> -> <CalVer>
+          {
+            echo "ENGINE_SOURCE=$ENGINE_SOURCE"
+            echo "ENGINE_TAG=${TAG:-}"
+            echo "ENGINE_LATEST=${LATEST_TAG:-}"
+          } >> "$GITHUB_ENV"
+          if [ -z "${TAG:-}" ]; then
+            {
+              echo "engine_unresolved=true"
+              echo "pin_tag="
+              echo "pin_from=latest"
+              echo "release_state=unresolved"
+              echo "asset_state=latest-unavailable"
+              echo "asset_url=$API/releases/latest"
+              echo "asset_http=000"
+              echo "asset_bytes=0"
+              echo "asset_form=the release API answered no tag_name"
+            } >> "$GITHUB_OUTPUT"
+            echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to review with any other engine. Re-run the gate (opencharly/.github#463)."
+            exit 0
+          fi
+          WANT="${TAG#v}"   # the tag minus its leading 'v': v<CalVer> -> <CalVer>
           # THE ENGINE AND ITS PLUGINS ARE ONE RELEASED UNIT. An on-PATH charly whose
-          # version equals the pin is a valid BINARY, but its plugin set is not the
+          # version equals the resolved tag is a valid BINARY, but its plugin set is not the
           # release's: it may be absent (a dev/worktree build refuses the installed
           # plugins) or stale, and the review step sets CHARLY_PLUGIN_ONLY, which
           # forbids probing them. The bundle is therefore fetched on BOTH paths — only
@@ -503,22 +541,19 @@ jobs:
           if command -v charly >/dev/null 2>&1; then
             HAVE="$(charly version 2>/dev/null | grep -oE '[0-9]{4}\.[0-9]{3}\.[0-9]{4}' | head -1)"
             if [ "$HAVE" = "$WANT" ]; then
-              echo "charly on PATH matches the pin ($HAVE) — using it; fetching the pinned plugin bundle"
+              echo "charly on PATH matches the resolved engine ($HAVE) — using it; fetching the release's plugin bundle"
               ENGINE_ON_PATH=true
             else
-              echo "::warning::on-PATH charly $HAVE != pinned $WANT — downloading the pinned engine (the welded plugin-review differs; a stale engine produces no verdict)"
+              echo "::warning::on-PATH charly $HAVE != resolved $WANT — downloading the resolved engine (the welded plugin-review differs; a stale engine produces no verdict)"
             fi
           fi
-          # PINNED charly release - the gate is deterministic; bump here per release.
+          # THE RESOLVED RELEASE'S URLs — the tag came from the release API above
+          # (latest, or the announced emergency override). The asset download itself
+          # stays tokenless; only the digest lookup and the failure classification use
+          # the token.
           BASE="https://github.com/opencharly/charly/releases/download/$TAG"
           BIN_URL="$BASE/charly-linux-amd64"
           PLG_URL="$BASE/charly-plugins-linux-amd64.tar.gz"
-
-          # No runtime latest-resolution: the releases/latest redirect is
-          # abuse-limited on shared runner IPs (curl exit 22). TAG is
-          # vars.CHARLY_VERSION verbatim — there is NO fallback default (an
-          # unset/invisible pin fails loud above); and an on-PATH charly is used
-          # ONLY when its version EQUALS the pin.
           # PER-RUN dir (runner.temp, wiped between jobs): on self-hosted runners
           # $HOME persists across jobs and a stale plugin binary there crashes
           # the gate (live evidence: plugin-review parseReviewArgs panic, exit 2,
@@ -536,7 +571,6 @@ jobs:
           CACHE="$CACHE_ROOT/$TAG"
           BIN_CACHE="$CACHE/charly-linux-amd64"
           PLG_CACHE="$CACHE/charly-plugins-linux-amd64.tar.gz"
-          API="https://api.github.com/repos/opencharly/charly"
           mkdir -p "$CACHE"
           rel_json="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/tags/$TAG" 2>/dev/null || true)"
           BIN_DIGEST="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name=="charly-linux-amd64") | .digest // empty' 2>/dev/null || true)"
@@ -548,9 +582,9 @@ jobs:
           if [ "$ENGINE_ON_PATH" != "true" ] && sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then BIN_READY=true; fi
           if sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then PLG_READY=true; fi
           if [ "$BIN_READY" = "true" ] && [ "$PLG_READY" = "true" ]; then
-            echo "pinned release $TAG verified in the persistent cache ($CACHE) — no download"
+            echo "release $TAG verified in the persistent cache ($CACHE) — no download"
           else
-            echo "pinned release $TAG is not fully cached — fetching the missing, digest-verified asset(s)"
+            echo "release $TAG is not fully cached — fetching the missing, digest-verified asset(s)"
           fi
           # ---- THE ASSET PROBE: the detector this gate was missing -------------
           # opencharly/.github#285. The gate fetched with `curl -fsSL` and, on ANY
@@ -567,7 +601,7 @@ jobs:
           # measurement) and the BYTES are judged, not trusted: a 200 carrying a
           # gateway page is still not an engine. `asset_state` names the class:
           #   endpoint-failed — 5xx / transport error: the DOWNLOAD PATH failed;
-          #                     the pin and the release are fine, so the remedy is
+          #                     the engine tag and the release are fine, so the remedy is
           #                     a RE-RUN (never a pin move);
           #   absent          — 4xx: the published release does not serve it;
           #   wrong-body      — 2xx with the wrong magic: a truncated object or an
@@ -580,7 +614,7 @@ jobs:
           # tags, 272 releases), and the step used to die mid-fetch, so every later step was
           # `skipped` and the run ended with NO verdict and NO comment (opencharly/sdk#317) —
           # the author had nothing to act on. The gate must NOT review with a different
-          # engine (that is what the pin exists for), so the measured class is handed to the
+          # engine (a released engine is the only accepted judge), so the measured class is handed to the
           # parse/comment steps as an INFRASTRUCTURE INCONCLUSIVE: the same class the
           # provider failures use, which the auto-close counter EXCLUDES (opencharly/.github#170).
           probe_asset() {  # probe_asset <url> <dest> -> "<http> <bytes> <magic> <form>"
@@ -601,7 +635,7 @@ jobs:
             printf '%s %s %s %s\n' "$http" "$bytes" "${magic:-none}" "$form"
           }
           asset_ok=true; asset_url=""; asset_http=""; asset_bytes=""; asset_form=""
-          # The BINARY is fetched only when the on-PATH one is not the pin. The FIRST
+          # The BINARY is fetched only when the on-PATH one is not the resolved tag. The FIRST
           # failing asset is the one reported, and the bundle is only fetched when the
           # binary is good (or was not needed): on a failing download path the probe
           # must not spend a second round trip to learn what the first already measured.
@@ -694,11 +728,11 @@ jobs:
               echo "asset_form=$asset_form"
             } >> "$GITHUB_OUTPUT"
             if [ "$ENGINE_ON_PATH" = "true" ]; then
-              what="the pinned engine's plugin bundle"
+              what="the engine's plugin bundle"
             else
-              what="the pinned engine"
+              what="the engine"
             fi
-            echo "::error::${what} $TAG cannot be obtained — ${asset_url} answered HTTP ${asset_http} with ${asset_bytes} bytes (${asset_form}); release_state=${release_state} asset_state=${asset_state}. Refusing to review with ANY other engine (the pin's purpose); reporting it as an INFRASTRUCTURE INCONCLUSIVE with a PR comment that carries this URL and status (opencharly/charly#723, opencharly/.github#285, opencharly/.github#398)."
+            echo "::error::${what} $TAG cannot be obtained — ${asset_url} answered HTTP ${asset_http} with ${asset_bytes} bytes (${asset_form}); release_state=${release_state} asset_state=${asset_state}. Refusing to review with ANY other engine; reporting it as an INFRASTRUCTURE INCONCLUSIVE with a PR comment that carries this URL and status (opencharly/charly#723, opencharly/.github#285, opencharly/.github#398)."
             exit 0
           fi
           if [ "$ENGINE_ON_PATH" != "true" ]; then
@@ -736,7 +770,7 @@ jobs:
               echo "asset_bytes=$PLG_BYTES"
               echo "asset_form=$PLG_FORM"
             } >> "$GITHUB_OUTPUT"
-            echo "::error::the pinned engine's plugin bundle $PLG_URL extracted without plugin-review (or its .providers manifest) — refusing to host-build the welded plugin; reporting it as an INFRASTRUCTURE INCONCLUSIVE (opencharly/.github#398)."
+            echo "::error::the engine's plugin bundle $PLG_URL extracted without plugin-review (or its .providers manifest) — refusing to host-build the welded plugin; reporting it as an INFRASTRUCTURE INCONCLUSIVE (opencharly/.github#398)."
             exit 0
           fi
           # Bound the cache: drop entries older than 24 h that are not this tag. A job
@@ -780,9 +814,9 @@ jobs:
 
       - name: Run the review engine (assemble context, verdict)
         id: review
-        # No engine, no review: the pinned binary could not be obtained (opencharly/charly#723)
+        # No engine, no review: the resolved binary could not be obtained (opencharly/charly#723)
         # and running WITHOUT it would either crash or — far worse — review with a stale
-        # on-PATH engine, which is the class the pin exists to prevent. The parse step
+        # on-PATH engine, which is the class a resolved release exists to prevent. The parse step
         # classifies the resulting run as an infrastructure INCONCLUSIVE.
         if: steps.ensure-charly.outputs.engine_unresolved != 'true'
         env:
@@ -800,7 +834,7 @@ jobs:
           # default applies unless an org explicitly overrides it.
           #
           # An org var left UNSET is forwarded as '' (`|| ''`). For the idle
-          # bound and the whole-request cap the pinned engine treats '' as unset and
+          # bound and the whole-request cap the engine treats '' as unset and
           # applies its default (idle 3m, cap 15m on the ONE model call — the engine
           # makes a single call, there is no turn loop). The job's timeout-minutes
           # wall clock is the last-resort backstop above that cap.
@@ -834,7 +868,7 @@ jobs:
           AI_REVIEW_POST_COMMENT: ${{ vars.AI_REVIEW_POST_COMMENT || '' }}
           # The GENERATION bounds (owned by the engine). An empty MAX_TOKENS is the
           # engine default (262144). An empty REASONING_EFFORT is NOT, on the
-          # pinned engine: it sends no reasoning_effort at all — which is why the
+          # engine: it sends no reasoning_effort at all — which is why the
           # org var is SET to `high` (see the header; opencharly/plugin-review#36
           # makes empty mean the default). A keeper may override either
           # without a rebuild.
@@ -852,7 +886,7 @@ jobs:
           # long run is three aggregate lines with no per-turn attribution.
           AI_REVIEW_DEBUG: ${{ vars.AI_REVIEW_DEBUG || '' }}
           AI_REVIEW_DEBUG_REASONING: ${{ vars.AI_REVIEW_DEBUG_REASONING || '' }}
-          # Session affinity (the pinned engine's x-opencode-session header).
+          # Session affinity (the engine's x-opencode-session header).
           AI_REVIEW_SESSION_ID: ${{ vars.AI_REVIEW_SESSION_ID || '' }}
           # NOTE: AI_REVIEW_OUT is deliberately NOT forwarded — the review step
           # passes `--out $RUNNER_TEMP/review.txt` explicitly, which the engine honours.
@@ -974,7 +1008,7 @@ jobs:
           # cannot load `runner-config/charly.yml` (a document written for another schema, or a
           # malformed file), so the log carries `loading charly.yml:` and there is neither a
           # terminal class nor a verdict. That is INFRASTRUCTURE — no diff is read — so it is
-          # excluded from the auto-close count, and the notice names the config ref and the pin.
+          # excluded from the auto-close count, and the notice names the config ref and the engine tag.
           if [ -z "$terminal" ] && [ -z "$verdict" ] &&
              grep -qE 'loading charly[.]yml:' "$RUNNER_TEMP/review.log"; then
             inconclusive_class="config-load"
@@ -991,7 +1025,7 @@ jobs:
           fi
 
           # >>> design-reference guard (exercised by scripts/context-guard_test.sh)
-          # CONTEXT NOT LOADED — a fail-open the gate must close. A pinned engine that
+          # CONTEXT NOT LOADED — a fail-open the gate must close. An engine that
           # predates AI_REVIEW_CONTEXT_FILES silently ignores the env, so the review runs
           # with no design. The engine's unconditional `context files=N reference_bytes=M`
           # line is the proof it loaded; when the var was set but that line is absent,
@@ -1094,7 +1128,7 @@ jobs:
           if [ "${ENGINE_UNRESOLVED:-}" = "true" ]; then
             echo "verdict=INCONCLUSIVE" >> "$GITHUB_OUTPUT"
             echo "inconclusive_infra=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::the pinned engine could not be obtained — INCONCLUSIVE (infra; no review ran) — opencharly/charly#723"
+            echo "::warning::the engine could not be obtained — INCONCLUSIVE (infra; no review ran) — opencharly/charly#723"
             exit 0
           fi
           found=""
@@ -1140,8 +1174,13 @@ jobs:
           echo "verdict=$distinct" >> "$GITHUB_OUTPUT"
 
       # AUTO-CLOSE — restore the COUNT-based thread terminator (opencharly/.github#170).
-      # ONE number bounds the loop: `AI_REVIEW_AUTO_CLOSE_AFTER` (org default 5). The count
-      # is the PR's own `BLOCK` comments PLUS its ENGINE/EVAL `INCONCLUSIVE` comments.
+      # TWO numbers bound the loop (opencharly/.github#170, #463):
+      #   * `AI_REVIEW_AUTO_CLOSE_AFTER` (default 5) — the thread's `BLOCK` comments PLUS
+      #     its ENGINE/EVAL `INCONCLUSIVE` comments, as before;
+      #   * `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` (default 5) — an INDEPENDENT bound on
+      #     the thread's engine/EVAL `INCONCLUSIVE` count alone, so a thread that only ever
+      #     gets unusable reviews terminates even when the BLOCK bound is large (charly
+      #     carries 20) or disabled.
       #
       # WHY NOT ONE-INCONCLUSIVE (#169, reverted here): an INCONCLUSIVE is the review engine
       # producing NO answer — it is NOT a code finding. A clear INFRASTRUCTURE failure (the
@@ -1150,19 +1189,21 @@ jobs:
       # under a bound of ONE, which is what closed charly#802 (4 real BLOCKs + 1 infra
       # empty-completion against a 20-BLOCK allowance). The keeper's direction: a PR is only
       # closed once the set number of max attempts is reached, and a CLEAR infra failure must
-      # NOT count toward it.
+      # NOT count toward either bound.
       #
       # CLASS SPLIT (carried from the review step as `inconclusive_infra`):
-      #   * INFRA (does NOT count): provider stall / HTTP rejection, whole-request attempt cap,
-      #     generation-budget empty completion, a discarded non-BLOCK verdict, and a killed
-      #     step (rc 124/137). These are provider/GitHub conditions.
-      #   * EVAL (counts): engine-defective, an unrecognised engine-terminal marker, and any
-      #     other verdict-less run — the engine ran and produced an unusable result.
+      #   * INFRA (counts toward NEITHER bound): provider stall / HTTP rejection, whole-request
+      #     attempt cap, generation-budget empty completion, a discarded non-BLOCK verdict, and
+      #     a killed step (rc 124/137). These are provider/GitHub conditions.
+      #   * EVAL (counts toward BOTH bounds): engine-defective, an unrecognised engine-terminal
+      #     marker, and any other verdict-less run — the engine ran and produced an unusable
+      #     result.
       # The check still goes RED for BOTH (unreviewed code must never merge); only the
-      # counting differs, and the notice says so. `AI_REVIEW_AUTO_CLOSE_AFTER=0` (or a
-      # non-numeric value) stays the ONE off switch. Runs BEFORE the BLOCK/INCONCLUSIVE gates
-      # so the close + notice land, then the matching gate still fails the check.
+      # counting differs, and the notice says so. `0` on either variable disables that bound;
+      # both `0` disables auto-close. Runs BEFORE the BLOCK/INCONCLUSIVE gates so the close +
+      # notice land, then the matching gate still fails the check.
       - name: Auto-close (max attempts; eval verdicts only)
+        id: auto-close
         if: steps.parse.outputs.verdict == 'BLOCK' || steps.parse.outputs.verdict == 'INCONCLUSIVE'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1171,13 +1212,18 @@ jobs:
           VERDICT: ${{ steps.parse.outputs.verdict }}
           THIS_INFRA: ${{ steps.parse.outputs.inconclusive_infra }}
           THRESHOLD: ${{ vars.AI_REVIEW_AUTO_CLOSE_AFTER || '5' }}
+          INCONCLUSIVE_THRESHOLD: ${{ vars.AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER || '5' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:
           script: |
             const threshold = process.env.THRESHOLD;
+            const inconclusiveThreshold = process.env.INCONCLUSIVE_THRESHOLD;
             if (!/^\d+$/.test(threshold)) throw new Error(`invalid AI_REVIEW_AUTO_CLOSE_AFTER=${threshold}`);
-            if (Number(threshold) === 0) {
-              core.info('auto-close disabled (threshold=0)');
+            if (!/^\d+$/.test(inconclusiveThreshold)) throw new Error(`invalid AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=${inconclusiveThreshold}`);
+            const blockEnabled = Number(threshold) !== 0;
+            const inconclusiveEnabled = Number(inconclusiveThreshold) !== 0;
+            if (!blockEnabled && !inconclusiveEnabled) {
+              core.info('auto-close disabled (both bounds are 0)');
               return;
             }
             const issue_number = Number(process.env.PR_NUMBER);
@@ -1193,12 +1239,18 @@ jobs:
             const evalCount = inconclusives.length - infra + Number(thisInconclusive && !thisInfra);
             const infraCount = infra + Number(thisInfra);
             const counted = blocks + evalCount;
-            core.info(`counting verdicts: ${counted} (${blocks} BLOCK, ${evalCount} eval INCONCLUSIVE); excluded infra: ${infraCount}; bound: ${threshold}`);
-            if (counted < Number(threshold)) return;
+            const byBlocks = blockEnabled && counted >= Number(threshold);
+            const byInconclusive = inconclusiveEnabled && evalCount >= Number(inconclusiveThreshold);
+            core.info(`counting verdicts: ${counted} (${blocks} BLOCK, ${evalCount} eval INCONCLUSIVE); excluded infra: ${infraCount}; BLOCK bound: ${blockEnabled ? threshold : 'off'}; INCONCLUSIVE bound: ${inconclusiveEnabled ? inconclusiveThreshold : 'off'}`);
+            if (!byBlocks && !byInconclusive) return;
+            const bound = [
+              byBlocks ? `AI_REVIEW_AUTO_CLOSE_AFTER=${threshold} (${counted} counting verdict(s): ${blocks} BLOCK + ${evalCount} eval INCONCLUSIVE)` : '',
+              byInconclusive ? `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=${inconclusiveThreshold} (${evalCount} engine/eval INCONCLUSIVE)` : '',
+            ].filter(Boolean).join(' and ');
             const body = [
               `## Auto-closed: ${counted} counting verdict(s) on this thread — open a clean PR from scratch`,
               '',
-              `**Closed after** ${counted} counting verdict(s) reached AI_REVIEW_AUTO_CLOSE_AFTER=${threshold}.`,
+              `**Closed after** ${bound}.`,
               '',
               `Verdicts: **${blocks}** BLOCK, **${evalCount}** engine/eval INCONCLUSIVE. **${infraCount}** INCONCLUSIVE verdict(s) excluded as clear provider/GitHub infrastructure failures.`,
               '',
@@ -1285,45 +1337,50 @@ jobs:
           # log-signature heuristic below, exactly as the engine's own terminal line does. It is
           # carried as INFRA so it never counts toward AI_REVIEW_AUTO_CLOSE_AFTER, and it splits
           # three ways because the three causes carry three DIFFERENT remedies: a dead tag or a
-          # tag without a published release (the pin is wrong — serve the release or move the
+          # tag without a published release (the engine tag is wrong — serve the release or move the
           # pin), a published release that does not serve the asset (the release is wrong —
           # re-upload), and an asset the DOWNLOAD PATH failed to serve (neither is wrong —
-          # re-run, never move the pin). The gate names which one it measured; it never
+          # re-run, never move the override). The gate names which one it measured; it never
           # guesses, because the wrong branch sends the keeper to a fix that is already true.
           if [ "${ENGINE_UNRESOLVED:-}" = "true" ]; then
             # THREE CLASSES, THREE REMEDIES (opencharly/.github#285). The old single
             # branch reported "a partial upload" for EVERY failure, which blamed the
             # release even when the release was intact and GitHub's download path was
-            # the failing hop — and the remedy it named ("serve the pinned release")
+            # the failing hop — and the remedy it named ("serve the release")
             # was already true. The ensure step now MEASURES the release's state and
             # the asset's own HTTP status separately; this table keeps them apart.
             # All three stay INFRA (excluded from AI_REVIEW_AUTO_CLOSE_AFTER): none is
             # a finding about the diff, so none may count toward a thread's bound.
-            if [ "$RELEASE_STATE" = "no-tag" ]; then
-              class="engine pin unresolvable — the pin names no existing tag: ${PIN_TAG} is absent from opencharly/charly and ${ASSET_URL} answered HTTP ${ASSET_HTTP}, so NO review ran (opencharly/charly#723)"
-              rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, which is not a tag in \`opencharly/charly\`: the release API answered 404 both for a release of that name and for the tag ref itself, so there is nothing to serve its assets — a pin typo, or a pin ahead of its tag."
+            if [ "$ASSET_STATE" = "latest-unavailable" ]; then
+              class="the latest charly release could not be resolved — no review ran (opencharly/.github#463)"
+              rootcause="**Root cause (measured in this run).** The gate resolves its engine from \`GET /repos/opencharly/charly/releases/latest\` when no emergency override is set, and that call answered no \`tag_name\`. So the engine was never selected: no diff was read. This is a release-API/network condition, not a finding about this diff, and it is EXCLUDED from both auto-close bounds."
+              remedy1="1. RE-RUN this review on the same head — the release API is the failing hop, and an explicit re-run is the remedy for a transient failure (the gate keeps NO in-job retry, C5);"
+              remedy2="2. if it persists, set a repo-scoped emergency override to the last-good tag and file the RCA; delete it once the release API is healthy (AGENTS.md, 'When the gate cannot judge its own repair')."
+            elif [ "$RELEASE_STATE" = "no-tag" ]; then
+              class="engine unresolvable — the engine tag names no existing release tag: ${PIN_TAG} is absent from opencharly/charly and ${ASSET_URL} answered HTTP ${ASSET_HTTP}, so NO review ran (opencharly/charly#723)"
+              rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, which is not a tag in \`opencharly/charly\`: the release API answered 404 both for a release of that name and for the tag ref itself, so there is nothing to serve its assets — an override typo, or a release tag not yet cut."
               remedy1="1. confirm the tag set — \`git ls-remote --tags https://github.com/opencharly/charly.git 'refs/tags/${PIN_TAG}'\`; an empty answer is the proof;"
-              remedy2="2. point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists, then re-run. The fix is the keeper's, not the author's diff."
+              remedy2="2. if an emergency override is set, point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists, then re-run. The fix is the keeper's, not the author's diff."
             elif [ "$RELEASE_STATE" = "absent" ] || [ "$RELEASE_STATE" = "draft" ]; then
               class="engine pin unresolvable — the tag ${PIN_TAG} has no PUBLIC release to serve its assets (state: ${RELEASE_STATE}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`; the TAG exists, but the release API has no PUBLISHED release for it (\`${RELEASE_STATE}\`), so its assets cannot be downloaded at all. Measured live 2026-10-13: \`opencharly/charly\` carries 717 tags and 272 releases, so a tag without a published release is reachable by an ordinary pin bump (reproduced on \`opencharly/sdk#317\`, where the run ended with no verdict AND no comment)."
-              remedy1="1. serve the pinned release — \`gh release view ${PIN_TAG} --repo opencharly/charly\`; if the tag has no release, its build is \`release-binary.yml\` (workflow_run on tag-on-merge, or a manual dispatch): publish it, then re-run this review;"
-              remedy2="2. or move the pin to a tag whose release exists, then re-run. Either way the fix is the keeper's, not the author's diff."
+              remedy1="1. serve the release — \`gh release view ${PIN_TAG} --repo opencharly/charly\`; if the tag has no release, its build is \`release-binary.yml\` (workflow_run on tag-on-merge, or a manual dispatch): publish it, then re-run this review;"
+              remedy2="2. or, with an emergency override set, move it to a tag whose release exists, then re-run. Either way the fix is the keeper's, not the author's diff."
             elif [ "$ASSET_STATE" = "endpoint-failed" ]; then
               class="asset unreachable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} (${ASSET_BYTES} bytes, ${ASSET_FORM}), so NO review ran (opencharly/.github#285)"
-              rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, the release exists and is PUBLISHED, and its assets are \`uploaded\` at their full sizes in the release API — yet the DOWNLOAD PATH answered **HTTP ${ASSET_HTTP}** with a ${ASSET_BYTES}-byte body (${ASSET_FORM}). So neither the pin nor the release is the defect: the failing hop is GitHub's release-download path. This class is INTERMITTENT and per-OBJECT, not per-tag and not per-size — measured 2026-11-09 within one minute: \`v2026.313.0209/charly-linux-amd64\` answered 504 with this same 92-byte gateway page while \`v2026.313.0209/charly-candy-charly.yml\` answered 200 and the OTHER release's 37 MB binary answered 200. Moving the pin therefore cannot fix it: it moves the failure, it does not remove it."
-              remedy1="1. RE-RUN this review on the same head — the pin and the release are correct, and an explicit re-run is the remedy for a transient 5xx (the gate keeps NO in-job retry, C5). Do NOT move the pin and do NOT re-upload the release;"
+              rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, the release exists and is PUBLISHED, and its assets are \`uploaded\` at their full sizes in the release API — yet the DOWNLOAD PATH answered **HTTP ${ASSET_HTTP}** with a ${ASSET_BYTES}-byte body (${ASSET_FORM}). So neither the engine tag nor the release is the defect: the failing hop is GitHub's release-download path. This class is INTERMITTENT and per-OBJECT, not per-tag and not per-size — measured 2026-11-09 within one minute: \`v2026.313.0209/charly-linux-amd64\` answered 504 with this same 92-byte gateway page while \`v2026.313.0209/charly-candy-charly.yml\` answered 200 and the OTHER release's 37 MB binary answered 200. Moving the override therefore cannot fix it: it moves the failure, it does not remove it."
+              remedy1="1. RE-RUN this review on the same head — the engine tag and the release are correct, and an explicit re-run is the remedy for a transient 5xx (the gate keeps NO in-job retry, C5). Do NOT move the override and do NOT re-upload the release;"
               remedy2="2. while the path is down, verify the release itself is intact: \`gh release view ${PIN_TAG} --repo opencharly/charly\` lists that asset \`uploaded\`, and GitHub's API asset route (\`GET /repos/opencharly/charly/releases/assets/<id>\` with \`Accept: application/octet-stream\`) serves the same bytes. The gate deliberately does NOT fall back to that route: a silent second fetch would hide this class instead of naming it (C5)."
             elif [ "$ASSET_STATE" = "absent" ]; then
               class="asset absent — the published release ${PIN_TAG} does not serve ${ASSET_URL} (HTTP ${ASSET_HTTP}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** The release for \`${PIN_TAG}\` is PUBLISHED, but the asset the gate must fetch is not served: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}**. That is the release's OWN defect — an upload that never completed, or an asset removed or renamed — and the 4xx says nothing transient is involved, so waiting and re-running cannot clear it."
               remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag — then re-run this review;"
-              remedy2="2. or move the pin to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
+              remedy2="2. or, with an emergency override set, move it to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
             elif [ "$ASSET_STATE" = "incomplete-bundle" ]; then
               class="plugin bundle incomplete — ${ASSET_URL} extracted without the welded plugin-review, so NO review ran and none was host-built (opencharly/.github#398)"
-              rootcause="**Root cause (measured in this run).** The pinned release served its plugin tarball, but the extracted bundle carries no \`plugin-review\` (or no \`.providers\` manifest), so the bundle cannot supply the welded review command. The gate refuses to BUILD the plugin on the runner: that build depends on the runner's toolchain and module egress and is exactly the non-determinism the release bundle exists to remove."
+              rootcause="**Root cause (measured in this run).** The release served its plugin tarball, but the extracted bundle carries no \`plugin-review\` (or no \`.providers\` manifest), so the bundle cannot supply the welded review command. The gate refuses to BUILD the plugin on the runner: that build depends on the runner's toolchain and module egress and is exactly the non-determinism the release bundle exists to remove."
               remedy1="1. re-run \`release-binary.yml\` for ${PIN_TAG} and confirm the bundle lists \`plugin-review\` (\`tar -tzf charly-plugins-linux-amd64.tar.gz | grep -x plugin-review\`), then re-run this review;"
-              remedy2="2. or move the pin to a tag whose bundle is complete. Either way the fix is the release's, not the author's diff."
+              remedy2="2. or, with an emergency override set, move it to a tag whose bundle is complete. Either way the fix is the release's, not the author's diff."
             else
               class="asset unreadable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} with ${ASSET_BYTES} bytes that are ${ASSET_FORM}, so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** The fetch SUCCEEDED at the HTTP level but the bytes are not the asset: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}** and the body is ${ASSET_FORM}. This is a truncated/other object at the release, or an interception page on the runner's egress — and the gate refuses to run a binary it cannot identify, because a plausible-looking wrong engine is worse than none."
@@ -1342,19 +1399,19 @@ jobs:
             remedy2="2. do not re-run with unchanged bounds — the class is deterministic (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "config-load" ]; then
             class="the gate's own config could not be loaded — no review ran"
-            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the pinned engine \`${PIN_TAG}\`; a document written for a schema the pinned engine does not accept (or a malformed file) stops the engine without reading any diff. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
-            remedy1="1. the config's owner repairs \`charly.yml\` under the pinned engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
+            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the engine \`${PIN_TAG}\`; a document written for a schema the engine does not accept (or a malformed file) stops the engine without reading any diff. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
+            remedy1="1. the config's owner repairs \`charly.yml\` under the engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
             remedy2="2. re-run this PR after the repair lands — a verdict-less config load never becomes a verdict by waiting (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-build" ]; then
             class="the welded review plugin could not be BUILT on this runner — the engine never started (opencharly/.github#400)"
-            rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the pinned release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
-            remedy1="1. the gate must supply the pinned bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
+            rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
+            remedy1="1. the gate must supply the release bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
             remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
             class="the design reference was supplied but the engine did not load it — no review ran with the design (fail-closed)"
-            rootcause="**Root cause (measured in this run).** \`AI_REVIEW_CONTEXT_FILES\` was set, but the review log carries no \`context files=N reference_bytes=M\` provenance line, so the pinned engine did not support or did not read the reference. A verdict produced without the design the gate supplied must not pass, so it was discarded. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
-            remedy1="1. confirm \`vars.CHARLY_VERSION\` names a release whose engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line);"
-            remedy2="2. re-run after the pin is correct; do not re-run the same head blindly (C5)."
+            rootcause="**Root cause (measured in this run).** \`AI_REVIEW_CONTEXT_FILES\` was set, but the review log carries no \`context files=N reference_bytes=M\` provenance line, so the engine did not support or did not read the reference. A verdict produced without the design the gate supplied must not pass, so it was discarded. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
+            remedy1="1. confirm the resolved engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line) — and if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used (opencharly/.github#463);"
+            remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
             class="the named design reference could not be read by the engine — the review failed closed (INFRA)"
             rootcause="**Root cause (measured in this run).** The engine reported \`inconclusive: context reference …\`: a named reference file was missing, unreadable or empty. The gate supplied the path, and the engine refuses to review without it — the intended fail-closed behaviour."
@@ -1404,11 +1461,11 @@ jobs:
           # is emitted ONLY for a clear provider/GitHub failure. Every other verdict-less run
           # is an engine/eval failure and DOES count. Keep the two surfaces tied: the counter
           # matches this line, so changing it here must change the counter too.
-          verdict_class_label="eval (counts toward AI_REVIEW_AUTO_CLOSE_AFTER)"
+          verdict_class_label="eval (counts toward AI_REVIEW_AUTO_CLOSE_AFTER and AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER)"
           # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
-          thread_note='**Thread policy.** A thread gets up to `AI_REVIEW_AUTO_CLOSE_AFTER` counting verdicts (`BLOCK` + engine/eval `INCONCLUSIVE`) before the auto-close step closes it. A clear INFRA failure does NOT count, so this thread stays open for a fresh attempt.'
+          thread_note='**Thread policy.** A thread gets up to `AI_REVIEW_AUTO_CLOSE_AFTER` counting verdicts (`BLOCK` + engine/eval `INCONCLUSIVE`), and independently up to `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` engine/eval `INCONCLUSIVE` verdicts, before the auto-close step closes it. A clear INFRA failure counts toward neither, so this thread stays open for a fresh attempt.'
           if [ "$INCONCLUSIVE_INFRA" = "true" ]; then
-            verdict_class_label="infra (does NOT count toward AI_REVIEW_AUTO_CLOSE_AFTER)"
+            verdict_class_label="infra (does NOT count toward either auto-close bound)"
             # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
             thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
           fi
@@ -1420,6 +1477,11 @@ jobs:
             echo "- class: $class"
             echo "- Verdict class: $verdict_class_label"
             echo "- review exit code: ${REVIEW_RC:-n/a}"
+            if [ "${ENGINE_SOURCE:-}" = "override" ]; then
+              echo "- engine: OVERRIDE ${ENGINE_TAG:-unknown} (latest ${ENGINE_LATEST:-unknown}) — emergency pin; remove it once the fixed release is out"
+            else
+              echo "- engine: latest ${ENGINE_TAG:-<unresolved>}"
+            fi
             echo "- in-job retries: none — the gate REPORTS the class instead of papering over it (C5)"
             echo
             echo "$rootcause"
@@ -1500,7 +1562,6 @@ jobs:
           PROVIDER_UNANSWERED: ${{ steps.review.outputs.provider_unanswered }}
           ENGINE_DEFECTIVE: ${{ steps.review.outputs.engine_defective }}
           DISCARDED_VERDICT: ${{ steps.review.outputs.discarded_verdict }}
-          CHARLY_VERSION: ${{ vars.CHARLY_VERSION }}
           AI_REVIEW_PROVIDER: ${{ vars.AI_REVIEW_PROVIDER }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
@@ -1530,7 +1591,9 @@ jobs:
             echo "provider_unanswered=${PROVIDER_UNANSWERED:-}"
             echo "engine_defective=${ENGINE_DEFECTIVE:-}"
             echo "discarded_verdict=${DISCARDED_VERDICT:-}"
-            echo "vars_charly_version=${CHARLY_VERSION:-<unset>}"
+            echo "engine_source=${ENGINE_SOURCE:-<unset>}"
+            echo "engine_tag=${ENGINE_TAG:-<unset>}"
+            echo "engine_latest=${ENGINE_LATEST:-<unset>}"
             echo "vars_ai_review_provider=${AI_REVIEW_PROVIDER:-<unset>}"
             echo "vars_ai_review_model=${AI_REVIEW_MODEL:-<unset>}"
             echo "vars_ai_review_base_url=${AI_REVIEW_BASE_URL:-<unset>}"
