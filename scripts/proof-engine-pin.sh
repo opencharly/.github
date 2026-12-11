@@ -35,17 +35,17 @@
 # tag), the outputs, and the gate step — is the shipped text verbatim.
 #
 # usage: bash proof-engine-pin.sh [<tag-that-answers> [<second-tag>]]
-#   defaults: derived at RUN TIME — the tag the org pin names today, and the release
-#   before it. No tag is written into this file: a literal here would be exactly the
+#   defaults: derived at RUN TIME — the latest release (the gate's default engine), and the
+#   release before it. No tag is written into this file: a literal here would be exactly the
 #   rot-prone value the harness exists to expose.
 #   Needs `gh` (the API classification and its token) and python3 (the replay endpoints).
 set -euo pipefail
 
 # THE TAGS ARE RESOLVED, NEVER CARRIED. A literal tag here is the very defect this harness
 # exists to make visible — a value that rots and is then read as if it were live. So the
-# default pair is derived at run time: the tag the org PIN names today, and the release
+# default pair is derived at run time: the LATEST release, and the release
 # BEFORE it (the one a report is most likely to have blamed). Pass two tags to override.
-GOOD_TAG="${1:-$(gh variable get CHARLY_VERSION --org opencharly)}"
+GOOD_TAG="${1:-$(gh release view -R opencharly/charly --json tagName --jq .tagName)}"
 OTHER_TAG="${2:-$(gh release list -R opencharly/charly --exclude-drafts --limit 2 \
                     --json tagName --jq '.[1].tagName')}"
 [[ -n "$GOOD_TAG" && -n "$OTHER_TAG" ]] \
@@ -80,11 +80,11 @@ run_ensure() {
   local label="$1" script="$2" tag="$3" rc=0
   rm -rf "${TMP:?}/charly-$tag"
   : > "$TMP/$label.out"
-  CHARLY_VERSION="$tag" PIN_FROM="vars.CHARLY_VERSION" \
+  CHARLY_VERSION="$tag" PIN_FROM="vars.CHARLY_VERSION" CHARLY_RELEASE_CACHE="$TMP/cache-$label" \
   GITHUB_OUTPUT="$TMP/$label.out" GITHUB_PATH="$TMP/$label.path" GITHUB_ENV="$TMP/$label.env" \
     bash -e -o pipefail "$script" > "$TMP/$label.log" 2>&1 || rc=$?
   echo "\$ CHARLY_VERSION=$tag bash <$label>   -> exit=$rc"
-  grep -E '::error::|::warning::on-PATH' "$TMP/$label.log" | sed "s|$TMP|\$RUNNER_TEMP|g" || true
+  grep -E '::error::|::warning::' "$TMP/$label.log" | sed "s|$TMP|\$RUNNER_TEMP|g" || true
   if [[ -s "$TMP/$label.out" ]]; then
     echo "--- GITHUB_OUTPUT ---"; cat "$TMP/$label.out"
   else
@@ -152,7 +152,7 @@ printf '<html><body>an interception page served with 200</body></html>\n' > "$TM
 
 echo "################ [1] + [2] LIVE: the two tags, MEASURED ################"
 echo
-echo "=== [1] live, $GOOD_TAG — the tag the pin names today"
+echo "=== [1] live, $GOOD_TAG — the latest release"
 run_ensure good "$TMP/ensure.base.sh" "$GOOD_TAG"
 if [[ -s "$TMP/good.out" ]]; then
   run_gate good
@@ -161,7 +161,7 @@ else
 fi
 
 echo
-echo "=== [2] live, $OTHER_TAG — the tag #285 was filed against"
+echo "=== [2] live, $OTHER_TAG — the release before it"
 run_ensure other "$TMP/ensure.base.sh" "$OTHER_TAG"
 if [[ -s "$TMP/other.out" ]]; then
   # A live 504 IS the class: print it, and confirm the release itself is intact through
@@ -200,7 +200,7 @@ grep -q 'answered HTTP 504' "$TMP/inconclusive-comment.md" \
   || fail "the posted class does not name the HTTP status"
 grep -q 'Verdict class: infra' "$TMP/inconclusive-comment.md" \
   || fail "the class is no longer excluded from the auto-close count"
-grep -q 'Do NOT move the pin' "$TMP/inconclusive-comment.md" \
+grep -q 'Do NOT move the override' "$TMP/inconclusive-comment.md" \
   || fail "the transient class does not name the RE-RUN remedy"
 echo "OK: 504 -> 'asset unreachable' with the URL and the HTTP status, infra, RE-RUN."
 

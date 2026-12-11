@@ -155,6 +155,7 @@ run_ensure() {
   CASE_STATE="$STATE" \
   PATH="$STATE/bin:/usr/bin:/bin" \
   CHARLY_VERSION="$TAG" PIN_FROM="vars.CHARLY_VERSION" GH_TOKEN="fixture-token" \
+  CHARLY_RELEASE_CACHE="$STATE/cache-$name" \
   GITHUB_OUTPUT="$STATE/$name.out" \
   GITHUB_PATH="$STATE/$name.path" \
   GITHUB_ENV="$STATE/$name.env" \
