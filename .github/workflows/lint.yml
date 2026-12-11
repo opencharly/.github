@@ -22,7 +22,9 @@ permissions:
 
 jobs:
   lint:
-    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
+    # A FORK PR runs untrusted code and never lands on the fleet: the runners are long-lived
+    # and keep state between jobs.
+    runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'opencharly') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
