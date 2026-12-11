@@ -41,9 +41,11 @@
 # This workflow passes no plan path: the plain `charly review --out ...`
 # form is accepted by BOTH the pre-rewrite engine and the embedded-prompt engine,
 # so the invocation is weld-independent. The rulebook is supplied ENTIRELY from
-# configuration: AI_REVIEW_PROMPT (an opencharly org variable) REPLACES the
-# engine's generic embedded default, so no project-specific rule is baked into
-# the binary. There is no REVIEW_PROMPT_PATH file mechanism and no
+# configuration: `rulebook/rulebook.md` of opencharly/action-review, read from the
+# runner-config checkout (`vars.REVIEW_CONFIG_REF`, default `main`) and exported as
+# AI_REVIEW_PROMPT, REPLACES the engine's generic embedded default, so no
+# project-specific rule is baked into the binary and the merged rulebook is the one
+# in force, with no copy to keep in step. There is no REVIEW_PROMPT_PATH file mechanism and no
 # AI_REVIEW_PROMPT_EXTRA append knob — ONE prompt mechanism.
 #
 # The review ALSO takes an optional REFERENCE input — AI_REVIEW_CONTEXT_FILES,
@@ -255,46 +257,6 @@ jobs:
             core.setOutput('base_ref', pr.base.ref);
             core.setOutput('node_id', pr.node_id);
 
-      # THE ORG RULEBOOK MUST BE IN FORCE — asserted here, never assumed.
-      #
-      # THE DEFECT THIS ASSERTS AGAINST (measured 2026-11-01, opencharly/.github#262
-      # round 1). The org variable AI_REVIEW_PROMPT carries the project's rulebook
-      # and REPLACES the engine's generic embedded prompt wholesale — the engine
-      # reads envStr("AI_REVIEW_PROMPT", embeddedPrompt), so an EMPTY value does
-      # not fail; it silently falls back to the generic prompt. On 2026-10-22 that
-      # variable's VISIBILITY was narrowed to `private` — the only one of the org's
-      # 24 variables that was — and GitHub exposes a `private` organization
-      # variable only to private or internal repositories. Every repository this
-      # gate covers is PUBLIC, so `vars.AI_REVIEW_PROMPT` resolved EMPTY and the
-      # review ran on the generic fallback. Measured on the same workflow:
-      # system=35327 bytes (the org rulebook) before that date, system=2857 bytes
-      # (the generic fallback) after it.
-      #
-      # WHY THE ASSERT, AND WHY IT IS NOT A WORKAROUND. A missing rulebook is
-      # SILENT: the generic prompt still returns a plausible PASS/BLOCK, so no
-      # check reddens and the drift stays invisible until a review misses a rule
-      # it was supposed to enforce — as the measured run did, applying the generic
-      # prompt's "if no designated maintainers are configured, treat NO comment as
-      # a sign-off" clause while the keeper set WAS configured and forwarded.
-      # The assert fails the required check LOUDLY and names the cause, so the
-      # drift is caught by the gate that exists to catch it. It reads the
-      # variable; it never rewrites it — a variable is keeper configuration.
-      - name: Assert the org rulebook is in force
-        env:
-          AI_REVIEW_PROMPT: ${{ vars.AI_REVIEW_PROMPT }}
-        run: |
-          if [ -z "$AI_REVIEW_PROMPT" ]; then
-            echo "::error::the org rulebook is NOT in force — vars.AI_REVIEW_PROMPT is EMPTY, so the review would run on the engine's GENERIC prompt instead of the project's. Check that variable's VISIBILITY: a 'private' organization variable is exposed only to private or internal repositories, and this repository is public — it must be visible to ALL."
-            exit 1
-          fi
-          case "$AI_REVIEW_PROMPT" in
-            *OpenCharly*) ;;
-            *)
-              echo "::error::the forwarded AI_REVIEW_PROMPT is not this project's rulebook (it does not name the project). The engine's generic fallback prompt names no project, so this means the wrong prompt is in force."
-              exit 1
-              ;;
-          esac
-
       # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.
       #
       # WHY IT IS A STEP IN THIS JOB AND NOT A JOB OF ITS OWN. The required check
@@ -461,6 +423,41 @@ jobs:
           ref: ${{ vars.REVIEW_CONFIG_REF || 'main' }}
           path: runner-config
           fetch-depth: 1
+
+      # THE ORG RULEBOOK — read from the runner-config checkout above and asserted in
+      # force, never assumed. `rulebook/rulebook.md` is the generated rulebook of
+      # opencharly/action-review, so the gate reviews with the rulebook that repository
+      # merged, at the same keeper-pinnable ref as its config. It is exported as
+      # AI_REVIEW_PROMPT, which REPLACES the engine's generic embedded prompt wholesale
+      # (the engine reads envStr("AI_REVIEW_PROMPT", embeddedPrompt)), so a missing
+      # rulebook would not fail: the review would silently run on the generic prompt,
+      # which still returns a plausible PASS/BLOCK. The two asserts make that LOUD:
+      # an empty or missing file, and a file that is not this project's rulebook (the
+      # generic prompt names no project). No later step sets AI_REVIEW_PROMPT itself:
+      # a step-level `env:` entry would override this export.
+      - name: Load the org rulebook
+        run: |
+          f=runner-config/rulebook/rulebook.md
+          if [ ! -s "$f" ]; then
+            echo "::error::the org rulebook is NOT in force — $f is missing or EMPTY in opencharly/action-review at ${REVIEW_CONFIG_REF:-main}, so the review would run on the engine's GENERIC prompt instead of the project's."
+            exit 1
+          fi
+          prompt=$(cat "$f")
+          case "$prompt" in
+            *OpenCharly*) ;;
+            *)
+              echo "::error::$f is not this project's rulebook (it does not name the project). The engine's generic fallback prompt names no project, so the wrong prompt would be in force."
+              exit 1
+              ;;
+          esac
+          delim="rulebook_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          while printf '%s' "$prompt" | grep -qF "$delim"; do
+            delim="rulebook_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          done
+          { echo "AI_REVIEW_PROMPT<<$delim"; printf '%s\n' "$prompt"; echo "$delim"; } >> "$GITHUB_ENV"
+          echo "rulebook=$f bytes=$(wc -c < "$f") ref=$(git -C runner-config rev-parse HEAD)"
+        env:
+          REVIEW_CONFIG_REF: ${{ vars.REVIEW_CONFIG_REF }}
 
       - name: "Ensure charly (the resolved release's binary and plugin bundle, digest-verified)"
         id: ensure-charly
@@ -830,9 +827,8 @@ jobs:
           AI_REVIEW_STOP: ${{ vars.AI_REVIEW_STOP || '' }}
           AI_REVIEW_CONTEXT_TOKENS: ${{ vars.AI_REVIEW_CONTEXT_TOKENS || '' }}
           AI_REVIEW_CONTEXT_MARGIN: ${{ vars.AI_REVIEW_CONTEXT_MARGIN || '' }}
-          AI_REVIEW_PROMPT: ${{ vars.AI_REVIEW_PROMPT }}
           # KEEPER SET — the configured, account-gated sign-off control. The
-          # review rulebook (AI_REVIEW_PROMPT) declares the project's keeper set
+          # review rulebook (AI_REVIEW_PROMPT, from `Load the org rulebook`) declares the project's keeper set
           # as CONFIGURATION (the env `AI_REVIEW_MAINTAINER`), NOT as PR content a
           # change asserts for itself: the rulebook's "Keeper sign-off" section
           # names `AI_REVIEW_MAINTAINER` as the set for this run. The org variable of
