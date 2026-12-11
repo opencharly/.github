@@ -29,8 +29,10 @@ permissions:
 jobs:
   go:
     # The org's self-hosted fleet. `vars.CI_RUNNER_LABEL` is the org's single label
-    # variable, so a fleet rename is one variable change.
-    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    # variable, so a fleet rename is one variable change. A FORK PR runs untrusted code and
+    # never lands on the fleet: the runners are long-lived and keep state between jobs, so a
+    # fork's code would execute on them. In a called workflow `github.event` is the caller's.
+    runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'opencharly-ubuntu') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24

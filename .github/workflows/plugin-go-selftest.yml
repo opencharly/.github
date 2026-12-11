@@ -39,6 +39,8 @@ jobs:
         with:
           go-version-file: .github/selftest/linkfail/go.mod
           cache: false
+      - name: a fork pull request is kept off the fleet
+        run: grep -qF "head.repo.fork == true) && 'ubuntu-latest'" .github/workflows/plugin-go.yml
       - name: a link-only failure is caught by go build
         run: |
           cd .github/selftest/linkfail
