@@ -45,6 +45,11 @@ jobs:
       - name: the gate declares a module proxy that falls through
         run: |
           grep -qxF '      GOPROXY: https://proxy.golang.org|direct' .github/workflows/plugin-go.yml
+      - name: the gate links every package and runs its tests uncached
+        run: |
+          grep -qxF '        run: go build ./...' .github/workflows/plugin-go.yml
+          grep -qxF '        run: go test -count=1 ./...' .github/workflows/plugin-go.yml
+          grep -qxF '        run: go test -race -count=1 ./...' .github/workflows/plugin-go.yml
       - name: a link-only failure is caught by go build
         run: |
           cd .github/selftest/linkfail
