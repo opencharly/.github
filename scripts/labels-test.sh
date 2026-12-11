@@ -185,6 +185,8 @@ capture shards --size 5 --repos repo2
 [[ $RC -eq 0 && "$OUT" == '["repo2"]' ]] || fail "shards must honour the allow-list (rc=$RC): $OUT"
 capture shards --size 0
 [[ $RC -ne 0 ]] || fail "shards --size 0 must be refused: $OUT"
+capture shards --size 2 --repos
+[[ $RC -ne 0 ]] && grep -q -- '--repos needs a value' <<<"$OUT" || fail "shards --repos with no value must name the flag (rc=$RC): $OUT"
 echo "ok   shards cuts the selected repos into lists of at most N"
 
 # 4. a permission refusal aborts with the required permission.

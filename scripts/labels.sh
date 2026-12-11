@@ -326,11 +326,11 @@ strip_axis_answers() {
 # token per list, so a sync's length never exceeds one token's life.
 # ---------------------------------------------------------------------------
 cmd_shards() {
-  local size="" allow="" rows
+  local size="" allow="" rows flag
   while (($#)); do
     case "$1" in
       --size)  shift; [[ $# -gt 0 ]] || die "--size needs a value"; size="$1" ;;
-      --repo|--repos) shift; [[ $# -gt 0 ]] || die "$1 needs a value"; allow+=" $1" ;;
+      --repo|--repos) flag="$1"; shift; [[ $# -gt 0 ]] || die "$flag needs a value"; allow+=" $1" ;;
       *) die "shards: unknown flag '$1'" ;;
     esac
     shift
