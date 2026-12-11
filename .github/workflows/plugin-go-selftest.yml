@@ -29,6 +29,8 @@ jobs:
     # mode: a LINK-ONLY failure must be caught by go build (vet and test pass on the same
     # tree), and a stale cached PASS must be caught by -count=1.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    # Two tiny fixtures: a hung step must not hold a fleet runner for six hours.
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
