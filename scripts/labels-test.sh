@@ -118,7 +118,7 @@ case "$cmd" in
           37) printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'; exit 0 ;;
           *) body='Amend DESIGN.md to add the rule' ;;
         esac
-        if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\nBODY: b\n'
+        if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\n'; [[ "$*" == *"AUTHOR:"* ]] && printf 'AUTHOR: a\n'; printf 'BODY: b\n'
         elif [[ "${2:-}" == 10 ]]; then printf '{"title":"t","body":"%s","labels":["category:runtime","type:fix"]}\n' "$body"
         else printf '{"title":"t","body":"%s","labels":[]}\n' "$body"; fi
         exit 0 ;;
@@ -286,6 +286,7 @@ capture sample --n 2 --out "$STATE/sample.txt" --record --set T --revision v18
 grep -q '=== opencharly/repo1#11' "$STATE/sample.txt" || fail "sample must draw an unused id"
 grep -q '=== opencharly/repo1#12' "$STATE/sample.txt" || fail "sample must draw the second unused id"
 ! grep -q 'repo1#10' "$STATE/sample.txt" || fail "sample must exclude a used id"
+grep -q '^AUTHOR: a$' "$STATE/sample.txt" || fail "sample must carry each issue's author, which origin: is decided by"
 [[ "$(jq -r '.used | length' "$STATE/repo/labels/cold-reader-used.json")" -eq 3 ]] || fail "sample --record must append the ids to used"
 jq -e '.rounds[-1].set == "T" and .rounds[-1].revision == "v18"' "$STATE/repo/labels/cold-reader-used.json" >/dev/null || fail "sample --record must append the round"
 echo "ok   sample excludes used ids and records a disjoint round"
@@ -349,6 +350,8 @@ narr_last="$(grep -n '^    id: cited$' "$STATE/issue.yml" | cut -d: -f1)"
 axis_first="$(grep -n '^    id: category$' "$STATE/issue.yml" | cut -d: -f1)"
 [[ -n "$narr_last" && -n "$axis_first" && "$narr_last" -lt "$axis_first" ]] || fail "the label dropdowns must come after the narrative fields"
 grep -q '^        \*\*RCA claim:\*\*' "$STATE/issue.yml" || fail "the Spike field must be prefilled with the C2 block"
+grep -q 'at most one origin' "$STATE/issue.yml" || fail "an optional single-valued axis must read 'at most one': $(grep -m1 '^description:' "$STATE/issue.yml")"
+grep -q 'any number of hive' "$STATE/issue.yml" || fail "an optional multi-valued axis must read 'any number of'"
 grep -q '^        ## Labels (applied by the label audit)$' "$STATE/issue.yml" || fail "the form must head the label group"
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
 [[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
@@ -438,6 +441,19 @@ capture audit --repo repo1
 grep -q 'cross-axis value collision: decision' <<<"$OUT" || fail "the collision must be named: $OUT"
 cp "$STATE/taxonomy.before-collision" "$STATE/repo/labels/taxonomy.json"
 echo "ok   a bare value on two axes is refused"
+
+# 14a2. a pair of axes that declares shares_values_with may share a bare word; dropping the
+# declaration makes the same word a refused collision again.
+jq '[.axes[] | select(.shares_values_with)] | length' "$STATE/repo/labels/taxonomy.json" | grep -qx 1 \
+  || fail "the taxonomy must declare exactly one sharing axis"
+capture validate
+[[ $RC -eq 0 ]] || fail "a declared shared word (hive:podman beside requires:podman) must pass validate: $OUT"
+jq 'del(.axes[].shares_values_with)' "$STATE/taxonomy.before-collision" > "$STATE/repo/labels/taxonomy.json"
+capture validate
+[[ $RC -ne 0 ]] || fail "an undeclared shared word must be refused"
+grep -q 'cross-axis value collision: [a-z]* (axes: hive, requires)' <<<"$OUT" || fail "the undeclared collision must be named: $OUT"
+cp "$STATE/taxonomy.before-collision" "$STATE/repo/labels/taxonomy.json"
+echo "ok   a declared sharing passes; the same word undeclared is refused"
 
 # 14b. migrate renames in place when the old label is the only one.
 printf 'category:runtime\tD93F0B\tt\ntype:design\t5319E7\tt\nbug\td73a4a\tdefault\n' > "$STATE/labels_repo1"

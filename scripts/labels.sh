@@ -58,12 +58,16 @@ validate_spec() {
   dup="$(jq -r '.labels[].name' "$SPEC" | sort | uniq -d)"
   [[ -z "$dup" ]] || die "duplicate label name: $dup"
   # A bare value names exactly one axis. Without this gate a type value and a basis
-  # value could share a bare word, and a query on that word would be ambiguous.
+  # value could share a bare word, and a query on that word would be ambiguous. The one
+  # exception is a pair of axes that DECLARES it shares values (`shares_values_with`):
+  # both name the same closed word in two roles (hive:podman is the work, requires:podman
+  # the proof's host), and every query names the full axis:value.
   local collision
   collision="$(jq -r '
-    [.labels[] | {axis, value: (.name | split(":")[1])}]
+    ([.axes[] | .name as $a | (.shares_values_with // [])[] | [$a, .] | sort]) as $shared
+    | [.labels[] | {axis, value: (.name | split(":")[1])}]
     | group_by(.value)
-    | map(select((map(.axis) | unique | length) > 1))
+    | map(select((map(.axis) | unique) as $ax | ($ax | length) > 1 and (($ax | length) != 2 or ($shared | index([$ax]) == null))))
     | .[] | "\(.[0].value) (axes: \((map(.axis) | unique | join(", "))))"
   ' "$SPEC")"
   [[ -z "$collision" ]] || die "cross-axis value collision: $collision"
@@ -976,14 +980,15 @@ cmd_render() {
     shift
   done
   mkdir -p "$(dirname "$out")"
-  # The required axes read "one category, one type and one basis"; an optional multi axis
-  # is named separately so the form never claims exactly one.
+  # The required axes read "one category, one type and one basis"; an optional axis is named
+  # separately so the form never claims exactly one: "at most one" when it is single-valued,
+  # "any number of" when it is multi-valued.
   local axes_phrase optional_phrase labels_section
   axes_phrase="$(spec_axes | while IFS= read -r a; do
       [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == true ]] && printf 'one %s\n' "$a"
     done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   optional_phrase="$(spec_axes | while IFS= read -r a; do
-      [[ "$(jq -r --arg a "$a" '.axes[] | select(.name == $a) | .required' "$SPEC")" == false ]] && printf 'any number of %s\n' "$a"
+      jq -r --arg a "$a" '.axes[] | select(.name == $a and .required == false) | if .single then "at most one \(.name)" else "any number of \(.name)" end' "$SPEC"
     done | paste -sd ',' - | sed -E 's/,([^,]*)$/ and \1/; s/,/, /g')"
   labels_section="$(jq -r '.issue_form.labels_section' "$SPEC")"
   {
@@ -1236,8 +1241,10 @@ cmd_sample() {
   for item in "${selected[@]}"; do
     split_item "$item"
     printf '=== %s/%s#%s\n' "$ORG" "$ITEM_REPO" "$ITEM_NUM" >> "$fixture"
-    gh_call one issue view "$ITEM_NUM" -R "$ORG/$ITEM_REPO" --json number,title,body,url \
-      --jq '"TITLE: \(.title)\nURL: \(.url)\nBODY: \(.body[0:1400])"'; rc=$?
+    # The author and the body's end decide origin: (a bot or workflow account; a signature that
+    # closes the description), so the fixture carries both beside the opening of the body.
+    gh_call one issue view "$ITEM_NUM" -R "$ORG/$ITEM_REPO" --json number,title,body,url,author \
+      --jq '"TITLE: \(.title)\nURL: \(.url)\nAUTHOR: \(.author.login)\(if .author.is_bot then " (bot)" else "" end)\nBODY: \(.body[0:1400])\(if (.body | length) > 1400 then "\nBODY-END: …\(.body[-500:])" else "" end)"'; rc=$?
     if [[ $rc -ne 0 ]]; then
       handle_api_class sample "$ITEM_REPO" "$rc"; cls=$?
       rm -f "$fixture" "$used_tmp"

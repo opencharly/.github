@@ -10,10 +10,11 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   the exact evidence the fresh `pr-validator` validator needs: the change-class
   C11 gate + pasted output, whether the changed code path ran live (which caps
   the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 49
-  closed labels on four axes, exactly one `category:`, one `type:` and one
-  `basis:` per issue plus any number of optional `requires:` values, with no bare
-  value naming two axes, and the
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 156
+  closed labels on eight axes, exactly one `category:`, one `type:` and one
+  `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`, `design:` and
+  `origin:` axes, with no bare value naming two axes except on a pair of axes that
+  declares it shares values, and the
   sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
   tooling and its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
@@ -330,6 +331,10 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 | `type` | fix, repo, feat, decision, spec, docs, chore |
 | `basis` | rulebook, outdated, behavior, request, debt |
 | `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (14) |
+| `hive` | area: charly, verify, platform, deploy, services, desktop, ai, devtools; target: the 13 `#Distros` ids, the engines podman/docker/containerd, the VM backends libvirt/qemu/krun, the substrates pod/vm/kubernetes/local/kindcluster/kubevirt/firecracker |
+| `rule` | c0–c12, u1–u5, s1–s4, l1–l3 |
+| `design` | d-<area>, one per requirement area of `DESIGN.md` (43) |
+| `origin` | regression, block, automation, person, session |
 
 `requires` is the one **optional, multi-valued** axis: the test environment a fresh C11
 proof needs — hardware, substrate, container engine or VM backend, or a host distro. Absence
@@ -341,10 +346,22 @@ libvirt/qemu/krun (libkrun is spelled `krun`), and the closed `#DistroID` vocabu
 `distro-<id>`. A multi-valued axis takes every selected form answer: `audit --apply` adds
 all of them in one edit, and `apply --replace-axis` refuses it.
 
+Four more axes are optional, so no tool requires them; the rulebook decides when a value is
+owed. `hive` (multi-valued) names the hives the work belongs to: one area hive, read from the
+org map's section of the repository the remedy lands in, plus any distro, backend or substrate
+hive the work is specific to, in the shipped schema's own words (the hive model is the
+umbrella's `HIVE.md`). `rule` (multi-valued) names the rulebook ids the evidence says are
+violated or whose obligation the remedy changes; `design` (multi-valued) names the `DESIGN.md`
+areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
+states an optional single-valued axis as "at most one".
+
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
 the issue is measured against — so a label combination such as `basis:behavior type:fix` or
 `basis:outdated` is an exact, queryable work order. The bare value sets are disjoint: no
-value names two axes. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
+value names two axes, except on a pair of axes that declares `shares_values_with`. `hive`
+declares it for `requires`, because both name the same closed schema word in two roles —
+`hive:podman` is the work, `requires:podman` the proof's host — and every query names the
+full `axis:value`. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
 amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id stays
 in the cited field. The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
@@ -361,7 +378,8 @@ no per-repo label config is needed.
 render, verify-close, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
-enforces the cross-axis uniqueness of bare values and the renames[] contract.
+enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
+renames[] contract.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default);
 `.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
 forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`

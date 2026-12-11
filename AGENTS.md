@@ -17,9 +17,10 @@ Canonical files:
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
   reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
-  org-wide issue-label taxonomy: four closed axes, exactly one `category:`, one
-  `type:` and one `basis:` per issue plus any number of optional `requires:` values,
-  no fallback value, and no bare value naming two axes. The axes are declared in
+  org-wide issue-label taxonomy: eight closed axes, exactly one `category:`, one
+  `type:` and one `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`,
+  `design:` and `origin:` axes, no fallback value, and no bare value naming two axes
+  except on a pair of axes that declares `shares_values_with` (`hive` with `requires`). The axes are declared in
   `taxonomy.json`; sync, audit, form application and render iterate them, and only the
   per-axis proposals, `verify-close`'s type map and the `audit --json` field names name an axis. The rules are generic (no repository names,
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
@@ -149,7 +150,8 @@ Canonical files:
   sync (dry-run and apply), the quota and permission classes, audit findings, the
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
   retire dry-run, render, verify-close, the decision/request classification, the
-  cross-axis uniqueness refusal, migrate rename/backfill/dry-run/idempotence, the
+  cross-axis uniqueness refusal and its declared-sharing exception, the "at most one"
+  form text of an optional single-valued axis, migrate rename/backfill/dry-run/idempotence, the
   retired-axis audit, the optional multi-valued requires apply (many values allowed,
   every selected value applied, --replace-axis refused), and the form-answer strip (an
   applied answer leaves the body, a fenced heading and the session footer survive, a

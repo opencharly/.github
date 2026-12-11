@@ -1,12 +1,12 @@
 name: Issue
-description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly one category, one type and one basis, and optionally any number of requires.
+description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly one category, one type and one basis, and optionally any number of requires, any number of hive, any number of rule, any number of design and at most one origin.
 title: "[issue] "
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly one category, one type and one basis. It may also carry any number of requires. There is no fallback: if the evidence does not decide, improve the issue or split it.
+        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly one category, one type and one basis. It may also carry any number of requires, any number of hive, any number of rule, any number of design and at most one origin. There is no fallback: if the evidence does not decide, improve the issue or split it.
   - type: textarea
     id: problem
     attributes:
@@ -169,5 +169,147 @@ body:
         - requires:distro-rhel
         - requires:distro-rocky
         - requires:distro-ubuntu
+    validations:
+      required: false
+  - type: dropdown
+    id: hive
+    attributes:
+      label: Hive
+      description: The hives the work belongs to: one area hive, plus any distro, backend or substrate hive it is specific to.
+      multiple: true
+      options:
+        - hive:charly
+        - hive:verify
+        - hive:platform
+        - hive:deploy
+        - hive:services
+        - hive:desktop
+        - hive:ai
+        - hive:devtools
+        - hive:fedora
+        - hive:rhel
+        - hive:centos
+        - hive:rocky
+        - hive:almalinux
+        - hive:debian
+        - hive:ubuntu
+        - hive:arch
+        - hive:archarm
+        - hive:manjaro
+        - hive:endeavouros
+        - hive:cachyos
+        - hive:omarchy
+        - hive:podman
+        - hive:docker
+        - hive:containerd
+        - hive:libvirt
+        - hive:qemu
+        - hive:krun
+        - hive:pod
+        - hive:vm
+        - hive:kubernetes
+        - hive:local
+        - hive:kindcluster
+        - hive:kubevirt
+        - hive:firecracker
+    validations:
+      required: false
+  - type: dropdown
+    id: rule
+    attributes:
+      label: Rule
+      description: Rulebook ids the evidence says are violated, or whose obligation the remedy changes; optional.
+      multiple: true
+      options:
+        - rule:c0
+        - rule:c1
+        - rule:c2
+        - rule:c3
+        - rule:c4
+        - rule:c5
+        - rule:c6
+        - rule:c7
+        - rule:c8
+        - rule:c9
+        - rule:c10
+        - rule:c11
+        - rule:c12
+        - rule:u1
+        - rule:u2
+        - rule:u3
+        - rule:u4
+        - rule:u5
+        - rule:s1
+        - rule:s2
+        - rule:s3
+        - rule:s4
+        - rule:l1
+        - rule:l2
+        - rule:l3
+    validations:
+      required: false
+  - type: dropdown
+    id: design
+    attributes:
+      label: Design
+      description: DESIGN areas the issue names as its subject; optional.
+      multiple: true
+      options:
+        - design:d-api
+        - design:d-audit
+        - design:d-candy
+        - design:d-cap
+        - design:d-capture
+        - design:d-chk
+        - design:d-cli
+        - design:d-code
+        - design:d-conc
+        - design:d-core
+        - design:d-def
+        - design:d-dep
+        - design:d-doc
+        - design:d-drv
+        - design:d-flow
+        - design:d-form
+        - design:d-gen
+        - design:d-hw
+        - design:d-ir
+        - design:d-kind
+        - design:d-law
+        - design:d-load
+        - design:d-mod
+        - design:d-name
+        - design:d-nest
+        - design:d-pat
+        - design:d-plug
+        - design:d-proto
+        - design:d-pub
+        - design:d-pull
+        - design:d-ref
+        - design:d-repo
+        - design:d-role
+        - design:d-sch
+        - design:d-sdk
+        - design:d-sec
+        - design:d-spec
+        - design:d-src
+        - design:d-store
+        - design:d-val
+        - design:d-venue
+        - design:d-verb
+        - design:d-vol
+    validations:
+      required: false
+  - type: dropdown
+    id: origin
+    attributes:
+      label: Origin
+      description: How the issue came to be filed; at most one.
+      options:
+        - origin:regression
+        - origin:block
+        - origin:automation
+        - origin:person
+        - origin:session
     validations:
       required: false
