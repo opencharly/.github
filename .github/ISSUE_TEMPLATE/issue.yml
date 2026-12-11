@@ -304,7 +304,7 @@ body:
     id: origin
     attributes:
       label: Origin
-      description: How the issue came to be filed; at most one.
+      description: How the issue came to be filed; at most one, set at filing.
       options:
         - origin:regression
         - origin:block

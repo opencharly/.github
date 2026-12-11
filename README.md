@@ -347,11 +347,13 @@ libvirt/qemu/krun (libkrun is spelled `krun`), and the closed `#DistroID` vocabu
 all of them in one edit, and `apply --replace-axis` refuses it.
 
 Four more axes are optional, so no tool requires them; the rulebook decides when a value is
-owed. `hive` (multi-valued) names the hives the work belongs to: one area hive, read from the
-org map's section of the repository the remedy lands in, plus any distro, backend or substrate
-hive the work is specific to, in the shipped schema's own words (the hive model is the
-umbrella's `HIVE.md`). `rule` (multi-valued) names the rulebook ids the evidence says are
-violated or whose obligation the remedy changes; `design` (multi-valued) names the `DESIGN.md`
+owed. A value that depends on the remedy is decided twice: at filing from the issue alone, and
+again by whoever posts the issue's `PLAN`, from the remedy it names. `hive` (multi-valued) names the hives the work
+belongs to: one area hive, read from the org map's section of the issue's repository at filing
+and of the remedy's repository from the `PLAN` on, plus any distro, backend or substrate hive the
+work is specific to, in the shipped schema's own words (the hive model is the umbrella's
+`HIVE.md`). `rule` (multi-valued) names the rulebook ids the issue names as violated, and from
+the `PLAN` on those whose obligation the remedy changes; `design` (multi-valued) names the `DESIGN.md`
 areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
 states an optional single-valued axis as "at most one".
 
