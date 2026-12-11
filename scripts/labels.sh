@@ -485,7 +485,8 @@ cmd_audit() {
             if [[ $n -eq 0 ]]; then
               v="$(form_value "$body" "$(axis_heading "$ax")")"
               if [[ -n "$v" ]] && valid_axis_value "$ax" "$v"; then
-                gh_call out2 issue edit "$number" -R "$ORG/$repo" --add-label "$v"; rc=$?
+                # REST, as cmd_apply: `gh issue edit` goes through GraphQL and its shared quota.
+                gh_call out2 api -X POST "repos/$ORG/$repo/issues/$number/labels" -f "labels[]=$v"; rc=$?
                 case $rc in
                   0) axl+=("$v"); n=1; applied=$((applied + 1)); applied_here=$((applied_here + 1)) ;;
                   5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
@@ -502,10 +503,10 @@ cmd_audit() {
               local seen=0
               for l in "${axl[@]}" "${add_values[@]}"; do [[ "$l" == "$v" ]] && seen=1; done
               [[ $seen -eq 1 ]] && continue
-              adds+=(--add-label "$v"); add_values+=("$v")
+              adds+=(-f "labels[]=$v"); add_values+=("$v")
             done < <(form_values "$body" "$(axis_heading "$ax")")
             if [[ ${#adds[@]} -gt 0 ]]; then
-              gh_call out2 issue edit "$number" -R "$ORG/$repo" "${adds[@]}"; rc=$?
+              gh_call out2 api -X POST "repos/$ORG/$repo/issues/$number/labels" "${adds[@]}"; rc=$?
               case $rc in
                 0) for v in "${add_values[@]}"; do axl+=("$v"); n=$((n + 1)); applied=$((applied + 1)); applied_here=$((applied_here + 1)); done ;;
                 5) die "audit: permission denied at $repo#$number — the token needs issues: write" ;;
