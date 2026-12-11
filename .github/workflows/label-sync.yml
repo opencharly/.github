@@ -3,6 +3,13 @@ name: label-sync
 # Create/update the org-wide issue-label taxonomy in every non-archived repo.
 # The default is a DRY RUN; `apply` writes. The App token carries issues: write.
 # The labels come from labels/taxonomy.json; there is no fallback value.
+#
+# The repos are cut into shards of SHARD_SIZE, and each shard is one job with its own token.
+# An App installation token lives one hour, and a label create costs about 0.6 s, so one
+# shard creating the whole taxonomy (156 labels) in 20 repos takes about 31 minutes: inside
+# the token's hour and the job's timeout. The shards run one at a time (max-parallel: 1)
+# because they draw on the App installation's hourly quota, which the review and auto-merge
+# jobs share. A shard that fails is re-run on its own: the sync is idempotent.
 
 on:
   workflow_dispatch:
@@ -22,9 +29,49 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - name: Create bot token (charly-auto-merge App)
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # This token lists every repository of the org, so it is org-wide.
+          # jactionlint ignore=github-app
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+
+      - name: Cut the selected repos into shards
+        id: shards
+        env:
+          # Inputs travel through the ENVIRONMENT, never interpolated into `run:`.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPOS: ${{ inputs.repos }}
+          SHARD_SIZE: "20"
+        run: |
+          set -euo pipefail
+          args=(shards --size "$SHARD_SIZE")
+          if [ -n "$REPOS" ]; then args+=(--repos "$REPOS"); fi
+          shards="$(bash scripts/labels.sh "${args[@]}")"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          jq -r 'to_entries[] | "shard \(.key): \(.value | split(" ") | length) repos"' <<<"$shards"
+
   sync:
+    needs: plan
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        repos: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - name: Create bot token (charly-auto-merge App)
         id: app
@@ -46,11 +93,10 @@ jobs:
           # Inputs travel through the ENVIRONMENT, never interpolated into `run:`.
           GH_TOKEN: ${{ steps.app.outputs.token }}
           MODE: ${{ inputs.mode }}
-          REPOS: ${{ inputs.repos }}
+          REPOS: ${{ matrix.repos }}
         run: |
           set -euo pipefail
-          args=(sync)
-          if [ -n "$REPOS" ]; then args+=(--repos "$REPOS"); fi
+          args=(sync --repos "$REPOS")
           if [ "$MODE" = "apply" ]; then
             bash scripts/labels.sh "${args[@]}"
           else

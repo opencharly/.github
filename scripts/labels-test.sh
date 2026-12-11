@@ -47,8 +47,9 @@ case "$cmd" in
       orgs/opencharly/repos*)
         printf 'repo1\tfalse\tfalse\tmain\nrepo2\tfalse\tfalse\tmain\narchived\ttrue\tfalse\tmain\n' ;;
       orgs/opencharly)
-        printf '{"public_repos":3,"total_private_repos":0}' ;;
+        printf '{"public_repos":3,"total_private_repos":0}' | jq -r "${jqexpr:-.}" ;;
       repos/opencharly/repo1/labels*)
+        if [[ -f "$S/dead_token" ]]; then echo 'HTTP 401: Bad credentials (https://api.github.com/repos/opencharly/repo1/labels)' >&2; exit 1; fi
         if [[ -f "$S/labels_repo1" ]]; then
           if [[ "$jqexpr" == '.[].name' ]]; then cut -f1 "$S/labels_repo1"; else cat "$S/labels_repo1"; fi
         else printf 'category:runtime\tD93F0B\tThe charly host, loader/provider framework, cross-cutting contract, or host capability.\ntype:fix\tB60205\tstale description\nbug\td73a4a\tdefault\n'; fi ;;
@@ -164,6 +165,29 @@ capture sync --repo repo1,repo2
 grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the quota class must be named: $OUT"
 grep -q 'NOT EVALUATED' <<<"$OUT" || fail "the unevaluated set must be printed: $OUT"
 echo "ok   a quota refusal stops the sweep and names the unevaluated set"
+
+# 3b. a refused token ends the run at the first refusal: no later repo is called.
+: > "$STATE/dead_token"; : > "$STATE/calls"
+capture sync --repo repo1,repo2
+[[ $RC -ne 0 ]] || fail "a refused token must exit non-zero"
+grep -q 'the token was refused (HTTP 401)' <<<"$OUT" || fail "the refused-token class must be named: $OUT"
+! grep -q 'labels unreadable' <<<"$OUT" || fail "a refused token is not an unreadable repo: $OUT"
+! grep -q 'repo2' "$STATE/calls" || fail "a refused token must stop before the next repo: $(cat "$STATE/calls")"
+rm -f "$STATE/dead_token"
+echo "ok   a refused token ends the sync at the first refusal"
+
+# 3c. shards cuts the non-archived repos, in sync's order, into JSON lists of at most N.
+capture shards --size 1
+[[ $RC -eq 0 && "$OUT" == '["repo1","repo2"]' ]] || fail "shards --size 1 must list each repo alone (rc=$RC): $OUT"
+capture shards --size 2
+[[ $RC -eq 0 && "$OUT" == '["repo1 repo2"]' ]] || fail "shards --size 2 must put both repos in one shard (rc=$RC): $OUT"
+capture shards --size 5 --repos repo2
+[[ $RC -eq 0 && "$OUT" == '["repo2"]' ]] || fail "shards must honour the allow-list (rc=$RC): $OUT"
+capture shards --size 0
+[[ $RC -ne 0 ]] || fail "shards --size 0 must be refused: $OUT"
+capture shards --size 2 --repos
+[[ $RC -ne 0 ]] && grep -q -- '--repos needs a value' <<<"$OUT" || fail "shards --repos with no value must name the flag (rc=$RC): $OUT"
+echo "ok   shards cuts the selected repos into lists of at most N"
 
 # 4. a permission refusal aborts with the required permission.
 rm -f "$STATE/quota"; : > "$STATE/perm"
@@ -647,4 +671,4 @@ capture audit --issue opencharly/repo1#19 --apply
 echo "ok   an invalid axis answer is never stripped"
 rm -f "$STATE/form_body_19" "$STATE/form_body_orig" "$STATE/form_labels_19" "$STATE/patched" "$STATE/patched_body"
 
-echo "PASS: the label taxonomy tool syncs, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
+echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
