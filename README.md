@@ -336,7 +336,7 @@ non-archived repo; the taxonomy is generic (no repo or product names), and there
 | `design` | d-<area>, one per requirement area of `DESIGN.md` (43) |
 | `origin` | regression, block, automation, person, session |
 
-`requires` is the one **optional, multi-valued** axis: the test environment a fresh C11
+`requires` is one of the **optional, multi-valued** axes: the test environment a fresh C11
 proof needs — hardware, substrate, container engine or VM backend, or a host distro. Absence
 declares no special environment; `requires:none` is an explicit "checked, needs nothing"
 value and is never mandatory. Its values are the shipped schema's own words: `gpu`
