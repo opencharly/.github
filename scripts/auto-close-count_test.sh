@@ -6,7 +6,11 @@
 # coverage EXTRACTS the shipped `script:` text (the same discipline arm-enable_test.sh
 # uses) and runs THAT under node with mocked `github`/`context`/`core`.
 #
-# WHAT IT PINS. `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
+# WHAT IT PINS. A gate comment counts by its form — HOP's `## BLOCK` / `## RCA` from
+# `pr-validator`, or the pre-HOP `## Review — BLOCK` / `## validator INCONCLUSIVE` heading —
+# once each, and only from the gate's account; its `## ASK` notices count as neither. The
+# notice it posts is HOP's `## ASK` to the author its verdicts name, else the opening account.
+# `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
 # `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` is an INDEPENDENT bound on engine/EVAL
 # INCONCLUSIVE alone. A clear INFRA INCONCLUSIVE counts toward NEITHER, and `0` on
 # either variable disables that bound. The last case is a NEGATIVE CONTROL:
@@ -91,7 +95,7 @@ fail() { echo "  FAIL  $*" >&2; fails=$((fails + 1)); }
 run_case() {
   local name="$1" script="$2" comments="$3" threshold="$4" inconc="$5" verdict="$6" infra="$7"
   printf '%s' "$comments" >"$STATE/comments-$name.json"
-  PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" \
+  PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" AUTHOR="${AUTHOR-sync-client}" \
     VERDICT="$verdict" THIS_INFRA="$infra" \
     node "$STATE/harness.mjs" "$script" "$STATE/comments-$name.json"
 }
@@ -151,6 +155,51 @@ check "inconclusive-off" \
   "$(run_case ioff "$STATE/auto-close.js" "[$eval_comment,$eval_comment,$eval_comment,$eval_comment,$eval_comment]" 20 0 INCONCLUSIVE false)" \
   no "-"
 
+# HOP's forms. A HOP verdict carries the review's own `## Review — BLOCK` heading in its body,
+# so (8) also pins that it counts ONCE: five of them reach the bound of 5, and ten would not
+# be needed.
+hop_block='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\n## Review — BLOCK\n\nVerdict: BLOCK\n"}'
+hop_eval='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: eval (counts)\n"}'
+hop_infra='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: infra (does not count)\n"}'
+hop_ask='{"login":"github-actions[bot]","body":"## ASK\n\nFrom: pr-validator\nTo: keeper\n\nAuto-merge was NOT armed\n"}'
+forged_block='{"login":"someone","body":"## BLOCK\n\nFrom: pr-validator\nTo: x\n\nVerdict: BLOCK\n"}'
+
+# (8) five HOP BLOCKs close at the BLOCK bound, and the notice is HOP's ASK to the author
+# the verdicts name.
+check "hop-block-bound" \
+  "$(run_case hb "$STATE/auto-close.js" "[$hop_block,$hop_block,$hop_block,$hop_block,$hop_block]" 5 0 BLOCK false)" \
+  yes $'## ASK\n\nFrom: pr-validator\nTo: sync-client\n'
+
+# (9) four HOP BLOCKs do not reach 5: each counts once, not twice.
+check "hop-block-once" \
+  "$(run_case hb4 "$STATE/auto-close.js" "[$hop_block,$hop_block,$hop_block,$hop_block]" 5 0 BLOCK false)" \
+  no "-"
+
+# (10) four HOP eval RCAs + this eval run reach the INCONCLUSIVE bound; HOP infra RCAs do not.
+check "hop-rca-eval" \
+  "$(run_case hre "$STATE/auto-close.js" "[$hop_eval,$hop_eval,$hop_eval,$hop_eval]" 20 5 INCONCLUSIVE false)" \
+  yes "AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=5"
+check "hop-rca-infra" \
+  "$(run_case hri "$STATE/auto-close.js" "[$hop_infra,$hop_infra,$hop_infra,$hop_infra]" 20 5 INCONCLUSIVE false)" \
+  no "-"
+
+# (11) the gate's ASK notices and a BLOCK posted by another account count as nothing.
+check "ask-and-forged-uncounted" \
+  "$(run_case af "$STATE/auto-close.js" "[$hop_ask,$hop_ask,$hop_ask,$forged_block,$forged_block]" 2 0 BLOCK false)" \
+  no "-"
+
+# (12) the notice goes To: the author the workflow resolved; with none, the step refuses
+# rather than address nobody.
+check "to-resolved-author" \
+  "$(AUTHOR=other-session run_case to "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
+  yes $'To: other-session\n'
+if out="$(AUTHOR= run_case none "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
+   && printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert "no author" in (d.get("threw") or ""), d; assert d["closed"] is False, d'; then
+  echo "  PASS  no-author-refused"
+else
+  fail "no-author-refused: a notice with no author must be refused; got $out"
+fi
+
 # (7) NEGATIVE CONTROL: without the INCONCLUSIVE trigger the same case must NOT close.
 check "negative-control" \
   "$(run_case nc "$STATE/auto-close-no-inconclusive.js" "$four_eval" 20 5 INCONCLUSIVE false)" \
@@ -160,4 +209,4 @@ if [ "$fails" -ne 0 ]; then
   echo "auto-close-count self-test: $fails finding(s)" >&2
   exit 1
 fi
-echo "auto-close-count self-test: OK (two independent bounds; infra excluded; 0 disables; the control fires)"
+echo "auto-close-count self-test: OK (two independent bounds; infra excluded; 0 disables; HOP and pre-HOP forms each count once; the notice is HOP's ASK; the control fires)"

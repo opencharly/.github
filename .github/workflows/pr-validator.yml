@@ -213,6 +213,8 @@ jobs:
     outputs:
       verdict: ${{ steps.parse.outputs.verdict }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
+      # The slug the engine's verdict is addressed `To:` — the author the gate's notices address.
+      author: ${{ steps.author.outputs.slug }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     # FAIL-HARD wall clock (opencharly/opencharly#199 RCA, 2026-09-12): without
     # this, a provider-unanswered review burns the full plugin-review attempt
@@ -765,10 +767,11 @@ jobs:
           # must not take the whole org gate down.
           CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
 
-      # THE DESIGN REFERENCE — the canonical DESIGN.md from the UMBRELLA at `main`,
-      # never the PR head. It is a REFERENCE INPUT to the review, not instructions: the
-      # PR cannot supply it, and the engine (AI_REVIEW_CONTEXT_FILES) appends it whole
-      # before the PR body, so C3 judges the diff against the requirement text. The
+      # THE DESIGN REFERENCE — the canonical DESIGN.md and HOP.md from the UMBRELLA at
+      # `main`, never the PR head. They are REFERENCE INPUTS to the review, not instructions:
+      # the PR cannot supply them, and the engine (AI_REVIEW_CONTEXT_FILES) appends each whole
+      # before the PR body, so C3 judges the diff against the requirement text and the
+      # messages, descriptions and verdicts are judged against the protocol they follow. The
       # engine prints an unconditional `context files=N reference_bytes=M`; the review
       # step refuses a verdict when the var was set and that line is absent.
       - name: Fetch the design reference
@@ -783,12 +786,15 @@ jobs:
           git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
           test -s design-src/DESIGN.md
           head -1 design-src/DESIGN.md | grep -q '^# DESIGN.md'
+          git -C design-src show HEAD:HOP.md > design-src/HOP.md
+          test -s design-src/HOP.md
+          head -1 design-src/HOP.md | grep -q '^# HOP: The Hive Optimization Protocol'
           # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
           # merged design — a PR head is a branch commit, never `main`. No head
           # comparison is needed (and a cross-repository commit comparison would be
           # dead code). The sha is printed so the run's evidence names the design.
-          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md)"
-          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md" >> "$GITHUB_ENV"
+          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md) hop_bytes=$(wc -c < design-src/HOP.md)"
+          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md,$GITHUB_WORKSPACE/design-src/HOP.md" >> "$GITHUB_ENV"
 
       - name: Run the review engine (assemble context, verdict)
         id: review
@@ -1087,6 +1093,30 @@ jobs:
             fi
           fi
 
+      # THE AUTHOR the gate's own messages address. The engine's verdict is addressed `To:` the
+      # author it derived from the description, and it writes that slug as its `author` output;
+      # a run where the engine did not run addresses the opening account, as a slug. One step
+      # resolves it, so every notice this workflow writes addresses the same author.
+      - name: Resolve the author the gate addresses
+        id: author
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          ENGINE_AUTHOR: ${{ steps.review.outputs.author }}
+        run: |
+          slug="${ENGINE_AUTHOR:-}"
+          if [ -z "$slug" ]; then
+            login=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.user.login')
+            slug=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+          fi
+          if [ -z "$slug" ]; then
+            echo "::error::the pull request's author could not be resolved — the gate's messages would have no addressee"
+            exit 1
+          fi
+          echo "author=$slug"
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+
       # Second fail-closed layer (T3/T4): even if a verdict survived in
       # review.txt, a non-zero review exit may only yield BLOCK — anything else
       # this step finds is classified INCONCLUSIVE, never PASS.
@@ -1188,6 +1218,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           REPO: ${{ github.repository }}
           VERDICT: ${{ steps.parse.outputs.verdict }}
+          AUTHOR: ${{ steps.author.outputs.slug }}
           THIS_INFRA: ${{ steps.parse.outputs.inconclusive_infra }}
           THRESHOLD: ${{ vars.AI_REVIEW_AUTO_CLOSE_AFTER || '5' }}
           INCONCLUSIVE_THRESHOLD: ${{ vars.AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER || '5' }}
@@ -1208,9 +1239,30 @@ jobs:
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number, per_page: 100,
             });
-            const bodies = comments.filter(c => c.user.login === 'github-actions[bot]').map(c => c.body ?? '');
-            const blocks = bodies.filter(b => b.includes('## Review — BLOCK')).length;
-            const inconclusives = bodies.filter(b => b.includes('## validator INCONCLUSIVE'));
+            const gate = comments.filter(c => c.user.login === 'github-actions[bot]');
+            // A gate comment's class, by its form: HOP's `## BLOCK` or `## RCA` from
+            // `pr-validator`, or the gate's pre-HOP `## Review — BLOCK` / `## validator
+            // INCONCLUSIVE` heading. The gate's `## ASK` notices count as neither.
+            const hopOf = (b) => {
+              const lines = String(b ?? '').replace(/^\s+/, '').split('\n').map(l => l.trimEnd());
+              const at = lines.findIndex((l, i) => i > 0 && l !== '');
+              const fields = {};
+              for (const l of at < 0 ? [] : lines.slice(at)) {
+                if (l === '') break;
+                const m = /^(From): (.+)$/.exec(l);
+                if (m && !(m[1] in fields)) fields[m[1]] = m[2].trim();
+              }
+              return fields.From === 'pr-validator' ? { verb: lines[0].replace(/^## /, '') } : null;
+            };
+            const classOf = (b) => {
+              const hop = hopOf(b);
+              if (hop) return hop.verb === 'BLOCK' ? 'BLOCK' : hop.verb === 'RCA' ? 'INCONCLUSIVE' : '';
+              if (b.includes('## validator INCONCLUSIVE')) return 'INCONCLUSIVE';
+              return b.includes('## Review — BLOCK') ? 'BLOCK' : '';
+            };
+            const bodies = gate.map(c => c.body ?? '');
+            const blocks = bodies.filter(b => classOf(b) === 'BLOCK').length;
+            const inconclusives = bodies.filter(b => classOf(b) === 'INCONCLUSIVE');
             const infra = inconclusives.filter(b => b.includes('Verdict class: infra')).length;
             const thisInconclusive = process.env.VERDICT === 'INCONCLUSIVE';
             const thisInfra = thisInconclusive && process.env.THIS_INFRA === 'true';
@@ -1225,8 +1277,18 @@ jobs:
               byBlocks ? `AI_REVIEW_AUTO_CLOSE_AFTER=${threshold} (${counted} counting verdict(s): ${blocks} BLOCK + ${evalCount} eval INCONCLUSIVE)` : '',
               byInconclusive ? `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=${inconclusiveThreshold} (${evalCount} engine/eval INCONCLUSIVE)` : '',
             ].filter(Boolean).join(' and ');
+            // Addressed to the author the `Resolve the author the gate addresses` step names.
+            const to = process.env.AUTHOR;
+            if (!to) throw new Error('no author to address — the author step did not run');
             const body = [
-              `## Auto-closed: ${counted} counting verdict(s) on this thread — open a clean PR from scratch`,
+              '## ASK',
+              '',
+              'From: pr-validator',
+              `To: ${to}`,
+              'Harness: GitHub Actions',
+              `Session: ${process.env.GITHUB_RUN_ID}`,
+              '',
+              `**Auto-closed:** ${counted} counting verdict(s) on this thread — open a clean PR from scratch.`,
               '',
               `**Closed after** ${bound}.`,
               '',
@@ -1234,7 +1296,7 @@ jobs:
               '',
               '**The rule:** fix every BLOCK finding and resolve any engine condition, then open a clean pull request from a fresh branch and thread. Never push, re-run, or reopen this closed thread.',
               '',
-              'This is a policy action, not a code finding; the validator verdict on this run stands.',
+              'This is a policy action, not a code finding; the validator verdict on this run stands. Answer with an `ANSWER` that names the successor pull request.',
             ].join('\n');
             await github.rest.issues.createComment({ ...context.repo, issue_number, body });
             const { data: closed } = await github.rest.pulls.update({
@@ -1270,6 +1332,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          REVIEWED_HEAD: ${{ steps.pr.outputs.head_sha }}
           REPO: ${{ github.repository }}
           PROVIDER_UNANSWERED: ${{ steps.review.outputs.provider_unanswered }}
           PROVIDER_ERROR: ${{ steps.review.outputs.provider_error }}
@@ -1447,8 +1510,17 @@ jobs:
             # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
             thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
           fi
+          # The notice is HOP's `RCA` from `pr-validator` (the umbrella's HOP.md): no verdict was
+          # produced, and the body is the analysis. Its header names the head the run judged.
           {
-            echo '## validator INCONCLUSIVE — no review verdict was produced (not a BLOCK; no code finding)'
+            echo '## RCA'
+            echo
+            echo 'From: pr-validator'
+            if [ -n "${REVIEWED_HEAD:-}" ]; then echo "Head: $REVIEWED_HEAD"; fi
+            echo 'Harness: GitHub Actions'
+            echo "Session: $GITHUB_RUN_ID"
+            echo
+            echo '**validator INCONCLUSIVE** — no review verdict was produced (not a BLOCK; no code finding)'
             echo
             echo 'The gate could **not** obtain a review verdict on this run, so it produced **no code finding**. This is **not a BLOCK** and the PR is **not** being rejected — but the required check stays **RED on purpose**: unreviewed code must never merge.'
             echo
@@ -2295,9 +2367,15 @@ jobs:
           ARM_CLASS: ${{ steps.head-checks.outputs.class }}
           ENABLE_OUTCOME: ${{ steps.enable.outcome }}
           REVIEWED_HEAD: ${{ needs.validate.outputs.head_sha }}
+          AUTHOR: ${{ needs.validate.outputs.author }}
         with:
           script: |
-            const marker = '<!-- arm-unarmed-report -->';
+            // HOP's `ASK` from `pr-validator` (the umbrella's HOP.md): to the author, who acts on
+            // every class, and to the keeper too when arming itself failed. One message per head:
+            // a retried job updates its head's message, a new head gets a new one.
+            if (!process.env.AUTHOR) throw new Error('no author to address — the validate job named none');
+            const head = process.env.REVIEWED_HEAD || '(unknown head)';
+            const marker = `<!-- arm-unarmed-report ${head} -->`;
             const cls = process.env.ARM_CLASS || '';
             const remedies = {
               '0': 'the head was green but `Enable auto-merge` did not complete — see that step\'s log.',
@@ -2309,9 +2387,18 @@ jobs:
             const why = remedies[cls] || (process.env.ENABLE_OUTCOME === 'failure'
               ? '`Enable auto-merge` failed — see that step\'s log.'
               : 'this head was not armed — see the `arm` job log.');
+            const keeperToo = cls === '0' || (!remedies[cls] && process.env.ENABLE_OUTCOME === 'failure');
             const body = [
-              marker,
-              `**Auto-merge was NOT armed** for head \`${process.env.REVIEWED_HEAD || '(unknown head)'}\`.`,
+              '## ASK',
+              '',
+              'From: pr-validator',
+              `To: ${process.env.AUTHOR}`,
+              ...(keeperToo ? ['To: keeper'] : []),
+              ...(/^[0-9a-f]{40}$/.test(head) ? [`Head: ${head}`] : []),
+              'Harness: GitHub Actions',
+              `Session: ${process.env.GITHUB_RUN_ID}`,
+              '',
+              `**Auto-merge was NOT armed** for head \`${head}\`.`,
               '',
               `Class: \`${cls || 'n/a'}\` — ${why}`,
               '',
@@ -2319,8 +2406,7 @@ jobs:
               'pull request permanently `unstable` and block every later arming attempt',
               '(opencharly/.github#313). The `arm` job therefore reports success and this comment is its alarm.',
               '',
-              '_Agent: `kde-cstream` · Claude Code session `25c0bf9d-28ad-4716-bc1b-5ca2118cc942`_',
-              '_Assisted-by: Claude Code deepseek-v4.1-flash (analysed on a live system)_',
+              marker,
             ].join('\n');
             const { owner, repo } = context.repo;
             const issue_number = Number(process.env.PR_NUMBER);

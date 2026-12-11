@@ -3,16 +3,17 @@
 #
 # WHAT IS UNDER TEST. The reusable validator's `Fetch the design reference` step clones the
 # umbrella `opencharly/opencharly` at `main` (a PR head is a branch commit, never `main`, so
-# the design is always the merged design), extracts DESIGN.md, fails closed on an empty file,
-# and exports it through AI_REVIEW_CONTEXT_FILES. The step lives inside the reusable, which
+# the design is always the merged design), extracts DESIGN.md and HOP.md, fails closed on an
+# empty or misnamed file, and exports both through AI_REVIEW_CONTEXT_FILES. The step lives inside the reusable, which
 # runs in the CALLER's repository, so the coverage EXTRACTS the shipped step's `run:` text and
 # runs THAT against a stubbed `git`; the text under test IS the shipped text.
 #
 # WHAT IT PROVES (each case a DISCRIMINATION):
-#   * a normal fetch clones `--branch main` and exports AI_REVIEW_CONTEXT_FILES;
-#   * an empty DESIGN.md fails closed (nonzero).
-# The NEGATIVE CONTROL removes the `test -s` check and shows the empty case then passes —
-# so case 2 exercises the check, not something else.
+#   * a normal fetch clones `--branch main` and exports both files in AI_REVIEW_CONTEXT_FILES;
+#   * an empty DESIGN.md fails closed (nonzero);
+#   * an empty HOP.md fails closed (nonzero).
+# The NEGATIVE CONTROL removes the `test -s` and heading checks and shows the empty cases then
+# pass — so the refusals exercise the checks, not something else.
 #
 # usage: scripts/design-source_test.sh [--workflow <path>]
 set -euo pipefail
@@ -51,6 +52,9 @@ body
   exit 0
 fi
 if [ "${1:-}" = "-C" ] && [ "${3:-}" = "rev-parse" ]; then printf '%s\n' "${STUB_SHA:-designsha}"; exit 0; fi
+if [ "${1:-}" = "-C" ] && [ "${3:-}" = "show" ] && [ "${4:-}" = "HEAD:HOP.md" ]; then printf '%s' "${STUB_HOP-# HOP: The Hive Optimization Protocol
+body
+}"; exit 0; fi
 if [ "${1:-}" = "-C" ] && [ "${3:-}" = "show" ]; then printf '%s' "${STUB_BODY-# DESIGN.md
 body
 }"; exit 0; fi
@@ -58,18 +62,19 @@ exit 0
 GIT
 chmod +x "$STATE/bin/git"
 
-# run_case <script> <expect: zero|nonzero> <name> <body>
+# run_case <script> <expect: zero|nonzero> <name> <design body> [<HOP body>]
 run_case() {
-  local script="$1" want="$2" name="$3" body="$4" rc
+  local script="$1" want="$2" name="$3" body="$4" hop="${5-# HOP: The Hive Optimization Protocol
+body}" rc
   rm -rf "$STATE/work"; mkdir -p "$STATE/work"; : > "$STATE/env"; : > "$STATE/gitargs"
   rc=0
   ( cd "$STATE/work"
-    STUB_SHA="designsha" STUB_BODY="$body" GITARGS="$STATE/gitargs" \
+    STUB_SHA="designsha" STUB_BODY="$body" STUB_HOP="$hop" GITARGS="$STATE/gitargs" \
       GITHUB_WORKSPACE="$STATE/work" GITHUB_ENV="$STATE/env" \
       PATH="$STATE/bin:$PATH" bash -eo pipefail "$script" ) >"$STATE/out" 2>"$STATE/err" || rc=$?
   if [ "$want" = "zero" ]; then
     if [ "$rc" -ne 0 ]; then no "$name — expected exit 0, got $rc ($(tail -1 "$STATE/err"))"; return; fi
-    if ! grep -q "AI_REVIEW_CONTEXT_FILES=$STATE/work/design-src/DESIGN.md" "$STATE/env"; then
+    if ! grep -q "AI_REVIEW_CONTEXT_FILES=$STATE/work/design-src/DESIGN.md,$STATE/work/design-src/HOP.md" "$STATE/env"; then
       no "$name — AI_REVIEW_CONTEXT_FILES was not exported"; return
     fi
     if ! grep -q -- '--branch main' "$STATE/gitargs"; then no "$name — the clone did not use --branch main"; return; fi
@@ -83,13 +88,20 @@ run_case() {
 run_case "$step" zero    "a normal fetch clones --branch main and exports the reference path" "# DESIGN.md
 | D-CODE-1 | x |"
 run_case "$step" nonzero "an empty DESIGN.md fails closed" ""
+run_case "$step" nonzero "an empty HOP.md fails closed" "# DESIGN.md
+| D-CODE-1 | x |" ""
+run_case "$step" nonzero "a file that is not HOP.md fails closed" "# DESIGN.md
+| D-CODE-1 | x |" "# Something else"
 
 # NEGATIVE CONTROL — remove the empty/header checks; the empty case must then pass.
-sed -e '/test -s design-src\/DESIGN.md/d' -e '/head -1 design-src\/DESIGN.md | grep -q/d' "$step" > "$STATE/step-notest.sh"
+sed -e '/test -s design-src\/DESIGN.md/d' -e '/head -1 design-src\/DESIGN.md | grep -q/d' \
+    -e '/test -s design-src\/HOP.md/d' -e '/head -1 design-src\/HOP.md | grep -q/d' "$step" > "$STATE/step-notest.sh"
 if cmp -s "$step" "$STATE/step-notest.sh"; then
   no "negative control: the empty/header checks were not found (the test would be a tautology)"
 else
   run_case "$STATE/step-notest.sh" zero "negative control: without the empty/header checks the empty design is accepted" ""
+  run_case "$STATE/step-notest.sh" zero "negative control: without the empty/header checks the empty HOP.md is accepted" "# DESIGN.md
+| D-CODE-1 | x |" ""
 fi
 
 echo
