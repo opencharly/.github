@@ -142,6 +142,13 @@ run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed with an ex
 [ -s "$STATE/created" ] && { cat "$STATE/created" >&2; fail "an existing tag must not be re-created (add-only, idempotent)"; }
 echo "ok   an existing tag means no action"
 
+# 4b. the same, with the head's tag listed FIRST among more tags than a pipe buffers: a
+#     membership test that turns grep's early exit into a miss would re-tag a tagged head.
+reset fixture; { printf '%s\n' "$HEAD_SHA"; seq -f '%040.0f' 1 4000; } >"$STATE/tags_sha"
+run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed with an existing tag among many"; }
+[ -s "$STATE/created" ] && { cat "$STATE/created" >&2; fail "a tagged head must not be re-tagged when its tag list is large"; }
+echo "ok   an existing tag among many tags means no action"
+
 # 5. a repo with no caller is skipped
 reset fixture; touch "$STATE/no_caller"
 run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed for a caller-less repo"; }
@@ -267,4 +274,4 @@ echo "ok   a quota refusal at the ref read inside the 422 path is reported, not 
 
 
 
-echo "PASS: the backfill tags only what is untagged, in the right form, verifies every create by the ref itself, and names an exhausted quota once at every read AND at the create (16 properties)"
+echo "PASS: the backfill tags only what is untagged, in the right form, verifies every create by the ref itself, and names an exhausted quota once at every read AND at the create (17 properties)"
