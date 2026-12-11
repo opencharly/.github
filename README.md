@@ -6,10 +6,10 @@ copy inherits the files here — so a change lands **once**, not in every repo.
 
 ## What lives here
 
-- **`.github/PULL_REQUEST_TEMPLATE.md`** — the OpenCharly PR template. It elicits
-  the exact evidence the fresh `pr-validator` validator needs: the change-class
-  C11 gate + pasted output, whether the changed code path ran live (which caps
-  the attribution tier), and a full C0–C12 + pillars "state HOW / N/A" checklist.
+- **`.github/PULL_REQUEST_TEMPLATE.md`** — the OpenCharly PR template: HOP's
+  `## Issue`, `## Changes` and `## Verification`, then `## Rulebook compliance`,
+  `## Change classification` and `## Filed issues`. The validator judges the
+  description as text, so its evidence is the output pasted under `## Verification`.
 - **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 49
   closed labels on four axes, exactly one `category:`, one `type:` and one
   `basis:` per issue plus any number of optional `requires:` values, with no bare

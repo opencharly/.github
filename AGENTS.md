@@ -14,8 +14,9 @@ Canonical files:
   `validate / validate` check).
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
   org-wide CalVer tag at every merge commit.
-- `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template the validator
-  reads (change-class gate, pasted evidence, C0–C12 accounting, attribution).
+- `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: HOP's pull request
+  template (`## Issue`, `## Changes`, `## Verification`) plus the sections the rulebook's L1
+  names, ending with HOP's footer line and the author's trailer block.
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: four closed axes, exactly one `category:`, one
   `type:` and one `basis:` per issue plus any number of optional `requires:` values,
