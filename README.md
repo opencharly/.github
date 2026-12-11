@@ -241,7 +241,9 @@ opencharly/action-review@main — the validator spec's single config source, upd
 touching the workflow). The gate-mechanism version surface is the **latest published charly
 release**, resolved per run from the release API
 (`GET /repos/opencharly/charly/releases/latest`); every run logs `engine_source=latest` and
-the resolved tag. `vars.CHARLY_VERSION` is an **emergency override** only: set it
+the resolved tag. The engine binary is always that release's digest-verified asset, installed
+into the job's own directory; a charly installed on the runner is never run.
+`vars.CHARLY_VERSION` is an **emergency override** only: set it
 (repo-scoped, **never at org scope**) to the last-good tag when a release breaks validation,
 and the run announces `engine_source=override` with the latest tag beside it. An
 unresolvable latest release **fails loudly** (`exit 3`, the INCONCLUSIVE class) rather than

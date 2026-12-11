@@ -95,8 +95,8 @@
 # the release API; this comment names no version, because a literal here would drift
 # the moment a release is cut. `vars.CHARLY_VERSION` (or the `charly-version` input) is
 # an EMERGENCY OVERRIDE: when set it is used AND announced on every run; when empty the
-# latest release is used. ensure-charly replaces any on-PATH charly whose version
-# differs from the resolved tag, so the resolved engine always wins.
+# latest release is used. ensure-charly always installs that release's digest-verified
+# binary into the job's own directory; a charly installed on the runner is never run.
 #
 # This workflow retries NOTHING in-job (C5): a run that produced no verdict is a
 # class to REPORT, not a flake to paper over. The runner image stays
@@ -462,7 +462,7 @@ jobs:
           path: runner-config
           fetch-depth: 1
 
-      - name: "Ensure charly (action-review config repo; self-hosted image: no-op)"
+      - name: "Ensure charly (the resolved release's binary and plugin bundle, digest-verified)"
         id: ensure-charly
         # This step once hung indefinitely (opencharly/.github#178): it never returned,
         # so the job never concluded, so the check-run stayed in_progress and native
@@ -487,9 +487,10 @@ jobs:
           # every surface. Never set it at org scope.
           #
           # The engine and its plugins are ONE released unit (the behaviour lives in the
-          # WELDED plugin-review), so an on-PATH charly is used ONLY when its version EQUALS
-          # the resolved tag; otherwise the release is downloaded and PREPENDED to PATH, so
-          # the resolved engine always wins.
+          # WELDED plugin-review): both come from the release and are installed into this
+          # job's own directory, whose bin/ is PREPENDED to PATH. A charly installed on the
+          # runner is a host build — its freshness guard and plugin set are the runner's,
+          # not the release's — so it is never run.
           API="https://api.github.com/repos/opencharly/charly"
           OVERRIDE="${CHARLY_VERSION:-}"
           ENGINE_SOURCE="latest"
@@ -529,23 +530,6 @@ jobs:
             echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to review with any other engine. Re-run the gate."
             exit 0
           fi
-          WANT="${TAG#v}"   # the tag minus its leading 'v': v<CalVer> -> <CalVer>
-          # THE ENGINE AND ITS PLUGINS ARE ONE RELEASED UNIT. An on-PATH charly whose
-          # version equals the resolved tag is a valid BINARY, but its plugin set is not the
-          # release's: it may be absent (a dev/worktree build refuses the installed
-          # plugins) or stale, and the review step sets CHARLY_PLUGIN_ONLY, which
-          # forbids probing them. The bundle is therefore fetched on BOTH paths — only
-          # the 40 MB binary download is skipped on a version match.
-          ENGINE_ON_PATH=false
-          if command -v charly >/dev/null 2>&1; then
-            HAVE="$(charly version 2>/dev/null | grep -oE '[0-9]{4}\.[0-9]{3}\.[0-9]{4}' | head -1)"
-            if [ "$HAVE" = "$WANT" ]; then
-              echo "charly on PATH matches the resolved engine ($HAVE) — using it; fetching the release's plugin bundle"
-              ENGINE_ON_PATH=true
-            else
-              echo "::warning::on-PATH charly $HAVE != resolved $WANT — downloading the resolved engine (the welded plugin-review differs; a stale engine produces no verdict)"
-            fi
-          fi
           # THE RESOLVED RELEASE'S URLs — the tag came from the release API above
           # (latest, or the announced emergency override). The asset download itself
           # stays tokenless; only the digest lookup and the failure classification use
@@ -578,7 +562,7 @@ jobs:
             [ -n "$2" ] && [ -f "$1" ] && [ "sha256:$(sha256sum "$1" | awk '{print $1}')" = "$2" ]
           }
           BIN_READY=false; PLG_READY=false
-          if [ "$ENGINE_ON_PATH" != "true" ] && sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then BIN_READY=true; fi
+          if sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then BIN_READY=true; fi
           if sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then PLG_READY=true; fi
           if [ "$BIN_READY" = "true" ] && [ "$PLG_READY" = "true" ]; then
             echo "release $TAG verified in the persistent cache ($CACHE) — no download"
@@ -634,11 +618,10 @@ jobs:
             printf '%s %s %s %s\n' "$http" "$bytes" "${magic:-none}" "$form"
           }
           asset_ok=true; asset_url=""; asset_http=""; asset_bytes=""; asset_form=""
-          # The BINARY is fetched only when the on-PATH one is not the resolved tag. The FIRST
-          # failing asset is the one reported, and the bundle is only fetched when the
-          # binary is good (or was not needed): on a failing download path the probe
-          # must not spend a second round trip to learn what the first already measured.
-          if [ "$BIN_READY" != "true" ] && [ "$ENGINE_ON_PATH" != "true" ]; then
+          # The FIRST failing asset is the one reported, and the bundle is only fetched when
+          # the binary is good: on a failing download path the probe must not spend a second
+          # round trip to learn what the first already measured.
+          if [ "$BIN_READY" != "true" ]; then
             # PER-PROCESS temp name: four listeners share this HOME, so two co-tenant jobs must
             # never write one path. Each verifies its OWN temp and installs it by atomic rename;
             # the final path is re-checked after the rename before anything executes it.
@@ -726,7 +709,7 @@ jobs:
               echo "asset_bytes=$asset_bytes"
               echo "asset_form=$asset_form"
             } >> "$GITHUB_OUTPUT"
-            if [ "$ENGINE_ON_PATH" = "true" ]; then
+            if [ "$asset_url" = "$PLG_URL" ]; then
               what="the engine's plugin bundle"
             else
               what="the engine"
@@ -734,19 +717,15 @@ jobs:
             echo "::error::${what} $TAG cannot be obtained — ${asset_url} answered HTTP ${asset_http} with ${asset_bytes} bytes (${asset_form}); release_state=${release_state} asset_state=${asset_state}. Refusing to review with ANY other engine; reporting it as an INFRASTRUCTURE INCONCLUSIVE with a PR comment that carries this URL and status (opencharly/charly#723, opencharly/.github#285, opencharly/.github#398)."
             exit 0
           fi
-          if [ "$ENGINE_ON_PATH" != "true" ]; then
-            # Re-check the FINAL path immediately before use: a co-tenant job may have replaced
-            # the entry since the hit test, and only a digest-verified binary is run.
-            if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
-              echo "::error::the cached engine $BIN_CACHE failed its digest re-check before use — refusing to run it"
-              exit 1
-            fi
-            cp "$BIN_CACHE" "$D/bin/charly" && chmod +x "$D/bin/charly"
-            echo "$D/bin" >> "$GITHUB_PATH"
-            ENGINE_BIN="$D/bin/charly"
-          else
-            ENGINE_BIN="charly"
+          # Re-check the FINAL path immediately before use: a co-tenant job may have replaced
+          # the entry since the hit test, and only a digest-verified binary is run.
+          if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+            echo "::error::the cached engine $BIN_CACHE failed its digest re-check before use — refusing to run it"
+            exit 1
           fi
+          cp "$BIN_CACHE" "$D/bin/charly" && chmod +x "$D/bin/charly"
+          echo "$D/bin" >> "$GITHUB_PATH"
+          ENGINE_BIN="$D/bin/charly"
           if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
             echo "::error::the cached plugin bundle $PLG_CACHE failed its digest re-check before extraction — refusing to extract it"
             exit 1
@@ -814,8 +793,8 @@ jobs:
       - name: Run the review engine (assemble context, verdict)
         id: review
         # No engine, no review: the resolved binary could not be obtained (opencharly/charly#723)
-        # and running WITHOUT it would either crash or — far worse — review with a stale
-        # on-PATH engine, which is the class a resolved release exists to prevent. The parse step
+        # and running WITHOUT it would either crash or — far worse — review with whatever
+        # charly the runner has installed, which a resolved release exists to prevent. The parse step
         # classifies the resulting run as an infrastructure INCONCLUSIVE.
         if: steps.ensure-charly.outputs.engine_unresolved != 'true'
         env:

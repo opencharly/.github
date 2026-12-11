@@ -122,14 +122,15 @@ Canonical files:
   against a stubbed `curl`, because the live endpoint is intermittent and a live-driven
   discrimination could not be deterministic — and `scripts/proof-engine-pin.sh` runs the
   same shipped text live for the measurement.
-- The **engine and its released plugin bundle are ONE unit.** `Ensure charly` always fetches
-  and extracts the pinned release's `charly-plugins-linux-amd64.tar.gz` — including when the
-  on-PATH charly already equals the pin — exports `CHARLY_PLUGIN_DIR`, and refuses a bundle
-  without `plugin-review` as INFRA (`incomplete-bundle`). The review step sets
+- The **engine and its released plugin bundle are ONE unit.** `Ensure charly` installs the
+  resolved release's digest-verified `charly-linux-amd64` and extracts its
+  `charly-plugins-linux-amd64.tar.gz` into the job's own directory — a charly installed on the
+  runner is never run — exports `CHARLY_PLUGIN_DIR`, and refuses a bundle without
+  `plugin-review` as INFRA (`incomplete-bundle`). The review step sets
   `CHARLY_PLUGIN_ONLY`, so the engine never host-builds a plugin on a runner; a build that
   somehow happens is `engine-build` and INFRA (opencharly/.github#400). Its coverage is
   `scripts/ensure-charly_test.sh` (run by `workflow-checks.yml`), which extracts the shipped
-  step and fails when the bundle is not supplied.
+  step and fails when the installed charly is run or the release binary or bundle is not used.
 - **A tool script's test drives the WIRED function**, not only its parts: `workflow-checks`
   exercises the function `main` calls (its URL, its marker, its failure path), so a defect in the
   seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
