@@ -29,7 +29,10 @@ case "$cmd" in
         record "api $*"
         printf '%s\n' "$*" >> "$S/patched"
         exit 0 ;;
-      *"-X POST"*|*"-X DELETE"*) record "api $*"; exit 0 ;;
+      *"-X POST"*|*"-X DELETE"*)
+        record "api $*"
+        if [[ -f "$S/quota_apply" ]]; then echo 'API rate limit already exceeded for user ID 1' >&2; exit 1; fi
+        exit 0 ;;
     esac
     url=""; jqexpr=""
     while (($#)); do
@@ -188,8 +191,8 @@ capture audit --repo repo1 --strict
 ! grep -q 'FINDING opencharly/repo1#18' <<<"$OUT" || fail "a fully labelled multi axis must not be a finding: $OUT"
 : > "$STATE/calls"
 capture audit --repo repo1 --apply
-grep -q 'issue edit 17 -R opencharly/repo1 --add-label requires:gpu-nvidia --add-label requires:kvm' "$STATE/calls" || fail "every selected requires value must be applied in one edit: $STATE/calls"
-! grep -q 'issue edit 18 ' "$STATE/calls" || fail "an already-applied multi axis must not be re-added: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/17/labels -f labels\[\]=requires:gpu-nvidia -f labels\[\]=requires:kvm' "$STATE/calls" || fail "every selected requires value must be applied in one edit: $STATE/calls"
+! grep -q 'api -X POST repos/opencharly/repo1/issues/18/labels' "$STATE/calls" || fail "an already-applied multi axis must not be re-added: $STATE/calls"
 ! grep -q 'requires:none' "$STATE/calls" || fail "a multi apply must not invent requires:none: $STATE/calls"
 rm -f "$STATE/multi_requires" "$STATE/multi_requires_set"
 echo "ok   the optional multi axis allows many values and applies every selected answer"
@@ -197,23 +200,34 @@ echo "ok   the optional multi axis allows many values and applies every selected
 # 6. audit --apply maps ONLY the form answer and never guesses.
 : > "$STATE/calls"
 capture audit --repo repo1 --apply
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "the form answer must be applied"
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label basis:behavior' "$STATE/calls" || fail "the form's basis answer must be applied: every declared axis is read from the form"
-! grep -q 'issue edit 11' "$STATE/calls" || fail "a multi-value axis must never be auto-picked"
-! grep -q 'issue edit 12' "$STATE/calls" || fail "a complete axis must not be re-applied"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=type:fix' "$STATE/calls" || fail "the form answer must be applied"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=basis:behavior' "$STATE/calls" || fail "the form's basis answer must be applied: every declared axis is read from the form"
+! grep -q 'api -X POST repos/opencharly/repo1/issues/11/labels' "$STATE/calls" || fail "a multi-value axis must never be auto-picked"
+! grep -q 'api -X POST repos/opencharly/repo1/issues/12/labels' "$STATE/calls" || fail "a complete axis must not be re-applied"
 echo "ok   audit --apply maps the form answer only"
+
+# 6g. a quota refusal during audit --apply stops it: no further write, the repo unevaluated.
+# Issue 10 has two missing axes and issue 17 comes after it, so a lost stop writes again.
+: > "$STATE/calls"; : > "$STATE/quota_apply"; : > "$STATE/multi_requires"
+capture audit --repo repo1 --apply
+[[ $RC -ne 0 ]] || fail "a quota refusal during audit --apply must exit non-zero"
+grep -q 'API RATE LIMITED applying' <<<"$OUT" || fail "the quota class must be named for the write: $OUT"
+[[ "$(grep -c 'api -X POST' "$STATE/calls")" -eq 1 ]] || fail "no write may follow the refusal: $(cat "$STATE/calls")"
+grep -q 'LABELS_REPOS="repo1"' <<<"$OUT" || fail "the refused repo must be listed for retry: $OUT"
+rm -f "$STATE/quota_apply" "$STATE/multi_requires"
+echo "ok   audit --apply stops at a quota refusal"
 
 # 6e. audit --issue scopes to ONE issue and applies only ITS form answer.
 : > "$STATE/calls"
 capture audit --issue opencharly/repo1#10 --apply
 [[ $RC -eq 0 ]] || fail "audit --issue must succeed: $OUT"
-grep -q 'issue edit 10 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "audit --issue must apply the issue's form answer"
-! grep -q 'issue edit 13' "$STATE/calls" || fail "audit --issue must not touch another issue"
-[[ "$(grep -c 'issue edit ' "$STATE/calls")" -eq 2 ]] || fail "audit --issue must apply exactly the two missing axes of that issue"
+grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=type:fix' "$STATE/calls" || fail "audit --issue must apply the issue's form answer"
+! grep -q 'api -X POST repos/opencharly/repo1/issues/13/labels' "$STATE/calls" || fail "audit --issue must not touch another issue"
+[[ "$(grep -c 'api -X POST' "$STATE/calls")" -eq 2 ]] || fail "audit --issue must apply exactly the two missing axes of that issue"
 : > "$STATE/calls"
 capture audit --issue opencharly/repo1#15 --apply
 [[ $RC -eq 0 ]] || fail "audit --issue on a form-less issue must still succeed: $OUT"
-! grep -q 'issue edit ' "$STATE/calls" || fail "audit --issue must never invent a form answer"
+! grep -q 'api -X POST' "$STATE/calls" || fail "audit --issue must never invent a form answer"
 grep -q 'FINDING opencharly/repo1#15 missing=3' <<<"$OUT" || fail "audit --issue must report the missing axes"
 capture audit --issue nope
 [[ $RC -ne 0 ]] || fail "a malformed --issue must die"
@@ -445,7 +459,7 @@ printf 'category:runtime\tD93F0B\tt\ntype:design\t5319E7\tt\nbug\td73a4a\tdefaul
 capture migrate --from type:design --to type:decision --repo repo1
 [[ $RC -eq 0 ]] || fail "migrate rename must succeed: $OUT"
 grep -q 'label edit type:design -R opencharly/repo1 --name type:decision' "$STATE/calls" || fail "migrate must rename in place"
-! grep -q 'issue edit ' "$STATE/calls" || fail "an in-place rename must not touch issues"
+! grep -q 'api -X POST' "$STATE/calls" || fail "an in-place rename must not touch issues"
 ! grep -q 'label delete' "$STATE/calls" || fail "an in-place rename must not delete"
 echo "ok   migrate renames a label in place, preserving associations"
 
@@ -496,7 +510,7 @@ grep -q 'FINDING opencharly/repo1#14 missing=1' <<<"$OUT" || fail "the retired t
 grep -q 'unknown=type:design' <<<"$OUT" || fail "a retired axis value must be unknown: $OUT"
 : > "$STATE/calls"
 capture audit --repo repo1 --apply
-! grep -q 'issue edit 14 ' "$STATE/calls" || fail "audit --apply must not add a second type beside a retired type"
+! grep -q 'api -X POST repos/opencharly/repo1/issues/14/labels' "$STATE/calls" || fail "audit --apply must not add a second type beside a retired type"
 rm -f "$STATE/retired_axis"
 echo "ok   a retired axis value is unknown and blocks a second value on its axis"
 
@@ -579,9 +593,9 @@ rm -f "$STATE/patched" "$STATE/patched_body"
 : > "$STATE/calls"
 capture audit --issue opencharly/repo1#19 --apply
 [[ $RC -eq 0 ]] || fail "audit --apply on a form issue must succeed (rc=$RC): $OUT"
-grep -q 'issue edit 19 -R opencharly/repo1 --add-label category:runtime' "$STATE/calls" || fail "the form's category must be applied: $STATE/calls"
-grep -q 'issue edit 19 -R opencharly/repo1 --add-label type:fix' "$STATE/calls" || fail "the form's type must be applied: $STATE/calls"
-grep -q 'issue edit 19 -R opencharly/repo1 --add-label basis:behavior' "$STATE/calls" || fail "the form's basis must be applied: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=category:runtime' "$STATE/calls" || fail "the form's category must be applied: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=type:fix' "$STATE/calls" || fail "the form's type must be applied: $STATE/calls"
+grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=basis:behavior' "$STATE/calls" || fail "the form's basis must be applied: $STATE/calls"
 [[ -f "$STATE/patched" ]] || fail "the applied answers must be removed from the body"
 grep -q '^### Problem statement — expected vs actual$' "$STATE/patched_body" || fail "the problem statement must survive the strip"
 grep -qx 'category:LEAK' "$STATE/patched_body" || fail "a fenced ### Category block is evidence and must survive"

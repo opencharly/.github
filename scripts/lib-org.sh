@@ -202,7 +202,7 @@ api_status() {
 api_error_class() {
   if grep -qi 'Resource not accessible' "$1"; then return 5; fi
   if grep -q 'HTTP 404' "$1"; then return 3; fi
-  if grep -qi 'API rate limit exceeded\|secondary rate limit\|abuse detection' "$1"; then return 4; fi
+  if grep -qi 'API rate limit \(already \)\?exceeded\|secondary rate limit\|abuse detection' "$1"; then return 4; fi
   if grep -qi 'has disabled issues' "$1"; then return 2; fi
   return 1
 }
