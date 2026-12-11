@@ -33,6 +33,8 @@
 #   8. STRUCT — the window has ONE literal: `SWEEP_WINDOW_HOURS:` is declared
 #               exactly once in the workflow, so the sweep and the detector cannot
 #               judge different populations.
+#  10. GREEN  — a tagged merge among more tags than a pipe buffers: exit 0. The membership
+#               test must not turn grep's early exit into a miss.
 #   9. STRUCT — tag-on-merge writes NOTHING to a branch: no contents API call, and
 #               the only refs it creates are refs/tags/*. The merge's record is its
 #               squash commit (opencharly/opencharly#1464).
@@ -202,4 +204,14 @@ JSON
 RC=0; run_case c6 "$STATE/p6.json" "$STATE/t1.json" "$STATE/tagobj.json"
 expect_green c6
 
-echo "PASS: tag-on-merge untagged-merge detector (10 properties: 4 green arms, 2 red arms naming the merge, 4 structural)"
+# 7. a tagged merge among more tags than a pipe buffers -> green. A `printf … | grep -q`
+# membership test fails here: grep exits at the first match, printf takes SIGPIPE, and
+# `pipefail` reads the match as a miss. The merge's sha sorts FIRST so that happens every run.
+cat >"$STATE/p7.json" <<JSON
+[{"number":104,"merged_at":"${inner}","merge_commit_sha":"0000000000000000000000000000000000000001"}]
+JSON
+jq -n '[range(1; 4001) | {ref: "refs/tags/v2026.313.\(.)", object: {sha: ("0000000000000000000000000000000000" + ("000000" + (. | tostring))[-6:]), type: "commit"}}]' >"$STATE/t7.json"
+RC=0; run_case c7 "$STATE/p7.json" "$STATE/t7.json" "$STATE/tagobj.json"
+expect_green c7
+
+echo "PASS: tag-on-merge untagged-merge detector (11 properties: 5 green arms, 2 red arms naming the merge, 4 structural)"

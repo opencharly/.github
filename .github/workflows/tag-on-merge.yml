@@ -260,7 +260,9 @@ jobs:
             # time order. An `if`, not `[ … ] && continue`: under `set -e` that
             # compound would EXIT the step on the first PR outside the window.
             if [[ "$merged_at" < "$since" ]]; then continue; fi
-            if ! printf '%s\n' "$tagged_commits" | grep -qxF "$sha"; then
+            # A here-string, never a pipe: `grep -q` stops at the first match, and under
+            # `pipefail` the writer's SIGPIPE would turn that match into a miss.
+            if ! grep -qxF "$sha" <<<"$tagged_commits"; then
               untagged="${untagged}PR #${number} — merge ${sha} (merged ${merged_at}) has no tag"$'\n'
             fi
           done < <(echo "$merged" | jq -r '.[] | "\(.number)\t\(.sha)\t\(.merged_at)"')

@@ -92,7 +92,7 @@ head_tag() {
   local org="$1" repo="$2" sha="$3" out rc
   out="$(api_absent --paginate "repos/$org/$repo/tags?per_page=100" --jq '.[].commit.sha')"; rc=$?
   case $rc in
-    0) printf '%s\n' "$out" | grep -qxF "$sha" && return 0 || return 10 ;;
+    0) grep -qxF "$sha" <<<"$out" && return 0 || return 10 ;;  # no pipe: grep -q exits early
     3) return 10 ;;
     4) return 4 ;;
   esac
