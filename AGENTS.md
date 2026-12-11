@@ -25,7 +25,7 @@ Canonical files:
   `taxonomy.json`; sync, audit, form application and render iterate them, and only the
   per-axis proposals, `verify-close`'s type map and the `audit --json` field names name an axis. The rules are generic (no repository names,
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
-  The sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
+  The sync/shards/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
   verbs live in the ONE script; its offline mock-`gh` test is `scripts/labels-test.sh`. The
   org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml`, the output of `labels.sh render`:
   the C1/C2 record (Problem statement — expected vs actual, evidence, classification; Root cause
@@ -35,7 +35,9 @@ Canonical files:
   Category/Type/Basis/Requires block from the body once those answers are labels, so a filed issue
   never repeats its labels; a fenced `### ` heading is evidence and is never touched.
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
-  (dry-run by default) and report missing-required, doubled-single-valued, forbidden and
+  (dry-run by default; `labels.sh shards` cuts the repositories into shards of 20, and each
+  shard is one job with its own App token, run one at a time, so a sync never outlives its
+  token's hour or exhausts the installation's quota) and report missing-required, doubled-single-valued, forbidden and
   unknown labels
   daily (report-only until the backfill). The canonical label tests live in the
   umbrella's `/charly-internals:issues` (`references/labels.md`).
@@ -148,7 +150,7 @@ Canonical files:
   DOWN in the change that removes mentions.
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
-  sync (dry-run and apply), the quota and permission classes, audit findings, the
+  sync (dry-run and apply), the quota, permission and refused-token classes, the shards, audit findings, the
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
   retire dry-run, render, verify-close, the decision/request classification, the
   cross-axis uniqueness refusal and its declared-sharing exception, the "at most one"

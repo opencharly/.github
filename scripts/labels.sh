@@ -4,12 +4,13 @@
 # The taxonomy lives in labels/taxonomy.json (closed labels on the axes it declares:
 # category, type and basis, required and single; requires, optional and multi-valued) and labels/category-rules.json (generic path/action evidence; no
 # repository names and no repo→category defaults). This script owns every
-# mechanical operation: sync, audit, classify, apply, migrate, validate, retire, render,
+# mechanical operation: sync, shards, audit, classify, apply, migrate, validate, retire, render,
 # verify-close, sample and explain. There is NO fallback label: an issue that cannot be decided is
 # under-specified or split, never stamped with a guess.
 #
 # Usage:
 #   bash scripts/labels.sh sync       [--org] [--repo <name>]... [--repos "<a b>"] [--dry-run]
+#   bash scripts/labels.sh shards     --size N [--repos "<a b>"]
 #   bash scripts/labels.sh audit      [--org] [--repo ...] [--state open|closed|all] [--issue <owner/repo#N>] [--apply]
 #                                     [--strict] [--json] [--close-pass] [--dry-run]
 #                                     (--apply also removes the form's Category/Type/Basis/Requires block
@@ -26,8 +27,9 @@
 #
 # A quota refusal is the one named class (api_error_class 4): the run stops paying for
 # doomed calls, prints the unevaluated set once, and exits 1 with a runnable retry line.
-# A permission refusal (class 5) aborts with the required App permission. A repo name is
-# DATA: it travels in the environment/allow-list, never inside a command's text.
+# A permission refusal (class 5) aborts with the required App permission, and a refused
+# token (class 6) ends the run at once. A repo name is DATA: it travels in the
+# environment/allow-list, never inside a command's text.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -99,7 +101,9 @@ validate_spec() {
 
 # gh_call <outvar> <gh args...> — run gh, capture stdout; return 0 on success, else the
 # api_error_class (2 = issues disabled, 3 = absent, 4 = quota, 5 = permission, 1 = other). The class names the
-# cause once; every verb owns its bookkeeping.
+# cause once; every verb owns its bookkeeping. A refused token (class 6) ends the run here, in
+# every verb: no later call can succeed, and every verb is idempotent, so the remedy is to run
+# the same repositories again with a fresh token.
 gh_call() {
   local __outvar="$1"; shift
   local __err __out __rc __cls
@@ -107,6 +111,10 @@ gh_call() {
   __out="$(gh "$@" 2>"$__err")"; __rc=$?
   if [[ $__rc -eq 0 ]]; then rm -f "$__err"; printf -v "$__outvar" '%s' "$__out"; return 0; fi
   api_error_class "$__err"; __cls=$?
+  if [[ "$__cls" == "6" ]]; then
+    cat "$__err" >&2; rm -f "$__err"
+    die "the token was refused (HTTP 401): it expired or was revoked, so every later call is refused too — run the same repositories again with a fresh token"
+  fi
   [[ "$__cls" == "1" || "$__cls" == "5" ]] && cat "$__err" >&2
   rm -f "$__err"
   return "$__cls"
@@ -310,6 +318,29 @@ strip_axis_answers() {
     skip { next }
     { print }
   ' <<<"$1"
+}
+
+# ---------------------------------------------------------------------------
+# shards — the selected non-archived repos, in sync's order, cut into lists of at most N, as
+# one JSON array of space-separated lists: the matrix label-sync.yml runs, one job and one
+# token per list, so a sync's length never exceeds one token's life.
+# ---------------------------------------------------------------------------
+cmd_shards() {
+  local size="" allow="" rows
+  while (($#)); do
+    case "$1" in
+      --size)  shift; [[ $# -gt 0 ]] || die "--size needs a value"; size="$1" ;;
+      --repo|--repos) shift; [[ $# -gt 0 ]] || die "$1 needs a value"; allow+=" $1" ;;
+      *) die "shards: unknown flag '$1'" ;;
+    esac
+    shift
+  done
+  [[ "$size" =~ ^[1-9][0-9]*$ ]] || die "shards: --size must be a positive integer, got '$size'"
+  rows="$(active_repos "$allow")" || die "shards: repo discovery failed"
+  [[ -n "$rows" ]] || die "shards: no repository selected"
+  printf '%s\n' "$rows" | sed '/^$/d' | jq -Rsc --argjson n "$size" '
+    split("\n") | map(select(length > 0))
+    | [range(0; length; $n) as $i | .[$i:$i + $n] | join(" ")]'
 }
 
 # ---------------------------------------------------------------------------
@@ -1304,13 +1335,14 @@ cmd_validate() {
 }
 
 usage() {
-  sed -n '3,28p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
+  sed -n '3,32p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
 }
 
 main() {
   local cmd="${1:-}"; shift || true
   case "$cmd" in
     sync) validate_spec; cmd_sync "$@" ;;
+    shards) cmd_shards "$@" ;;
     audit) validate_spec; cmd_audit "$@" ;;
     classify) validate_spec; cmd_classify "$@" ;;
     apply) validate_spec; cmd_apply "$@" ;;

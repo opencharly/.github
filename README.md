@@ -376,13 +376,15 @@ classifier uses. It contains **no repository names and no repo→category defaul
 every category is available in every repository, and a new or future repository needs
 no rule change. A new repository inherits the labels from the bootstrap/label-sync;
 no per-repo label config is needed.
-`scripts/labels.sh` owns sync, audit, classify, apply, migrate, validate, retire,
+`scripts/labels.sh` owns sync, shards, audit, classify, apply, migrate, validate, retire,
 render, verify-close, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
 renames[] contract.
-`.github/workflows/label-sync.yml` provisions the labels (dry-run by default);
+`.github/workflows/label-sync.yml` provisions the labels (dry-run by default), one shard of
+20 repositories per job, each job with its own App token, one job at a time, so no sync outlives
+its token's hour;
 `.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
 forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
