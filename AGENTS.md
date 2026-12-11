@@ -102,12 +102,13 @@ Canonical files:
   `GOPROXY: https://proxy.golang.org|direct`, whose PIPE separator falls through
   on ANY error and hands the module to its own VCS — github.com, which the same
   job already reaches.
-- The **`validate` job asserts the org rulebook is in force** before it reviews
-  anything. The engine replaces its generic prompt with the org variable
-  `AI_REVIEW_PROMPT`, so an EMPTY value does not fail — it silently falls back
-  to the generic prompt, which still returns a plausible verdict, so nothing
-  reddens and the drift stays invisible. The assert makes it loud; its coverage
-  is `scripts/assert-org-rulebook_test.sh`. A step that lives inside the
+- The **`validate` job loads the org rulebook and asserts it is in force** before it
+  reviews anything: `Load the org rulebook` reads `rulebook/rulebook.md` from its
+  `runner-config/` checkout of `opencharly/action-review` and exports it as the engine's
+  `AI_REVIEW_PROMPT`. The engine replaces its generic prompt with that value, so a
+  missing rulebook does not fail — it silently falls back to the generic prompt, which
+  still returns a plausible verdict, so nothing reddens and the drift stays invisible.
+  The assert makes it loud; its coverage is `scripts/assert-org-rulebook_test.sh`. A step that lives inside the
   reusable is judged by EXTRACTING its shipped text and running THAT — the
   extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests
   cannot drift apart in how they read the workflow.
@@ -173,18 +174,13 @@ Canonical files:
   `org-wide-pr-validator-required.yml` here, never a per-repo copy (there are
   none — `.github/workflows/retire-per-repo-dispatchers.yml` deletes any that
   survive).
-- The validator rulebook in force is the org variable `AI_REVIEW_PROMPT`; its ONE
-  committed copy (with the `AI_REVIEW_*` defaults) is `opencharly/action-review`'s
-  `charly.yml`, which the runners check out. A governance change is reconciled across the
+- The validator rulebook in force is `rulebook/rulebook.md` of `opencharly/action-review`
+  at the ref the gate checks out (`vars.REVIEW_CONFIG_REF`, default `main`); the
+  `AI_REVIEW_*` defaults are that repo's `charly.yml`. No org variable carries the
+  rulebook, so a merge there is in force on the next review, and the keeper serves another
+  revision by pinning `REVIEW_CONFIG_REF`. A governance change is reconciled across the
   validator rulebook, the umbrella `AGENTS.md`, `charly/AGENTS.md`, and the
   skill source + its projection in the same change.
-- That variable's **VISIBILITY is load-bearing**: GitHub exposes a `private`
-  organization variable only to private or internal repositories, and every
-  repository this gate covers is public — so a narrowed visibility silently
-  replaces the rulebook with the engine's generic prompt (measured 2026-11-01:
-  `system=2857` bytes instead of the rulebook's `35327`). The `validate` job
-  ASSERTS the rulebook is in force, which is what makes that drift loud instead
-  of invisible; keep the variable visible to ALL.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is the gate ITSELF (T4): it needs a
