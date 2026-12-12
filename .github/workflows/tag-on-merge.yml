@@ -14,11 +14,9 @@ on:
     # handing over every secret it holds (`secrets: inherit`, opencharly/.github#340).
     secrets:
       CHARLY_AUTO_MERGE_APP_ID:
-        required: false
+        required: true
       CHARLY_AUTO_MERGE_PRIVATE_KEY:
-        required: false
-      CHARLY_BOT_TOKEN:
-        required: false
+        required: true
 
 jobs:
   tag:
@@ -27,11 +25,10 @@ jobs:
     # hung API call must not hold a runner for the 6 h default (opencharly/.github#338).
     timeout-minutes: 15
     # The caller's grant is the CEILING: a called job that declares a scope above it fails the
-    # WHOLE run at startup, with zero jobs and no verdict. Installed callers are copies of the
-    # dispatcher updated only by `scripts/reconcile-tag-on-merge-callers.sh`, so this job declares
-    # nothing beyond the dispatcher's `contents: write`.
+    # WHOLE run at startup, with zero jobs and no verdict. GITHUB_TOKEN only reads here (the
+    # detector); every write is the App token's.
     permissions:
-      contents: write
+      contents: read
     env:
       # ONE literal for the sweep window, read by BOTH the sweep (which decides
       # which merges to tag) and the detector below (which decides which merges
@@ -40,9 +37,28 @@ jobs:
       # on — a green detector over merges the sweep never looked at.
       SWEEP_WINDOW_HOURS: "24"
     steps:
-      # The tags are created with this job's GITHUB_TOKEN (contents: write).
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+      # Every tag is created by the org App, for two reasons GitHub decides:
+      #   * a ref at a merge whose workflow files differ from the default branch's CURRENT head
+      #     needs the `workflows` permission, which GITHUB_TOKEN never has — so GITHUB_TOKEN
+      #     cannot tag a merge once a later merge that changes a workflow has landed;
+      #   * a tag created by GITHUB_TOKEN fires no workflow, while the App's tag fires the
+      #     repository's `push: tags` workflows (its release).
+      # A failed mint fails the job.
+      - name: Mint the tag token (GitHub App, this repository)
+        id: tag-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
         with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+          permission-pull-requests: read
+      - name: Tag every merged pull request at its merge commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        with:
+          github-token: ${{ steps.tag-token.outputs.token }}
           script: |
             const repo = { ...context.repo };
 
@@ -102,7 +118,10 @@ jobs:
                 try {
                   const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${candidate}` });
                   return ref.object.sha === pr.merge_commit_sha ? 'ours' : 'other';
-                } catch { return 'free'; }
+                } catch (e) {
+                  if (e.status === 404) return 'free';
+                  throw e;
+                }
               }, isGoModuleRepo, repo.repo);
               if (!plan) throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
               const { tag, moduleTag, free } = plan;
@@ -128,9 +147,14 @@ jobs:
               // mint a bogus `candy/plugin-gh/v0.…` tag resolving to nothing. Every genuine
               // subdir-module plugin repo has no root go.mod, so this preserves their tags.
               if (repo.repo.startsWith('plugin-') && !isGoModuleRepo) {
+                let moduleTagFree = false;
                 try {
                   await github.rest.git.getRef({ ...repo, ref: `tags/${moduleTag}` });
-                } catch {
+                } catch (e) {
+                  if (e.status !== 404) throw e;
+                  moduleTagFree = true;
+                }
+                if (moduleTagFree) {
                   await github.rest.git.createRef({
                     ...repo, ref: `refs/tags/${moduleTag}`, sha: pr.merge_commit_sha,
                   });
@@ -167,10 +191,11 @@ jobs:
               if (!prs.length) break;
               for (const p of prs) {
                 if (new Date(p.updated_at) < since) { done = true; break; }
+                // A refused or failed tag fails the step, naming the pull request.
                 try {
                   await processMergedPr(p);
                 } catch (e) {
-                  core.warning(`PR #${p.number}: ${e.message} — continuing`);
+                  throw new Error(`PR #${p.number}: ${e.message}`);
                 }
               }
               if (done || prs.length < 100) break;
@@ -180,24 +205,11 @@ jobs:
 
       # THE DETECTOR — opencharly/.github#286, opencharly/crabbox#40.
       #
-      # WHY A SEPARATE STEP, AND WHY `if: ${{ !cancelled() }}`. The sweep can leave a
-      # merged PR untagged in two ways, and both used to be invisible:
-      #
-      #   * SILENT — in sweep mode every per-PR failure is caught and downgraded to
-      #     `core.warning('… — continuing')`, so the step exits 0 with the merge
-      #     untagged. A GREEN sweep therefore does NOT mean "every merge is tagged";
-      #     it means "no error escaped", which is a different sentence.
-      #   * FATAL — a transient 5xx or socket reset aborts the step before any tag
-      #     is written. That is #286's own failure (`HttpError: other side closed`
-      #     inside the listing read). Without this step's non-cancelled condition
-      #     it would be SKIPPED, so the untagged merge would stay unnamed even
-      #     though the run is red.
-      #
-      # `!cancelled()` makes this step the post-condition of BOTH paths — it runs
-      # after a FAILED step, and skips only when the run was CANCELLED (a
-      # superseded run must stay cancelled, not turn red on a merge it never
-      # tried to tag). Its failure NAMES the PR instead of leaving that to
-      # inference.
+      # WHY A SEPARATE STEP, AND WHY `if: ${{ !cancelled() }}`. The tag step stops at its
+      # first error, so the merges after that one in the window are not tried; this step
+      # names EVERY merge in the window that carries no tag. `!cancelled()` runs it after a
+      # FAILED step, and skips it only when the run was CANCELLED (a superseded run stays
+      # cancelled, not red on a merge it never tried to tag).
       #
       # It derives NO CalVer. It asks only whether each merged PR's merge commit
       # carries ANY tag, so it cannot drift from the naming rules the step above
@@ -264,9 +276,7 @@ jobs:
           if [ -n "$untagged" ]; then
             echo "::error::merged PR(s) in the ${window_hours}h sweep window carry NO tag at their merge commit."
             printf '%s' "$untagged"
-            echo "A green sweep does not prove every merge was tagged (opencharly/.github#286)."
-            echo "Add-only remedy: re-run this workflow (the sweep is idempotent), or tag the merge commit."
-            echo "NEVER move an existing tag."
+            echo "The tag step's error names the cause: fix it there. NEVER move an existing tag."
             exit 1
           fi
           echo "${window_hours}h sweep window: every merged PR carries a tag at its merge commit."
