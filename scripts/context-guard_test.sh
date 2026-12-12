@@ -46,9 +46,9 @@ case_() {
   rm -rf "$STATE/rt"; mkdir -p "$STATE/rt"
   printf '%s\n' "$logline" > "$STATE/rt/review.log"
   if [ "$review_txt" = yes ]; then printf 'Verdict: PASS\n' > "$STATE/rt/review.txt"; fi
-  local inconclusive_class="" verdict="$start_verdict" discarded=false rc=0
+  local inconclusive_class="" verdict="$start_verdict" discarded=false
   (
-    RUNNER_TEMP="$STATE/rt"
+    RUNNER_TEMP="$STATE/rt"; export RUNNER_TEMP
     if [ "$env_set" = yes ]; then
       AI_REVIEW_CONTEXT_FILES="$STATE/rt/DESIGN.md"; export AI_REVIEW_CONTEXT_FILES
       printf '# DESIGN.md\nrow\n' > "$AI_REVIEW_CONTEXT_FILES"

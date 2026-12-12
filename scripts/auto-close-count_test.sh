@@ -155,6 +155,12 @@ check "inconclusive-off" \
   "$(run_case ioff "$STATE/auto-close.js" "[$eval_comment,$eval_comment,$eval_comment,$eval_comment,$eval_comment]" 20 0 INCONCLUSIVE false)" \
   no "-"
 
+# (7) four infra INCONCLUSIVEs + this eval run: the infra comments are excluded, so the eval
+# count is 1 and the INCONCLUSIVE bound (5) is not reached.
+check "infra-comments-excluded" \
+  "$(run_case ic "$STATE/auto-close.js" "[$infra_comment,$infra_comment,$infra_comment,$infra_comment]" 20 5 INCONCLUSIVE false)" \
+  no "-"
+
 # HOP's forms. A HOP verdict carries the review's own `## Review — BLOCK` heading in its body,
 # so (8) also pins that it counts ONCE: five of them reach the bound of 5, and ten would not
 # be needed.
@@ -193,7 +199,7 @@ check "ask-and-forged-uncounted" \
 check "to-resolved-author" \
   "$(AUTHOR=other-session run_case to "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
   yes $'To: other-session\n'
-if out="$(AUTHOR= run_case none "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
+if out="$(AUTHOR='' run_case none "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
    && printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert "no author" in (d.get("threw") or ""), d; assert d["closed"] is False, d'; then
   echo "  PASS  no-author-refused"
 else

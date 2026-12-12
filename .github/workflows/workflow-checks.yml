@@ -64,6 +64,14 @@ jobs:
           tar -xzf "$cache/shellcheck-${SHELLCHECK_VERSION}.tar.gz" -C "$tools" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           PATH="$tools:$PATH" jactionlint --version
           PATH="$tools:$PATH" jactionlint
+      # The repository's own scripts, linted by the same pinned shellcheck the step above
+      # installed. Any warning fails, and each one is fixed in the code it flags.
+      - name: Lint the repository's scripts (shellcheck; any warning fails)
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/workflow-lint"
+          "$tools/shellcheck" --version
+          "$tools/shellcheck" -S warning scripts/*.sh
       - name: "Run the image-build tag-derivation test (offline, extracted step text)"
         run: bash scripts/image-build-tag_test.sh
       # Runner instances share one host and its /tmp, so job state at a fixed /tmp path is shared

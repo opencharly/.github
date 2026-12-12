@@ -5,6 +5,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="$(mktemp -d)"
+export STATE
 trap 'rm -rf "$STATE"' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -138,7 +139,7 @@ GH
 chmod +x "$STATE/bin/gh"
 
 OUT=""; RC=0
-run() { PATH="$STATE/bin:$PATH" STATE="$STATE" OPENCHARLY_ORG=opencharly LABELS_REPOS="${LABELS_REPOS:-}" TMPDIR="$STATE" bash "$STATE/repo/scripts/labels.sh" "$@"; }
+run() { PATH="$STATE/bin:$PATH" OPENCHARLY_ORG=opencharly LABELS_REPOS="${LABELS_REPOS:-}" TMPDIR="$STATE" bash "$STATE/repo/scripts/labels.sh" "$@"; }
 capture() { set +e; OUT="$(run "$@" 2>&1)"; RC=$?; set -e; }
 
 # 1. sync --dry-run plans creates/updates and writes nothing.

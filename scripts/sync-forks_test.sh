@@ -14,11 +14,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 gh() {
   [[ "$1" == api ]] || return 90
   shift
-  local method=GET path="" jqexpr=""
+  local path=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --method) method="$2"; shift 2 ;;
-      --jq) jqexpr="$2"; shift 2 ;;
+      --method|--jq) shift 2 ;;
       --paginate|--include) shift ;;
       --) shift ;;
       -f) shift 2 ;;
