@@ -2030,8 +2030,7 @@ jobs:
         # `arm` is a NON-required check, and GitHub's mergeability counts EVERY run on the
         # head: once `arm` has a COMPLETED FAILURE, the pull request stays `unstable`, and
         # `enablePullRequestAutoMerge` is refused forever — the job poisons the condition it
-        # waits on (the POISON class this repo already documents for the REQUIRED context in
-        # scripts/check-stalled-automerge.sh shape 3, one level down). So a class that is not
+        # waits on. So a class that is not
         # a finding about the change (2 IN-FLIGHT, 3 UNREAD, 4 EMPTY) is reported through the
         # annotations below AND a PR comment, and the step still exits 0 for the JOB. The
         # enable step is gated on `green` instead of on the job's status.
@@ -2222,22 +2221,41 @@ jobs:
       # GREEN — because a FAILED `validate / arm` run is what makes the PR permanently
       # `unstable` and blocks every later arming attempt (opencharly/.github#313). No
       # retries, branch mutation, or manual-merge fallback.
+      # THE ARM IS THE APP'S. A merge queue takes in a PASSed pull request only when auto-merge is
+      # armed by an identity whose events GitHub delivers: the App's arm enters the queue, a
+      # GITHUB_TOKEN arm does not. The token is scoped to this one repository.
+      - name: Mint the arm token (GitHub App, this repository)
+        id: arm-token
+        # A refused mint is reported by the report step, like a refused arm: a failing `arm` check
+        # run would leave the pull request unstable for every later attempt.
+        if: steps.head-checks.outputs.green == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Enable auto-merge
         id: enable
         # Same class as the step above: an enable failure (head moved, auth, a persistent
         # "unstable") must be REPORTED, not left as a failing non-required check run that
         # blocks every later attempt (opencharly/.github#313).
-        if: steps.head-checks.outputs.green == 'true'
+        if: steps.head-checks.outputs.green == 'true' && steps.arm-token.outputs.token != ''
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           REVIEWED_HEAD: ${{ needs.validate.outputs.head_sha }}
         with:
+          github-token: ${{ steps.arm-token.outputs.token }}
           script: |
             const query = `query($owner: String!, $repo: String!, $number: Int!) {
               repository(owner: $owner, name: $repo) {
-                pullRequest(number: $number) { id headRefOid state baseRefName autoMergeRequest { mergeMethod } }
+                pullRequest(number: $number) { id headRefOid state baseRefName isInMergeQueue autoMergeRequest { mergeMethod } }
               }
             }`;
             const variables = {
@@ -2252,7 +2270,9 @@ jobs:
             // its own configured method — so a literal SQUASH read-back reports an armed head as
             // unarmed. The method that governs the landing is the queue's configuration when the
             // base branch has a merge queue, and the request's own method when it has none.
-            const isArmed = (p) => p.autoMergeRequest != null;
+            // On a queue branch whose required checks are green, the App's arm enqueues at once and
+            // leaves no auto-merge request behind: a queued pull request is armed.
+            const isArmed = (p) => p.autoMergeRequest != null || p.isInMergeQueue === true;
             const queueLandingMethod = async (branch) => {
               const res = await github.graphql(`query($owner: String!, $repo: String!, $branch: String!) {
                 repository(owner: $owner, name: $repo) {
@@ -2343,11 +2363,9 @@ jobs:
             if (after.state !== 'MERGED' && (!isArmed(after) || landingMethod !== 'SQUASH')) {
               throw new Error(`native squash auto-merge was not armed (armed=${isArmed(after)}, landing method=${landingMethod || 'none'})`);
             }
-            // THE ENQUEUE IS NOT THIS STEP'S ACT (opencharly/.github#448). The arm job is inside the
-            // required workflow, so GitHub refuses `enqueuePullRequest` here with "Required workflow
-            // … is still running" — the check cannot settle while this job runs. The enqueue runs
-            // after the run completes, in `tag-on-merge.yml`.
-            core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
+            // The App's arm is the whole landing step: on a queue branch it enters the merge queue —
+            // at once when the required checks are green, when they turn green otherwise.
+            core.info(`Native squash auto-merge verified: PR #${variables.number}, head ${after.headRefOid}, state ${after.state}${after.isInMergeQueue ? ', in the merge queue' : ''}${queueMethod ? `, landed by the merge queue (${queueMethod})` : ''}`);
 
       # A NON-GREEN HEAD IS REPORTED HERE, AND NOWHERE ELSE (opencharly/.github#313).
       # `continue-on-error` on the two steps above keeps this job's check run GREEN even when it
@@ -2356,12 +2374,12 @@ jobs:
       # It updates ONE marker comment instead of appending a new one per attempt, so a retried
       # job does not spam the PR, and it names the class and the remedy the annotations carry.
       - name: Report an unarmed head
-        if: always() && (steps.head-checks.outcome == 'failure' || steps.enable.outcome == 'failure')
+        if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           ARM_CLASS: ${{ steps.head-checks.outputs.class }}
-          ENABLE_OUTCOME: ${{ steps.enable.outcome }}
+          ENABLE_OUTCOME: ${{ steps.arm-token.outcome == 'failure' && 'failure' || steps.enable.outcome }}
           REVIEWED_HEAD: ${{ needs.validate.outputs.head_sha }}
           AUTHOR: ${{ needs.validate.outputs.author }}
         with:

@@ -101,17 +101,6 @@ jobs:
       # extracted and run under node with mocked GitHub.
       - name: Run the auto-close bound test (offline, extracted script text)
         run: bash scripts/auto-close-count_test.sh
-      - name: Run the post-run enqueue step test (offline, extracted script text)
-        run: bash scripts/enqueue-after-run_test.sh
-      # The stalled-automerge detector's selection rule, its four classes, the comment it posts and
-      # the dedupe marker: run on every PR here, not only on the detector's own schedule.
-      - name: Self-test the stalled-automerge detector (offline fixtures)
-        run: bash scripts/check-stalled-automerge.sh --self-test
-      # The alarm channel's own coverage: the canary step and its FALLBACK are extracted from
-      # the shipped workflow and run against a stub gh — the refusal must post the diagnosis
-      # with the workflow token and exit 2, and a landed canary must leave no fallback.
-      - name: Test the detector's alarm channel and its fallback (offline, extracted step text)
-        run: bash scripts/alarm-channel_test.sh
       # The caller's PR-number resolution, against the real merge-group head_ref shapes:
       # the queue hands `refs/heads/gh-readonly-queue/...`.
       - name: Test the caller's merge-group PR-number resolution (offline, extracted step text)

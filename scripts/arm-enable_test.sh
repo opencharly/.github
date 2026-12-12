@@ -32,6 +32,20 @@ WF="$root/.github/workflows/pr-validator.yml"
 
 # shellcheck source=scripts/lib-org.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-org.sh"
+# ---- (0) the arm runs as the App: the step's token is the arm-token step's, and that step
+# mints the GitHub App's installation token (opencharly/.github#467). GITHUB_TOKEN's arm never
+# enters a merge queue.
+python3 -I - "$WF" <<'PY' || { echo "FAIL: (0) the Enable auto-merge step does not arm with the App token" >&2; exit 1; }
+import re, sys
+text = open(sys.argv[1]).read()
+enable = re.search(r"\n      - name: Enable auto-merge\n(.*?)\n      - name: ", text, re.S)
+mint = re.search(r"\n      - name: Mint the arm token[^\n]*\n(.*?)\n      - name: ", text, re.S)
+assert enable and mint, "the arm steps are not where the test expects them"
+assert "github-token: ${{ steps.arm-token.outputs.token }}" in enable.group(1), "the arm does not use the App token"
+assert "id: arm-token" in mint.group(1) and "actions/create-github-app-token@" in mint.group(1), "the arm token is not the App's"
+PY
+echo "ok  (0) the arm runs with the App's installation token"
+
 extract_step_script "$WF" '^ *id: enable$' "$STATE/enable.js"
 [[ -s "$STATE/enable.js" ]] \
   || { echo "FAIL: the shipped Enable auto-merge script was not found in $WF" >&2; exit 1; }
@@ -124,7 +138,10 @@ const graphql = async (query) => {
     return { disablePullRequestAutoMerge: { pullRequest: { id: pr.id } } };
   }
   // Anything else is the PR read.
-  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, mergeQueueEntry: entry } } };
+  // mode "queue-enqueued": the App's arm on a green queue branch enqueues at once and leaves no
+  // auto-merge request behind (measured on opencharly/opencharly#1760).
+  if (mode === "queue-enqueued") return { repository: { pullRequest: { ...pr, autoMergeRequest: null, isInMergeQueue: armed, mergeQueueEntry: entry } } };
+  return { repository: { pullRequest: { ...pr, autoMergeRequest: armed ? { mergeMethod: queued ? "MERGE" : "SQUASH" } : null, isInMergeQueue: false, mergeQueueEntry: entry } } };
 };
 const github = { graphql };
 const context = { repo: { owner: "opencharly", repo: ".github" } };
@@ -218,5 +235,15 @@ d=json.loads(sys.argv[1])
 assert d["threw"] and "landing method=MERGE" in d["threw"], "the queue-less shape must FAIL on the queue fixture — the control is stale; got: %r" % (d,)
 ' "$out" || { echo "FAIL: (7) the script without the queue lookup must fail the queue case — the control is stale; got: $out" >&2; exit 1; }
 echo "ok  (7) queue lookup removed -> the queue case throws (the queue-lookup control)"
+
+# ---- (8) the App's arm enqueued at once: in the queue, no request left — armed -------------
+out="$(run_case "$STATE/enable.js" queue-enqueued)"
+python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["threw"] is None, "a pull request the arm put in the merge queue must pass, got: %r" % (d.get("threw"),)
+assert any("in the merge queue" in m for m in (d.get("infos") or [])), "the queued landing was not named: %r" % (d,)
+' "$out" || { echo "FAIL: (8) a pull request the arm enqueued at once must verify as armed; got: $out" >&2; exit 1; }
+echo "ok  (8) the arm enqueued at once -> verified, in the merge queue"
 
 echo "arm-enable_test: all assertions passed"
