@@ -94,8 +94,8 @@ run_case "$step" nonzero "a file that is not HOP.md fails closed" "# DESIGN.md
 | D-CODE-1 | x |" "# Something else"
 
 # NEGATIVE CONTROL — remove the empty/header checks; the empty case must then pass.
-sed -e '/test -s design-src\/DESIGN.md/d' -e '/head -1 design-src\/DESIGN.md | grep -q/d' \
-    -e '/test -s design-src\/HOP.md/d' -e '/head -1 design-src\/HOP.md | grep -q/d' "$step" > "$STATE/step-notest.sh"
+sed -e '/test -s design-src\/DESIGN.md/d' -e '/grep -q .* <<<"$(head -1 design-src\/DESIGN.md)"/d' \
+    -e '/test -s design-src\/HOP.md/d' -e '/grep -q .* <<<"$(head -1 design-src\/HOP.md)"/d' "$step" > "$STATE/step-notest.sh"
 if cmp -s "$step" "$STATE/step-notest.sh"; then
   no "negative control: the empty/header checks were not found (the test would be a tautology)"
 else

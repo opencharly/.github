@@ -54,6 +54,6 @@ for _w in plugin-secrets plugin-feature plugin-vm plugin-doctor plugin-clean plu
 done
 
 # charly DISCOVERS the welded command words from the .providers manifests at startup.
-charly --help 2>&1 | grep -q "secrets" \
+grep -q "secrets" < <(charly --help 2>&1) \
   || { echo "charly did not discover the welded command words"; exit 1; }
 echo "shared-host serves all 10 welded plugins + charly discovers them"

@@ -84,7 +84,7 @@ FX="$STATE/fx"; mkdir -p "$FX"
 # A REAL ELF: the probe judges the MAGIC, so the fixture must carry it rather than a
 # shell script pretending to be a binary.
 cp /bin/true "$FX/elf" && chmod +x "$FX/elf"
-head -c 4 "$FX/elf" | od -An -tx1 | tr -d ' \n' | grep -qx '7f454c46' \
+grep -qx '7f454c46' < <(head -c 4 "$FX/elf" | od -An -tx1 | tr -d ' \n') \
   || fail "the ELF fixture does not start with the ELF magic — the harness is broken"
 printf 'charly plugins fixture\n' > "$FX/plugin-review"
 printf 'command:review\n' > "$FX/plugin-review.providers"

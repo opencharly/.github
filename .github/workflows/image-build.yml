@@ -110,7 +110,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out the tree under build
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           # A box's `import:` paths are submodules; without them the project cannot load.
           submodules: recursive
@@ -142,7 +142,7 @@ jobs:
             https://github.com/opencharly/charly.git "$RUNNER_TEMP/charly-src"
 
       - name: Set up Go (the engine is a Go build)
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0, node24
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
         with:
           go-version-file: ${{ runner.temp }}/charly-src/charly/go.mod
           cache-dependency-path: ${{ runner.temp }}/charly-src/charly/go.sum
