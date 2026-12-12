@@ -43,9 +43,9 @@ norm() { printf '%s\n' "$1" | sed -E "s#$USES_RE#  - uses: PIN#; s#$REUSABLE_RE#
 pin_state() {
   local c="$1" pin
   [[ -z "$c" ]] && { echo absent; return 0; }
-  pin="$(printf '%s\n' "$c" | grep -m1 -oE 'actions/github-script@[^ ]*' || true)"
-  [[ -z "$pin" ]] && { echo no-uses; return 0; }
-  if printf '%s' "$pin" | grep -qE '@[0-9a-f]{40}'; then echo pinned; else echo mutable; fi
+  [[ "$c" =~ actions/github-script@[^[:space:]]* ]] || { echo no-uses; return 0; }
+  pin="${BASH_REMATCH[0]}"
+  if [[ "$pin" =~ @[0-9a-f]{40} ]]; then echo pinned; else echo mutable; fi
 }
 
 # prose_state — PURE. identical | drifted | absent

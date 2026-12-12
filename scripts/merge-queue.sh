@@ -108,13 +108,13 @@ verify_one() { # verify_one <owner/repo> ; exit 1 (via the caller's counter) on 
     echo "verify $repo: FAIL — no '$RULESET_NAME' ruleset" >&2
     return 1
   fi
-  if ! gh api "repos/$repo/rulesets/$id" \
-      --jq '[.rules[] | select(.type == "merge_queue")] | length == 1' | grep -qx true; then
+  if ! grep -qx true < <(gh api "repos/$repo/rulesets/$id" \
+      --jq '[.rules[] | select(.type == "merge_queue")] | length == 1'); then
     echo "verify $repo: FAIL — ruleset $id carries no merge_queue rule" >&2
     return 1
   fi
-  if ! gh api "repos/$repo/rulesets/$id" \
-      --jq '[.conditions.ref_name.include[] | select(. == "~DEFAULT_BRANCH")] | length == 1' | grep -qx true; then
+  if ! grep -qx true < <(gh api "repos/$repo/rulesets/$id" \
+      --jq '[.conditions.ref_name.include[] | select(. == "~DEFAULT_BRANCH")] | length == 1'); then
     echo "verify $repo: FAIL — ruleset $id does not target ~DEFAULT_BRANCH" >&2
     return 1
   fi

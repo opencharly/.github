@@ -89,7 +89,7 @@ jobs:
           base="https://opencharly.github.io/${GITHUB_REPOSITORY#*/}"
           case "$FORMAT" in
             deb)
-              if curl -fsSL "$base/dists/stable/main/binary-amd64/Packages" | grep -qx "Version: ${version}"; then
+              if grep -qx "Version: ${version}" < <(curl -fsSL "$base/dists/stable/main/binary-amd64/Packages"); then
                 skip=true
               fi
               ;;
@@ -102,13 +102,13 @@ jobs:
                   *.xz) dec="xz -dc" ;;
                   *) dec="cat" ;;
                 esac
-                if curl -fsSL "$base/amd64/$primary" | $dec | grep -q "ver=\"${version}\""; then
+                if grep -q "ver=\"${version}\"" < <(curl -fsSL "$base/amd64/$primary" | $dec); then
                   skip=true
                 fi
               fi
               ;;
             archlinux)
-              if curl -fsSL "$base/amd64/charly.db.tar.zst" | zstd -dc | tar -t 2>/dev/null | grep -qx "charly-${version}-1/"; then
+              if grep -qx "charly-${version}-1/" < <(curl -fsSL "$base/amd64/charly.db.tar.zst" | zstd -dc | tar -t); then
                 skip=true
               fi
               ;;
@@ -142,11 +142,11 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
 
       # The shared install assertions live in this repo, not the caller's; the install-tests run
       # one script so every distro asserts the same package contract.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           repository: opencharly/.github
           ref: ${{ inputs.org-ref }}
@@ -417,7 +417,7 @@ jobs:
           rm -f key.gpg charly-candy-charly.yml
           rm -rf bin plugins .charly-lib .org .git
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7, node24
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, node24
         with:
           name: package-repo
           path: ${{ inputs.repo-path }}

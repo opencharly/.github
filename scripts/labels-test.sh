@@ -488,7 +488,7 @@ echo "ok   a bare value on two axes is refused"
 
 # 14a2. a pair of axes that declares shares_values_with may share a bare word; dropping the
 # declaration makes the same word a refused collision again.
-jq '[.axes[] | select(.shares_values_with)] | length' "$STATE/repo/labels/taxonomy.json" | grep -qx 1 \
+grep -qx 1 < <(jq '[.axes[] | select(.shares_values_with)] | length' "$STATE/repo/labels/taxonomy.json") \
   || fail "the taxonomy must declare exactly one sharing axis"
 capture validate
 [[ $RC -eq 0 ]] || fail "a declared shared word (hive:podman beside requires:podman) must pass validate: $OUT"

@@ -6,7 +6,8 @@
 # The module directory is an input because the plugin repos keep their Go module under
 # `candy/<name>/`, while `sdk`/`spec` sit at the repo root. The toolchain comes from that
 # module's own `go` directive (go-version-file), and the linter version is pinned here at
-# v2.13.2 so every adopter runs the same one.
+# v2.16.0 (built with go1.27.4) so every adopter runs the same one. A linter built with an
+# older Go than the module's toolchain cannot read that toolchain's standard library.
 name: lint
 
 on:
@@ -27,16 +28,16 @@ jobs:
     runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'opencharly') }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
         with:
           go-version-file: ${{ inputs.working-directory }}/go.mod
           # Explicitly OFF: the default caches a persistent self-hosted runner's whole Go
           # cache (scripts/setup-go-cache_test.sh). The runner keeps its module cache warm.
           cache: false
 
-      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7, node24
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0, node24
         with:
-          version: v2.13.2
+          version: v2.16.0
           working-directory: ${{ inputs.working-directory }}

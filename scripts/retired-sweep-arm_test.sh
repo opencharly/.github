@@ -362,7 +362,9 @@ if [[ "$SKIP_CONTROLS" -eq 0 ]]; then
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
 start = text.index("      # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.")
-end = text.index("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24\n        with:\n          repository: opencharly/action-review")
+# The block ends at the step that checks out opencharly/action-review, found by what it
+# checks out — never by its action pin, which moves with every action release.
+end = text.rindex("      - uses: actions/checkout@", start, text.index("          repository: opencharly/action-review", start))
 block = text[start:end]
 moved = text[:start] + text[end:]
 # The same block, one job over: a job of its own, with the review job skipped
