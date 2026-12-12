@@ -12,7 +12,8 @@
 # WHY IT IS A WORKFLOW (not a keeper script): creating a ref under the `creation`
 # rule needs a ruleset BYPASS actor. The `charly-auto-merge` App IS that actor; as in
 # retire-per-repo-dispatchers.yml, the keeper-run scripts deliberately add NO human
-# bypass to the ruleset. The workflow mints the App token and exports it as GH_TOKEN.
+# bypass to the ruleset. The workflow mints the App's tokens and exports each as its step's
+# GH_TOKEN.
 #
 # TWO THINGS THE REF IS NOT ENOUGH FOR (opencharly/.github#180).
 #
@@ -39,9 +40,11 @@
 #    now FAILS on that state rather than reporting a clean org (the summary line reports
 #    `needs_keeper_settings=<n>`).
 #
-# REQUIRED APP PERMISSION: `contents: write` — used through the ruleset bypass the App
-# holds for protected-main writes. No `workflows: write` is needed (this
-# creates a ref, it does not write a workflow file).
+# TWO TOKENS, EACH WITH WHAT ITS STEP CALLS. The bootstrap step's token holds `contents: write`
+# (the ref, through the ruleset bypass the App holds for protected-main writes) and
+# `workflows: write` (the tag-on-merge caller it writes is a workflow file). The label step's
+# token holds `issues: write` only: creating a label needs it, and the bypass credential does
+# not carry it.
 #
 # SAFE + IDEMPOTENT: an existing `main` is skipped, never moved; a repo with no
 # non-main ref to seed from is skipped with a message. Re-running is a no-op.
@@ -79,6 +82,17 @@ jobs:
           permission-contents: write
           permission-workflows: write
 
+      - name: Create the label token (charly-auto-merge App, issues only)
+        id: labels-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
+        with:
+          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
+          # The labels go to the repositories this run bootstraps, named by the dispatch input.
+          # jactionlint ignore=github-app
+          owner: ${{ github.repository_owner }}
+          permission-issues: write
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
 
       - name: Bootstrap the initial main (org-wide)
@@ -101,7 +115,7 @@ jobs:
 
       - name: Sync the org issue-label taxonomy (the bootstrapped repos)
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.labels-token.outputs.token }}
           REPOS: ${{ inputs.repos }}
         run: |
           set -euo pipefail

@@ -146,4 +146,14 @@ if OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1;
   echo "FAIL: must require GH_TOKEN" >&2; exit 1
 fi
 
+# The label step creates labels, which needs `issues: write`: its GH_TOKEN is the label token,
+# and that token is minted with `permission-issues: write` (opencharly/.github#496's refusal).
+WF="$root/.github/workflows/bootstrap-repo-main.yml"
+label_step="$(awk '/^ *- name: Sync the org issue-label taxonomy/ { p=1; print; next } p && /^ *- (name|uses):/ { exit } p' "$WF")"
+grep -qE '^ +GH_TOKEN: \$\{\{ steps\.labels-token\.outputs\.token \}\}$' <<<"$label_step" \
+  || { echo "FAIL: the label step must use the label token (steps.labels-token)" >&2; exit 1; }
+mint="$(awk '/^ *id: labels-token$/ { p=1; next } p && /^ *- (name|uses):/ { exit } p' "$WF")"
+grep -qE '^ +permission-issues: write$' <<<"$mint" \
+  || { echo "FAIL: the label token must be minted with permission-issues: write" >&2; exit 1; }
+
 echo "bootstrap-repo-main_test: all assertions passed"
