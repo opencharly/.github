@@ -110,7 +110,12 @@ jobs:
             echo
             echo '| seconds | package | test |'
             echo '| ---: | --- | --- |'
-            awk -F '\t' 'NR <= 10 { gsub(/\|/, "\\\\|", $3); print "| " $1 " | " $2 " | " $3 " |" }' "$durations"
+            awk -F '\t' 'NR <= 10 {
+              parts = split($3, part, "|")
+              name = part[1]
+              for (i = 2; i <= parts; i++) name = name "\\|" part[i]
+              print "| " $1 " | " $2 " | " name " |"
+            }' "$durations"
           } >>"$GITHUB_STEP_SUMMARY"
           echo "artifact=go-test-durations-$(printf '%s' "$MODULE_DIR" | tr -c 'A-Za-z0-9_-' '-')" >>"$GITHUB_OUTPUT"
 

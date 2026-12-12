@@ -27,12 +27,15 @@ jobs:
   controls:
     # THE STEPS' OWN CONTROLS. Each fails if the step it guards stops catching its failure
     # mode: a LINK-ONLY failure must be caught by go build (vet and test pass on the same
-    # tree), and a stale cached PASS must be caught by -count=1.
+    # tree), a stale cached PASS must be caught by -count=1, and the durations report must
+    # carry the slowest tests, in order, to the artifact the gate uploads.
+    needs: gate
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
-    # Two tiny fixtures: a hung step must not hold a fleet runner for six hours.
+    # Tiny fixtures: a hung step must not hold a fleet runner for six hours.
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v5, node24
@@ -80,6 +83,52 @@ jobs:
             echo "a passing test's output reached the log" >&2
             exit 1
           fi
+      - name: the gate's report step ranks the tests by duration and names the artifact
+        run: |
+          # Run the SHIPPED step body against events whose durations are known.
+          python3 - >"$RUNNER_TEMP/report-step.sh" <<'PY'
+          import yaml
+
+          steps = yaml.safe_load(open(".github/workflows/plugin-go.yml"))["jobs"]["go"]["steps"]
+          [report] = [s for s in steps if s.get("name") == "slowest tests"]
+          [upload] = [s for s in steps if s.get("name") == "upload the test durations"]
+          assert report["shell"] == "bash", "the pipe needs the pipefail that shell: bash gives"
+          assert upload["with"]["path"].endswith("/go-test-durations.tsv")
+          assert "steps.durations.outputs.artifact" in upload["with"]["name"]
+          print(report["run"])
+          PY
+          step="$RUNNER_TEMP/report-step.sh"
+          work="$RUNNER_TEMP/report"
+          rm -rf "$work"
+          mkdir -p "$work"
+          python3 - >"$work/go-test-events.json" <<'PY'
+          import json
+
+          tests = [("TestTen", 10), ("TestTwo", 2.5), ("Test|Pipe", 1)]
+          tests += [(f"TestSmall{i}", 0.01) for i in range(8)]
+          for name, elapsed in tests:
+              print(json.dumps({"Action": "pass", "Package": "fx/p", "Test": name, "Elapsed": elapsed}))
+          print(json.dumps({"Action": "fail", "Package": "fx/p", "Test": "TestFailed", "Elapsed": 3}))
+          print(json.dumps({"Action": "pass", "Package": "fx/p", "Elapsed": 99}))
+          PY
+          RUNNER_TEMP="$work" MODULE_DIR=candy/x GITHUB_STEP_SUMMARY="$work/summary" GITHUB_OUTPUT="$work/output" \
+            bash --noprofile --norc -eo pipefail "$step"
+          cat "$work/go-test-durations.tsv" "$work/summary" "$work/output"
+          # Every test once, slowest first, compared as numbers; a package event is not a test.
+          test "$(wc -l <"$work/go-test-durations.tsv")" -eq 12
+          test "$(cut -f3 "$work/go-test-durations.tsv" | head -n 4 | tr '\n' ' ')" = 'TestTen TestFailed TestTwo Test|Pipe '
+          test "$(grep -c '| fx/p |' "$work/summary")" -eq 10
+          grep -qF '| 10 | fx/p | TestTen |' "$work/summary"
+          grep -qF '| 1 | fx/p | Test\|Pipe |' "$work/summary"
+          grep -qxF 'artifact=go-test-durations-candy-x' "$work/output"
+      - name: the gate uploaded its durations as an artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name go-test-durations--github-selftest-go --dir "$RUNNER_TEMP/uploaded"
+          cat "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
+          grep -qF 'TestSelftest' "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
       - name: a link-only failure is caught by go build
         run: |
           cd .github/selftest/linkfail
