@@ -29,8 +29,7 @@ jobs:
     # The caller's grant is the CEILING: a called job that declares a scope above it fails the
     # WHOLE run at startup, with zero jobs and no verdict. Installed callers are copies of the
     # dispatcher updated only by `scripts/reconcile-tag-on-merge-callers.sh`, so this job declares
-    # nothing beyond the dispatcher's `contents: write`; the enqueue's `pull-requests: write`
-    # comes from the App token below, never from GITHUB_TOKEN.
+    # nothing beyond the dispatcher's `contents: write`.
     permissions:
       contents: write
     env:
@@ -41,12 +40,7 @@ jobs:
       # on — a green detector over merges the sweep never looked at.
       SWEEP_WINDOW_HOURS: "24"
     steps:
-      # The PAT fallback for the stall detector's org-wide token (the last step). The
-      # tags themselves are created with this job's GITHUB_TOKEN (contents: write).
-      - name: Use PAT bot token
-        id: bot-token-pat
-        run: echo "token=${{ secrets.CHARLY_BOT_TOKEN }}" >> "$GITHUB_OUTPUT"
-
+      # The tags are created with this job's GITHUB_TOKEN (contents: write).
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:
           script: |
@@ -276,121 +270,3 @@ jobs:
             exit 1
           fi
           echo "${window_hours}h sweep window: every merged PR carries a tag at its merge commit."
-
-      # THE STALL SCAN, ON EVERY MERGE (opencharly/.github#175, #309). A merge moves a base, which is
-      # exactly the moment an armed PR elsewhere goes BEHIND — and the detector's own `*/30` schedule is
-      # best-effort: measured 2026-11-29..12-02, it ran roughly once per 10-20 h (03:14Z on 12-02, then
-      # nothing for 20 h), so it never ran during opencharly/opencharly#1398's 40-minute BEHIND stall.
-      # This run is delivered by the one proven trigger (workflow_run on the validator), so the scan
-      # rides it: one org-wide GraphQL read, and ONE comment per newly stalled (class, head), which
-      # wakes the owner's GitHub watcher. The script is checked out at the reusable's own default
-      # branch — the ref every caller names — because a `workflow_run` event carries no
-      # `github.workflow_sha`, so a checkout pinned to it resolves an empty ref and fails.
-      # `continue-on-error`: another repository's stall must never redden or block THIS
-      # repository's tagging; the scheduled detector stays the red backstop.
-      - name: Check out the stall detector at the reusable's default branch
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, node24
-        with:
-          repository: opencharly/.github
-          ref: main
-          path: .org-stall-detector
-          sparse-checkout: scripts/check-stalled-automerge.sh
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      # The detector reads EVERY repository of the org and comments on a stalled PR wherever it
-      # is, so its token is org-wide — and carries only what the scan and the comment need.
-      - name: Create the stall detector's token (GitHub App, org-wide, read + comment)
-        id: bot-token-detector
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
-        with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          # The detector scans every repository and comments org-wide, so this token is org-wide.
-          # jactionlint ignore=github-app
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-pull-requests: read
-          permission-issues: write
-
-      # A PASS LANDS ITSELF (opencharly/.github#437, #448). The arm step cannot enqueue: it runs
-      # inside the required workflow, so GitHub refuses `enqueuePullRequest` with "Required workflow
-      # … is still running". Here the run is COMPLETE, its checks are settled, and a queue-enabled
-      # base branch takes the armed PR. One action per PASSed PR of the completed validator run.
-      # The enqueue's write scope comes from the App, not GITHUB_TOKEN: a job-level
-      # `pull-requests: write` here would exceed the dispatcher caller's grant and fail every
-      # installed caller at startup. The token names the OWNER installation and the ONE
-      # repository it acts on: a repository-scoped mint (owner unset) is refused when the App
-      # has no installation on that repository, and an owner-scoped mint without `repositories`
-      # would carry access to every repository of the org.
-      - name: Create the enqueue token (GitHub App, this repository, pull-requests + merge-queues write)
-        id: token-enqueue
-        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' }}
-        continue-on-error: true
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0, node24
-        with:
-          client-id: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-          permission-pull-requests: write
-          # The mutation is a merge-queue action, and the App carries this scope too; a scoped
-          # installation token holds only the scopes requested here.
-          permission-merge-queues: write
-
-      # A token that could not be minted leaves the PR un-enqueued with no red check anywhere, so
-      # the failure is named in the log; the step above is `continue-on-error` because another
-      # repository's landing must never redden this repository's tagger.
-      - name: Report an unavailable enqueue token
-        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' && steps.token-enqueue.outputs.token == '' }}
-        run: echo "::warning::the enqueue token could not be minted — the PASSed PR stays un-enqueued (opencharly/.github#459)"
-
-      - name: Enqueue an armed PASS into the merge queue
-        id: enqueue-after-run
-        if: ${{ !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.name == 'charly/pr-validator' && steps.token-enqueue.outputs.token != '' }}
-        continue-on-error: true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
-        with:
-          # Only a token that carries the write scopes runs the mutation: GITHUB_TOKEN here is
-          # read-only, and an attempt through it reports a refusal that reads like a code problem.
-          github-token: ${{ steps.token-enqueue.outputs.token }}
-          script: |
-            const repo = { ...context.repo };
-            const read = async (n) => (await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) {
-                pullRequest(number: $number) { id state baseRefName autoMergeRequest { mergeMethod } mergeQueueEntry { state } }
-              }
-            }`, { ...repo, number: n })).repository.pullRequest;
-            const queueMethod = async (branch) => {
-              const r = await github.graphql(`query($owner: String!, $repo: String!, $branch: String!) {
-                repository(owner: $owner, name: $repo) { mergeQueue(branch: $branch) { configuration { mergeMethod } } }
-              }`, { ...repo, branch });
-              return r.repository.mergeQueue?.configuration?.mergeMethod || null;
-            };
-            for (const p of (context.payload.workflow_run.pull_requests || [])) {
-              try {
-                const pr = await read(p.number);
-                if (pr.state !== 'OPEN' || !pr.autoMergeRequest) { core.info(`#${p.number}: not an open armed PR — skipped`); continue; }
-                const m = await queueMethod(pr.baseRefName);
-                if (!m) { core.info(`#${p.number}: base ${pr.baseRefName} has no merge queue — nothing to enqueue`); continue; }
-                if (pr.mergeQueueEntry) { core.info(`#${p.number}: already ${pr.mergeQueueEntry.state}`); continue; }
-                await github.graphql(`mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { state position } } }`, { id: pr.id });
-                const after = await read(p.number);
-                if (after.state !== 'MERGED' && !after.mergeQueueEntry) throw new Error(`#${p.number}: no entry after enqueue`);
-                core.info(`#${p.number}: enqueued (${after.mergeQueueEntry ? after.mergeQueueEntry.state : 'merged'})`);
-              } catch (e) {
-                core.warning(`#${p.number}: enqueue failed — ${String(e?.message || e)}`);
-              }
-            }
-
-      - name: Scan the org for silently stalled PRs and tell their owners
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ steps.bot-token-detector.outputs.token || steps.bot-token-pat.outputs.token }}
-        run: bash .org-stall-detector/scripts/check-stalled-automerge.sh

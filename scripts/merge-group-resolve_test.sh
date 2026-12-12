@@ -4,7 +4,7 @@
 # the number, and an unreadable head_ref must fail loudly.
 #
 # The step's `run:` text is EXTRACTED from the shipped caller workflow and RUN (the same
-# pattern as scripts/head-settle_test.sh and scripts/alarm-channel_test.sh), so the text
+# pattern as scripts/head-settle_test.sh and scripts/arm-enable_test.sh), so the text
 # under test cannot drift from the shipped text. A CONTROL re-runs the fixtures against the
 # same text with the prefix tolerance removed and requires the prefixed case to fail — a
 # grep of the workflow string is not a test of the derivation.

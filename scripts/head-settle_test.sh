@@ -571,8 +571,7 @@ echo "ok  (H4) the class table  -> 4 EMPTY is named in the shipped text, and abs
 # check run on the head, so ONE completed FAILURE of this NON-required check run leaves
 # the pull request permanently `unstable`; `enablePullRequestAutoMerge` is refused while
 # unstable, and the job that would clear it must itself complete to fail. A self-
-# perpetuating deadlock: the gate poisoned the condition it waits on. (Same POISON class
-# scripts/check-stalled-automerge.sh shape 3 documents for the REQUIRED context.)
+# perpetuating deadlock: the gate poisoned the condition it waits on.
 #
 # The contract that closes it, all three parts asserted here because deleting ANY ONE
 # silently restores either the deadlock or the invisibility:
