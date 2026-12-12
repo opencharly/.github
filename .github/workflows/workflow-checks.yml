@@ -239,6 +239,12 @@ jobs:
         run: python3 scripts/check-caller-permissions.py
       - name: Prove the caller-permission check fires on a read grant under a write declaration
         run: python3 scripts/check-caller-permissions.py --self-test
+      # A reusable reads only the secrets its caller passes: every secrets.X it reads is declared,
+      # and every caller in this repository passes it.
+      - name: Every secret a reusable reads is declared and passed (check-caller-secrets)
+        run: python3 scripts/check-caller-secrets.py
+      - name: Self-test the caller-secrets check
+        run: python3 scripts/check-caller-secrets.py --self-test
       - name: Exercise the pinned github-script runtime
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         with:

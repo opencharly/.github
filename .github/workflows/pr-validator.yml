@@ -164,6 +164,11 @@ on:
     secrets:
       AI_REVIEW_API_KEY:
         required: false
+      # The App the arm job arms auto-merge with; a caller that does not pass them fails at start.
+      CHARLY_AUTO_MERGE_APP_ID:
+        required: true
+      CHARLY_AUTO_MERGE_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       pr-number:

@@ -154,6 +154,9 @@ jobs:
       ai_review_provider: ${{ vars.AI_REVIEW_PROVIDER }}
       ai_review_model: ${{ vars.AI_REVIEW_MODEL }}
       ai_review_base_url: ${{ vars.AI_REVIEW_BASE_URL }}
-    # The one secret the validator reads, by name (opencharly/.github#340).
+    # The secrets the validator reads, each by name: the review's API key and the App the arm
+    # job arms auto-merge with.
     secrets:
       AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+      CHARLY_AUTO_MERGE_APP_ID: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+      CHARLY_AUTO_MERGE_PRIVATE_KEY: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
