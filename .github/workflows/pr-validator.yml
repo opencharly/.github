@@ -1241,9 +1241,8 @@ jobs:
               ...context.repo, issue_number, per_page: 100,
             });
             const gate = comments.filter(c => c.user.login === 'github-actions[bot]');
-            // A gate comment's class, by its form: HOP's `## BLOCK` or `## RCA` from
-            // `pr-validator`, or the gate's pre-HOP `## Review — BLOCK` / `## validator
-            // INCONCLUSIVE` heading. The gate's `## ASK` notices count as neither.
+            // A gate comment's class: HOP's `## BLOCK` or `## RCA` from `pr-validator`. Any
+            // other comment, the gate's `## ASK` notices included, counts as neither.
             const hopOf = (b) => {
               const lines = String(b ?? '').replace(/^\s+/, '').split('\n').map(l => l.trimEnd());
               const at = lines.findIndex((l, i) => i > 0 && l !== '');
@@ -1257,9 +1256,8 @@ jobs:
             };
             const classOf = (b) => {
               const hop = hopOf(b);
-              if (hop) return hop.verb === 'BLOCK' ? 'BLOCK' : hop.verb === 'RCA' ? 'INCONCLUSIVE' : '';
-              if (b.includes('## validator INCONCLUSIVE')) return 'INCONCLUSIVE';
-              return b.includes('## Review — BLOCK') ? 'BLOCK' : '';
+              if (!hop) return '';
+              return hop.verb === 'BLOCK' ? 'BLOCK' : hop.verb === 'RCA' ? 'INCONCLUSIVE' : '';
             };
             const bodies = gate.map(c => c.body ?? '');
             const blocks = bodies.filter(b => classOf(b) === 'BLOCK').length;
