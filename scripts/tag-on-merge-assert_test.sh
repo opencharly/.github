@@ -38,6 +38,14 @@
 #   9. STRUCT — tag-on-merge writes NOTHING to a branch: no contents API call, and
 #               the only refs it creates are refs/tags/*. The merge's record is its
 #               squash commit (opencharly/opencharly#1464).
+#  11. STRUCT — every tag is created with the org App token: the tag step's `github-token` is
+#               the mint step's output, and the mint asks for `permission-workflows: write`.
+#               GitHub refuses GITHUB_TOKEN a tag at a merge a later workflow-changing merge
+#               has passed, and a GITHUB_TOKEN tag fires no `push: tags` workflow.
+#  12. STRUCT — no error is turned into a warning or ignored: no `continue-on-error`, no
+#               `core.warning`, no `— continuing`, no bare `catch {` that swallows the error.
+#  13. STRUCT — the job's own GITHUB_TOKEN only reads (`contents: read`): every write is the
+#               App's, so a write through GITHUB_TOKEN is refused rather than silently made.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,6 +85,26 @@ fi
 refs_created="$(grep -oE "ref: \`refs/[a-z]+/" "$WF" | sort -u)"
 [ "$refs_created" = 'ref: `refs/tags/' ] \
   || fail "tag-on-merge may create only refs/tags/* (got: $refs_created)"
+
+# --- the token guard (cases 11-13) ---------------------------------------------
+TAG="Tag every merged pull request at its merge commit"
+extract_step_yaml "$WF" "^ *- name: Mint the tag token " "$STATE/mint.yml"
+extract_step_yaml "$WF" "^ *- name: ${TAG}$" "$STATE/tag.yml"
+[ -s "$STATE/mint.yml" ] || fail "the tag-token mint step could not be extracted — its name has drifted"
+[ -s "$STATE/tag.yml" ] || fail "the tagging step could not be extracted — its name has drifted"
+grep -q 'id: tag-token' "$STATE/mint.yml" || fail "the mint step must carry id: tag-token"
+grep -q 'uses: actions/create-github-app-token@' "$STATE/mint.yml" \
+  || fail "the tag token must be minted by actions/create-github-app-token"
+grep -qE '^ +permission-workflows: write$' "$STATE/mint.yml" \
+  || fail "the tag token must carry permission-workflows: write — without it GitHub refuses a tag at a merge a later workflow-changing merge has passed"
+grep -qE '^ +github-token: \$\{\{ steps\.tag-token\.outputs\.token \}\}$' "$STATE/tag.yml" \
+  || fail "the tagging step must create its tags with the minted App token (github-token: steps.tag-token.outputs.token)"
+if grep -nE 'continue-on-error|core\.warning|— continuing|catch \{' "$WF"; then
+  fail "tag-on-merge must not turn an error into a warning or ignore it"
+fi
+job_perms="$(awk '/^    permissions:/ { p=1; next } p && /^      [a-z-]+:/ { print; next } p { exit }' "$WF")"
+[ "$job_perms" = "      contents: read" ] \
+  || fail "the tag job's GITHUB_TOKEN must only read (permissions: contents: read; got: $job_perms)"
 
 # The dispatcher's `push` backstop must cover every fork default (main/master/stable);
 # the `workflow_run` path covers validator merges, but a bot/human merge needs this one.
@@ -214,4 +242,4 @@ jq -n '[range(1; 4001) | {ref: "refs/tags/v2026.313.\(.)", object: {sha: ("00000
 RC=0; run_case c7 "$STATE/p7.json" "$STATE/t7.json" "$STATE/tagobj.json"
 expect_green c7
 
-echo "PASS: tag-on-merge untagged-merge detector (11 properties: 5 green arms, 2 red arms naming the merge, 4 structural)"
+echo "PASS: tag-on-merge untagged-merge detector (14 properties: 5 green arms, 2 red arms naming the merge, 7 structural)"

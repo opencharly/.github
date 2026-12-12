@@ -121,16 +121,13 @@ jobs:
     needs: wait-for-merge
     permissions:
       # The called job's declarations must stay within this grant: a called job that declares a
-      # scope above its caller's grant fails the WHOLE run at startup, with zero jobs. The
-      # enqueue of an armed PASS into the merge queue therefore uses the App token, not
-      # GITHUB_TOKEN — the ceiling here is `pull-requests: read`.
-      contents: write
-      pull-requests: read
+      # scope above its caller's grant fails the WHOLE run at startup, with zero jobs. The tagger
+      # writes with the App token, so its GITHUB_TOKEN only reads.
+      contents: read
     # Callers track the main branch ON PURPOSE: a merge to the tagger is every repo's tagger.
     # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/tag-on-merge.yml@main
-    # The three secrets the tagger reads, by name (opencharly/.github#340).
+    # The two secrets the tagger mints its App token from, by name.
     secrets:
       CHARLY_AUTO_MERGE_APP_ID: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
       CHARLY_AUTO_MERGE_PRIVATE_KEY: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
-      CHARLY_BOT_TOKEN: ${{ secrets.CHARLY_BOT_TOKEN }}

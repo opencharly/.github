@@ -16,15 +16,10 @@
 # INVOCATION. `on: workflow_call` only — it never self-runs. A repo opts in with a thin caller, and
 # the caller MUST trigger on `workflow_run` completion of `tag-on-merge`, never on `push: tags`.
 #
-# WHY `push: tags` IS THE WRONG TRIGGER HERE, measured (opencharly/.github#277). `tag-on-merge`
-# mints the CalVer tag through the REST API (`git.createRef`), which emits NO push event, so a
-# `push: tags: ['v*']` listener can never see the tag this org actually creates. This was not a
-# hypothesis: `opencharly/pod-crabbox` merged and was tagged `v2026.307.1759` at `1b9a9c06`, the
-# caller declared `push: tags`, and ZERO image runs were created — every `image` run on record was
-# `pull_request`. The org's own `charly/.github/workflows/release-binary.yml` already documents the
-# remedy: chain off tag-on-merge COMPLETION, "the ONE trigger whose event delivery is proven".
-# `pod-crabbox` adopted exactly that shape and the publish then ran (`image | event=workflow_run |
-# completed/success`, and `ghcr.io/opencharly/pod-crabbox:2026.307.1828` exists).
+# WHY ONE TRIGGER, AND WHICH. `tag-on-merge` creates the CalVer tag with the org App, and the
+# App's tag push fires `push: tags` as well as completing the `tag-on-merge` run. A caller listens
+# on ONE of them, so one event starts one build: the `tag-on-merge` completion, after which the
+# caller builds the repository's newest `v*` tag.
 #
 # The canonical caller — copy this, do not invent a variant:
 #

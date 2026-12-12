@@ -303,8 +303,9 @@ gate's own check is not independently green.
 ## The `charly-auto-merge` App (org secrets)
 
 The App makes the org's protected-main writes (bootstrapping `main`, syncing
-forks) and the validator's bot actions; tags are created with each repository's
-own `GITHUB_TOKEN`.
+forks), the validator's bot actions, and every CalVer tag: GitHub refuses
+`GITHUB_TOKEN` a tag at a merge whose workflow files differ from the default
+branch's current head, and a `GITHUB_TOKEN` tag fires no `push: tags` workflow.
 
 Setup (already done org-wide):
 
@@ -314,7 +315,6 @@ Setup (already done org-wide):
   permissions → Workflows: Read and write) for the org cutover's dispatcher
   deletions (`.github/workflows/*`), on top of `contents: write`.
 - Org secrets `CHARLY_AUTO_MERGE_APP_ID` + `CHARLY_AUTO_MERGE_PRIVATE_KEY`.
-  Fallback: `CHARLY_BOT_TOKEN` (fine-grained PAT, Contents: write + Workflows: write).
 
 
 ## Issue-label taxonomy
