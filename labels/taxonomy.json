@@ -1292,7 +1292,7 @@
     {
       "name": "basis:design",
       "replacement": null,
-      "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the cited D-id stays in the Cited field."
+      "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the D-id is named in the issue's text."
     }
   ],
   "renames": [
@@ -1346,83 +1346,38 @@
     "fields": [
       {
         "id": "problem",
-        "label": "Problem statement — expected vs actual",
+        "label": "Problem statement",
         "kind": "textarea",
         "required": true,
-        "description": "What should happen and what does, with the command, its output and the revision, and what it blocks. The RCA record's first line (AGENTS.md C1)."
-      },
-      {
-        "id": "evidence",
-        "label": "Problem statement — evidence (verified: commands with output, file:line, measurements)",
-        "kind": "textarea",
-        "required": true,
-        "description": "The instrument's trace. Prose alone ('it seems to fail') is a hypothesis, which means the RCA is not finished."
-      },
-      {
-        "id": "classification",
-        "label": "Problem statement — classification",
-        "kind": "dropdown",
-        "required": true,
-        "description": "A blocking finding blocks the filer's own progress, so the filer claims it at filing and fixes it; a non-blocking one is separable and left unclaimed.",
-        "options": [
-          "Blocking — it blocks the filer's own progress, so the filer claims it at filing and fixes it.",
-          "Non-blocking — genuinely separable; left unclaimed for a later session to pick up."
+        "description": "What happens, and what should happen instead. Impact: who or what is affected, and how badly.",
+        "value_lines": [
+          "- Observed behaviour:",
+          "- Expected behaviour:",
+          "- Steps to reproduce:",
+          "- Inputs, versions and environment:",
+          "- Impact:"
         ]
       },
       {
-        "id": "mechanism",
-        "label": "Root cause analysis — mechanism",
+        "id": "rca",
+        "label": "Root cause analysis",
         "kind": "textarea",
-        "required": true,
-        "description": "The cause, and the test that showed it (AGENTS.md C1)."
-      },
-      {
-        "id": "missed-control",
-        "label": "Root cause analysis — missed control",
-        "kind": "textarea",
-        "required": true,
-        "description": "The control that should have caught it, and why it did not fire."
-      },
-      {
-        "id": "blast-radius",
-        "label": "Root cause analysis — blast radius",
-        "kind": "textarea",
-        "required": true,
-        "description": "Sibling code paths, other repos, every other text carrying the same claim, other sessions' work."
-      },
-      {
-        "id": "root-fix",
-        "label": "Root cause analysis — root fix",
-        "kind": "textarea",
-        "required": true,
-        "description": "The fix at the mechanism and at the control — the candidate the spike proved."
+        "required": false,
+        "description": "What the filer already knows or suspects about the cause, and the evidence for it."
       },
       {
         "id": "spike",
         "label": "Spike",
         "kind": "textarea",
-        "required": true,
-        "description": "Paste the C2 round with its commands, outputs and exit codes, or write 'none: <why>' for a finding nobody has started fixing.",
-        "value_lines": [
-          "**RCA claim:** <the cause, one sentence>",
-          "**Candidates spiked:** <each: the instrument, commands, output, exit code, works / fails>",
-          "**Winner:** <the candidate the diff implements, and why it beat the others — or \"none worked\">",
-          "**RCA verdict:** confirmed — <winner> works / refuted — no candidate works, RCA redone"
-        ]
+        "required": false,
+        "description": "Any experiment the filer has already tried, such as a workaround or a candidate fix, and what happened."
       },
       {
-        "id": "remedy",
-        "label": "Remedy / files the remedy will touch",
+        "id": "remedies",
+        "label": "Remedies",
         "kind": "textarea",
-        "required": true,
-        "description": "The primary action and the paths; the classifier uses these."
-      },
-      {
-        "id": "cited",
-        "label": "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)",
-        "kind": "input",
-        "required": true,
-        "description": "What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none."
+        "required": false,
+        "description": "Possible ways to resolve the issue that the filer can already see."
       }
     ],
     "requires_values": [

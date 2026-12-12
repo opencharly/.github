@@ -1,90 +1,46 @@
 name: Issue
-description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly one category, one type and one basis, and optionally any number of requires, any number of hive, any number of rule, any number of design and at most one origin.
+description: File an org-wide issue in HOP's issue template - the problem statement, and the root cause analysis, spike and remedies the filer already has - carrying exactly one category, one type and one basis, and optionally any number of requires, any number of hive, any number of rule, any number of design and at most one origin.
 title: "[issue] "
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly one category, one type and one basis. It may also carry any number of requires, any number of hive, any number of rule, any number of design and at most one origin. There is no fallback: if the evidence does not decide, improve the issue or split it.
+        This form writes HOP's issue template (HOP.md section 12). The problem statement is required; fill the root cause analysis, the spike and the remedies only when you already have something to put in them. Everything learned after filing goes on the thread, as HOP messages. Every issue carries exactly one category, one type and one basis. It may also carry any number of requires, any number of hive, any number of rule, any number of design and at most one origin. There is no fallback: if the evidence does not decide, improve the issue or split it.
   - type: textarea
     id: problem
     attributes:
-      label: "Problem statement — expected vs actual"
-      description: "What should happen and what does, with the command, its output and the revision, and what it blocks. The RCA record's first line (AGENTS.md C1)."
+      label: "Problem statement"
+      description: "What happens, and what should happen instead. Impact: who or what is affected, and how badly."
+      value: |
+        - Observed behaviour:
+        - Expected behaviour:
+        - Steps to reproduce:
+        - Inputs, versions and environment:
+        - Impact:
     validations:
       required: true
   - type: textarea
-    id: evidence
+    id: rca
     attributes:
-      label: "Problem statement — evidence (verified: commands with output, file:line, measurements)"
-      description: "The instrument's trace. Prose alone ('it seems to fail') is a hypothesis, which means the RCA is not finished."
+      label: "Root cause analysis"
+      description: "What the filer already knows or suspects about the cause, and the evidence for it."
     validations:
-      required: true
-  - type: dropdown
-    id: classification
-    attributes:
-      label: "Problem statement — classification"
-      description: "A blocking finding blocks the filer's own progress, so the filer claims it at filing and fixes it; a non-blocking one is separable and left unclaimed."
-      options:
-        - "Blocking — it blocks the filer's own progress, so the filer claims it at filing and fixes it."
-        - "Non-blocking — genuinely separable; left unclaimed for a later session to pick up."
-    validations:
-      required: true
-  - type: textarea
-    id: mechanism
-    attributes:
-      label: "Root cause analysis — mechanism"
-      description: "The cause, and the test that showed it (AGENTS.md C1)."
-    validations:
-      required: true
-  - type: textarea
-    id: missed-control
-    attributes:
-      label: "Root cause analysis — missed control"
-      description: "The control that should have caught it, and why it did not fire."
-    validations:
-      required: true
-  - type: textarea
-    id: blast-radius
-    attributes:
-      label: "Root cause analysis — blast radius"
-      description: "Sibling code paths, other repos, every other text carrying the same claim, other sessions' work."
-    validations:
-      required: true
-  - type: textarea
-    id: root-fix
-    attributes:
-      label: "Root cause analysis — root fix"
-      description: "The fix at the mechanism and at the control — the candidate the spike proved."
-    validations:
-      required: true
+      required: false
   - type: textarea
     id: spike
     attributes:
       label: "Spike"
-      description: "Paste the C2 round with its commands, outputs and exit codes, or write 'none: <why>' for a finding nobody has started fixing."
-      value: |
-        **RCA claim:** <the cause, one sentence>
-        **Candidates spiked:** <each: the instrument, commands, output, exit code, works / fails>
-        **Winner:** <the candidate the diff implements, and why it beat the others — or "none worked">
-        **RCA verdict:** confirmed — <winner> works / refuted — no candidate works, RCA redone
+      description: "Any experiment the filer has already tried, such as a workaround or a candidate fix, and what happened."
     validations:
-      required: true
+      required: false
   - type: textarea
-    id: remedy
+    id: remedies
     attributes:
-      label: "Remedy / files the remedy will touch"
-      description: "The primary action and the paths; the classifier uses these."
+      label: "Remedies"
+      description: "Possible ways to resolve the issue that the filer can already see."
     validations:
-      required: true
-  - type: input
-    id: cited
-    attributes:
-      label: "Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)"
-      description: "What the basis points at - a D-id, a rule or skill, the file with the outdated statement; otherwise none."
-    validations:
-      required: true
+      required: false
   - type: markdown
     attributes:
       value: |
@@ -93,7 +49,7 @@ body:
     id: category
     attributes:
       label: Category
-      description: The work category; exactly one.
+      description: "The work category; exactly one."
       options:
         - category:runtime
         - category:delivery
@@ -107,7 +63,7 @@ body:
     id: type
     attributes:
       label: Type
-      description: The remedy class; exactly one.
+      description: "The remedy class; exactly one."
       options:
         - type:fix
         - type:repo
@@ -122,7 +78,7 @@ body:
     id: basis
     attributes:
       label: Basis
-      description: What the issue is measured against; exactly one.
+      description: "What the issue is measured against; exactly one."
       options:
         - basis:rulebook
         - basis:outdated
@@ -135,7 +91,7 @@ body:
     id: requires
     attributes:
       label: Requires
-      description: Special test environment the work needs; optional, select any that apply.
+      description: "Special test environment the work needs; optional, select any that apply."
       multiple: true
       options:
         - requires:none
@@ -175,7 +131,7 @@ body:
     id: hive
     attributes:
       label: Hive
-      description: The hives the work belongs to: one area hive, plus any distro, backend or substrate hive it is specific to.
+      description: "The hives the work belongs to: one area hive, plus any distro, backend or substrate hive it is specific to."
       multiple: true
       options:
         - hive:charly
@@ -218,7 +174,7 @@ body:
     id: rule
     attributes:
       label: Rule
-      description: Rulebook ids the evidence says are violated, or whose obligation the remedy changes; optional.
+      description: "Rulebook ids the evidence says are violated, or whose obligation the remedy changes; optional."
       multiple: true
       options:
         - rule:c0
@@ -252,7 +208,7 @@ body:
     id: design
     attributes:
       label: Design
-      description: DESIGN areas the issue names as its subject; optional.
+      description: "DESIGN areas the issue names as its subject; optional."
       multiple: true
       options:
         - design:d-api
@@ -304,7 +260,7 @@ body:
     id: origin
     attributes:
       label: Origin
-      description: How the issue came to be filed; at most one, set at filing.
+      description: "How the issue came to be filed; at most one, set at filing."
       options:
         - origin:regression
         - origin:block

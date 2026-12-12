@@ -364,8 +364,8 @@ value names two axes, except on a pair of axes that declares `shares_values_with
 declares it for `requires`, because both name the same closed schema word in two roles —
 `hive:podman` is the work, `requires:podman` the proof's host — and every query names the
 full `axis:value`. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
-amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id stays
-in the cited field. The axes are declared once, in
+amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id is
+named in the issue's text. The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
 a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
 `classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
@@ -388,11 +388,10 @@ its token's hour;
 `.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
 forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
-for the C1/C2 record — Problem statement (expected vs actual, evidence, classification), Root
-cause analysis (mechanism, missed control, blast radius, root fix), Spike, Remedy and Cited —
-then the four label dropdowns, and applies no static labels. The audit turns those dropdown
-answers into labels and removes them from the body once applied, so a filed issue never repeats
-its labels. The full yes/no tests,
+for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
+Remedies the filer already has — then one dropdown per label axis, and applies no static labels.
+The audit turns those dropdown answers into labels and then rewrites the body into HOP's
+template, so a filed issue never repeats its labels and reads like one filed by an agent. The full yes/no tests,
 precedence rules and the design/rulebook violation table live in the umbrella's
 `/charly-internals:issues` (`references/labels.md`).
 
