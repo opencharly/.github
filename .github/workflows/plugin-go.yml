@@ -67,9 +67,61 @@ jobs:
 
       # -count=1 defeats Go's test cache: a cached PASS from an unchanged package can hide
       # a failure whose inputs live outside it (the same rule the tools sweep carries).
+      # -json keeps one event per test with its elapsed time. The jq filter rebuilds the log go test
+      # prints without it: build output, the package lines, and the output of each test that failed
+      # or never finished. `shell: bash` runs with pipefail, so a failing suite fails the step
+      # through the pipe.
       - name: go test
+        id: test
         working-directory: ${{ inputs.working-directory }}
-        run: go test -count=1 ./...
+        shell: bash
+        run: |
+          go test -json -count=1 ./... | tee "$RUNNER_TEMP/go-test-events.json" | jq -j -n '
+            foreach inputs as $e ({held: {}};
+              .emit = ""
+              | ($e.Package + " " + ($e.Test // "")) as $k
+              | if $e.Action == "build-output" then .emit = $e.Output
+                elif $e.Test then
+                  if $e.Action == "output" then .held[$k] += $e.Output
+                  elif $e.Action == "fail" then .emit = (.held[$k] // "") | del(.held[$k])
+                  elif $e.Action == "pass" or $e.Action == "skip" then del(.held[$k])
+                  else . end
+                elif $e.Action == "output" then (if $e.Output == "PASS\n" then . else .emit = $e.Output end)
+                elif $e.Action == "fail" then
+                  .emit = ([.held | to_entries[] | select(.key | startswith($k)) | .value] | add // "")
+                  | .held |= with_entries(select(.key | startswith($k) | not))
+                else . end;
+              .emit)'
+
+      # The slowest tests go to the job summary and every test's duration to an artifact, for a
+      # passing and a failing suite alike. A step that failed before `go test` leaves no events.
+      - name: slowest tests
+        id: durations
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        shell: bash
+        env:
+          MODULE_DIR: ${{ inputs.working-directory }}
+        run: |
+          durations="$RUNNER_TEMP/go-test-durations.tsv"
+          jq -r 'select(.Test and (.Action == "pass" or .Action == "fail")) | [.Elapsed, .Package, .Test] | @tsv' \
+            "$RUNNER_TEMP/go-test-events.json" | sort -t "$(printf '\t')" -k1,1gr >"$durations"
+          {
+            echo "### Slowest tests in $MODULE_DIR"
+            echo
+            echo '| seconds | package | test |'
+            echo '| ---: | --- | --- |'
+            awk -F '\t' 'NR <= 10 { gsub(/\|/, "\\\\|", $3); print "| " $1 " | " $2 " | " $3 " |" }' "$durations"
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "artifact=go-test-durations-$(printf '%s' "$MODULE_DIR" | tr -c 'A-Za-z0-9_-' '-')" >>"$GITHUB_OUTPUT"
+
+      - name: upload the test durations
+        if: ${{ !cancelled() && steps.durations.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, node24
+        with:
+          name: ${{ steps.durations.outputs.artifact }}
+          path: ${{ runner.temp }}/go-test-durations.tsv
+          retention-days: 14
+          overwrite: true
 
       - name: go test -race
         if: inputs.run-race

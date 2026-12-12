@@ -48,8 +48,38 @@ jobs:
       - name: the gate links every package and runs its tests uncached
         run: |
           grep -qxF '        run: go build ./...' .github/workflows/plugin-go.yml
-          grep -qxF '        run: go test -count=1 ./...' .github/workflows/plugin-go.yml
+          grep -qF 'go test -json -count=1 ./...' .github/workflows/plugin-go.yml
           grep -qxF '        run: go test -race -count=1 ./...' .github/workflows/plugin-go.yml
+      - name: the gate's test step fails on a failing test and on a compile error, and shows both
+        run: |
+          # Run the SHIPPED step body against a fixture that must fail.
+          python3 - >"$RUNNER_TEMP/go-test-step.sh" <<'PY'
+          import yaml
+
+          steps = yaml.safe_load(open(".github/workflows/plugin-go.yml"))["jobs"]["go"]["steps"]
+          [step] = [s for s in steps if s.get("name") == "go test"]
+          assert step["shell"] == "bash", "the pipe needs the pipefail that shell: bash gives"
+          print(step["run"])
+          PY
+          fx="$RUNNER_TEMP/failfix"
+          mkdir -p "$fx/assert" "$fx/compile" "$fx/pass"
+          printf 'module failfix\n\ngo 1.25\n' >"$fx/go.mod"
+          printf 'package assert\n\nimport "testing"\n\nfunc TestBad(t *testing.T) { t.Fatal("ASSERT-MARK") }\n' >"$fx/assert/a_test.go"
+          printf 'package compile\n\nimport "testing"\n\nfunc TestCompile(t *testing.T) { undefinedMark() }\n' >"$fx/compile/c_test.go"
+          printf 'package pass\n\nimport "testing"\n\nfunc TestPass(t *testing.T) { t.Log("QUIET-MARK") }\n' >"$fx/pass/p_test.go"
+          cd "$fx"
+          if bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/go-test-step.sh" >log 2>&1; then
+            cat log
+            echo "the go test step accepted a failing suite" >&2
+            exit 1
+          fi
+          cat log
+          grep -qF 'ASSERT-MARK' log
+          grep -qF 'undefined: undefinedMark' log
+          if grep -qF 'QUIET-MARK' log; then
+            echo "a passing test's output reached the log" >&2
+            exit 1
+          fi
       - name: a link-only failure is caught by go build
         run: |
           cd .github/selftest/linkfail
