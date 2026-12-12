@@ -112,11 +112,11 @@ case "$cmd" in
         # The issue number selects the body: 31-38 exercise the basis proposals.
         body=""
         case "${2:-}" in
-          31) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nD-CORE-3\n\n### Evidence\n\n```\n$ cmd\nwrong output\nexit 1\n```\n' ;;
-          32) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nAGENTS.md C5\n' ;;
-          33) body='### Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)\n\nnone\n' ;;
+          31) body='## Problem statement\n\nD-CORE-3 does not hold:\n\n```\n$ cmd\nwrong output\nexit 1\n```\n' ;;
+          32) body='## Root cause analysis\n\nThe script retries blindly, against AGENTS.md C5\n' ;;
+          33) body='## Problem statement\n\nnone\n' ;;
           34) body='Amend DESIGN.cue to add #Deploy\n' ;;
-          35) body='### Cited\n\nnone; the last path it names is zz-unmapped/notes.txt\n' ;;
+          35) body='## Remedies\n\nnone; the last path it names is zz-unmapped/notes.txt\n' ;;
           36) body='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
           38) body='design debt: the config still declares the retired shape\n' ;;
           37) printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'; exit 0 ;;
@@ -378,16 +378,21 @@ grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named
 rm -f "$STATE/quota_pulls"
 echo "ok   audit --close-pass stops on a quota refusal"
 
-# 10. render emits the narrative fields then the four label dropdowns and the closed sets.
+# 10. render emits HOP's four issue sections then the label dropdowns and the closed sets, as
+# YAML GitHub can load.
 capture render --out "$STATE/issue.yml"
 [[ $RC -eq 0 ]] || fail "render must succeed: $OUT"
-for f in problem evidence classification mechanism missed-control blast-radius root-fix spike remedy cited category type basis requires; do
+python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$STATE/issue.yml" || fail "the rendered form must be valid YAML"
+for f in problem rca spike remedies category type basis requires hive rule design origin; do
   grep -q "^    id: $f$" "$STATE/issue.yml" || fail "the form must carry the field $f"
 done
-narr_last="$(grep -n '^    id: cited$' "$STATE/issue.yml" | cut -d: -f1)"
+narr_last="$(grep -n '^    id: remedies$' "$STATE/issue.yml" | cut -d: -f1)"
 axis_first="$(grep -n '^    id: category$' "$STATE/issue.yml" | cut -d: -f1)"
 [[ -n "$narr_last" && -n "$axis_first" && "$narr_last" -lt "$axis_first" ]] || fail "the label dropdowns must come after the narrative fields"
-grep -q '^        \*\*RCA claim:\*\*' "$STATE/issue.yml" || fail "the Spike field must be prefilled with the C2 block"
+for h in 'Problem statement' 'Root cause analysis' 'Spike' 'Remedies'; do
+  grep -qxF "      label: \"$h\"" "$STATE/issue.yml" || fail "the form must ask for HOP's section '$h' under its exact heading"
+done
+grep -qxF '        - Observed behaviour:' "$STATE/issue.yml" || fail "the problem statement must be prefilled with HOP's prompts"
 grep -q 'at most one origin' "$STATE/issue.yml" || fail "an optional single-valued axis must read 'at most one': $(grep -m1 '^description:' "$STATE/issue.yml")"
 grep -q 'any number of hive' "$STATE/issue.yml" || fail "an optional multi-valued axis must read 'any number of'"
 grep -q '^        ## Labels (applied by the label audit)$' "$STATE/issue.yml" || fail "the form must head the label group"
@@ -400,7 +405,7 @@ grep -q '^      multiple: true$' "$STATE/issue.yml" || fail "the requires dropdo
 grep -q '^      required: false$' "$STATE/issue.yml" || fail "the requires dropdown must be optional"
 grep -q 'any number of requires' "$STATE/issue.yml" || fail "the form must describe requires as optional and multi-valued"
 cmp -s "$STATE/issue.yml" "$root/.github/ISSUE_TEMPLATE/issue.yml" || fail "the committed issue form is not what render emits from the taxonomy"
-echo "ok   render emits the narrative fields then the label dropdowns, and the committed form is that output"
+echo "ok   render emits HOP's four sections then the label dropdowns as valid YAML, and the committed form is that output"
 
 # 10b. the axes are the taxonomy's: a taxonomy whose form list and labels disagree is refused.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.good"
@@ -587,26 +592,38 @@ LABELS_REPOS=repo1 capture sync --dry-run
 ! grep -q 'repo2' <<<"$OUT" || fail "LABELS_REPOS must exclude an unlisted repo: $OUT"
 echo "ok   LABELS_REPOS scopes the run to the named repos"
 
-# 15. audit --apply removes the form's label answers from the body once they are labels:
-# the narrative, a `### Category` inside a fenced evidence block and the session footer
-# survive; a second run with the labels present does not PATCH again; a read-only audit and
-# an invalid answer never strip.
+# 15. audit --apply turns a form-filed body into HOP's issue template once its label answers
+# are labels: every axis's answer leaves, HOP's four headings become `## `, an empty section
+# and an untouched prefill line leave, headings inside a ``` fence survive, and HOP's footer
+# is appended once; a second run with the labels present does not PATCH again; a read-only
+# audit and an invalid answer never rewrite.
 cat > "$STATE/form_body_19" <<'BODY'
-### Problem statement — expected vs actual
+### Problem statement
 
 expected A, actual B
 
-### Problem statement — evidence (verified: commands with output, file:line, measurements)
+- Observed behaviour: exit 1
+- Expected behaviour:
+- Steps to reproduce:
+- Inputs, versions and environment:
+- Impact:
+
+### Root cause analysis
+
+_No response_
+
+### Spike
 
 ```
 $ charly box build x
+### Spike
 ### Category
 category:LEAK
 ```
 
-### Spike
+### Remedies
 
-none: reproduced above
+_No response_
 
 ### Category
 
@@ -624,8 +641,21 @@ basis:behavior
 
 requires:kvm
 
-*Agent: `t` · Test session `s`*
-*Assisted-by: Test Harness Test Model (fully tested and validated)*
+### Hive
+
+hive:charly
+
+### Rule
+
+_No response_
+
+### Design
+
+_No response_
+
+### Origin
+
+origin:session
 BODY
 cp "$STATE/form_body_19" "$STATE/form_body_orig"
 echo '[]' > "$STATE/form_labels_19"
@@ -636,16 +666,25 @@ capture audit --issue opencharly/repo1#19 --apply
 grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=category:runtime' "$STATE/calls" || fail "the form's category must be applied: $STATE/calls"
 grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=type:fix' "$STATE/calls" || fail "the form's type must be applied: $STATE/calls"
 grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=basis:behavior' "$STATE/calls" || fail "the form's basis must be applied: $STATE/calls"
-[[ -f "$STATE/patched" ]] || fail "the applied answers must be removed from the body"
-grep -q '^### Problem statement — expected vs actual$' "$STATE/patched_body" || fail "the problem statement must survive the strip"
+grep -q 'labels\[\]=hive:charly' "$STATE/calls" || fail "the form's hive must be applied: $STATE/calls"
+grep -q 'labels\[\]=origin:session' "$STATE/calls" || fail "the form's origin must be applied: $STATE/calls"
+[[ -f "$STATE/patched" ]] || fail "a form-filed body must be rewritten into HOP's template"
+grep -qx '## Problem statement' "$STATE/patched_body" || fail "the problem statement heading must become HOP's: $(cat "$STATE/patched_body")"
+grep -qx '## Spike' "$STATE/patched_body" || fail "a filled spike section must become HOP's ## Spike"
+! grep -qE '^## (Root cause analysis|Remedies)$' "$STATE/patched_body" || fail "a section left as _No response_ must leave the body"
+! grep -qx '_No response_' "$STATE/patched_body" || fail "no empty form answer may remain"
+grep -qx -- '- Observed behaviour: exit 1' "$STATE/patched_body" || fail "an answered prompt must survive"
+! grep -qx -- '- Expected behaviour:' "$STATE/patched_body" || fail "an untouched prefill line must leave the body"
 grep -qx 'category:LEAK' "$STATE/patched_body" || fail "a fenced ### Category block is evidence and must survive"
-! grep -qx 'category:runtime' "$STATE/patched_body" || fail "an applied answer must leave the body"
-! grep -qx '^### Type$' "$STATE/patched_body" || fail "an applied heading must leave the body"
-! grep -qx '^### Requires$' "$STATE/patched_body" || fail "the requires heading must leave the body"
 [[ "$(grep -c '^### Category$' "$STATE/patched_body")" -eq 1 ]] || fail "only the fenced ### Category may remain"
-grep -q '^\*Agent: ' "$STATE/patched_body" || fail "the session footer must survive the strip"
-grep -q '^\*Assisted-by: ' "$STATE/patched_body" || fail "the Assisted-by line must survive the strip"
-echo "ok   audit --apply removes the label answers it applied; the narrative, fenced evidence and footer survive"
+[[ "$(grep -c '^### Spike$' "$STATE/patched_body")" -eq 1 ]] || fail "a fenced ### Spike is content and must stay a ### line"
+for h in Type Basis Requires Hive Rule Design Origin; do
+  ! grep -qx "### $h" "$STATE/patched_body" || fail "the $h answer must leave the body"
+done
+! grep -qxE 'category:runtime|hive:charly|origin:session' "$STATE/patched_body" || fail "an applied answer must leave the body"
+[[ "$(grep -cxF 'All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).' "$STATE/patched_body")" -eq 1 ]] || fail "HOP's footer line must be appended once"
+[[ "$(tail -n 3 "$STATE/patched_body" | head -n 1)" == "---" ]] || fail "the footer must follow a --- rule: $(tail -n 3 "$STATE/patched_body")"
+echo "ok   audit --apply rewrites a form-filed body into HOP's template; fenced headings survive and the footer is appended once"
 
 cp "$STATE/patched_body" "$STATE/form_body_19"
 printf '%s\n' '["category:runtime","type:fix","basis:behavior","requires:kvm"]' > "$STATE/form_labels_19"
@@ -660,7 +699,7 @@ echo '[]' > "$STATE/form_labels_19"
 rm -f "$STATE/patched" "$STATE/patched_body"
 capture audit --issue opencharly/repo1#19
 [[ ! -f "$STATE/patched" ]] || fail "a read-only audit must never PATCH the body"
-echo "ok   audit without --apply never strips"
+echo "ok   audit without --apply never rewrites the body"
 
 cp "$STATE/form_body_orig" "$STATE/form_body_19"
 sed -i 's/^basis:behavior$/basis:design/' "$STATE/form_body_19"
@@ -668,7 +707,7 @@ printf '%s\n' '["category:runtime","type:fix"]' > "$STATE/form_labels_19"
 rm -f "$STATE/patched" "$STATE/patched_body"
 capture audit --issue opencharly/repo1#19 --apply
 [[ ! -f "$STATE/patched" ]] || fail "an invalid axis answer must leave the body intact"
-echo "ok   an invalid axis answer is never stripped"
+echo "ok   an invalid axis answer never rewrites the body"
 rm -f "$STATE/form_body_19" "$STATE/form_body_orig" "$STATE/form_labels_19" "$STATE/patched" "$STATE/patched_body"
 
-echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
+echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, rewrites a form-filed body into HOP's issue template, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"

@@ -13,8 +13,8 @@
 #   bash scripts/labels.sh shards     --size N [--repos "<a b>"]
 #   bash scripts/labels.sh audit      [--org] [--repo ...] [--state open|closed|all] [--issue <owner/repo#N>] [--apply]
 #                                     [--strict] [--json] [--close-pass] [--dry-run]
-#                                     (--apply also removes the form's Category/Type/Basis/Requires block
-#                                      from an issue's body once the answers are labels)
+#                                     (--apply also rewrites a form-filed body into HOP's issue
+#                                      template once its label answers are labels)
 #   bash scripts/labels.sh classify   [--org] [--repo ...] [--state open] [--out FILE]
 #   bash scripts/labels.sh apply      --from FILE [--dry-run] [--replace-axis AXIS]...
 #   bash scripts/labels.sh migrate    [--from OLD --to NEW | --all] [--org] [--repo ...] [--repos "..."] [--dry-run]
@@ -40,6 +40,9 @@ ROOT="$(cd "$HERE/.." && pwd)"
 readonly SPEC="$ROOT/labels/taxonomy.json"
 readonly RULES="$ROOT/labels/category-rules.json"
 readonly USED="$ROOT/labels/cold-reader-used.json"
+# HOP's issue footer line (HOP.md section 12) and the four sections of its issue template.
+readonly HOP_FOOTER='All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).'
+readonly HOP_SECTIONS='Problem statement|Root cause analysis|Spike|Remedies'
 
 die()  { printf 'labels: FAIL — %s\n' "$*" >&2; exit 1; }
 warn() { printf 'labels: %s\n' "$*" >&2; }
@@ -294,30 +297,67 @@ form_values() {
   ' <<<"$1" | tr -d '\r' | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | sed '/^$/d'
 }
 
-# form_has_axis_answers <body> — true when an UNFENCED heading is exactly one of the four
-# label answers. A `### Category` quoted inside a ``` block is evidence, never an answer.
+# axis_headings — every declared axis's form heading, `|`-separated, in the taxonomy's order.
+axis_headings() { spec_axes | while IFS= read -r a; do axis_heading "$a"; printf '\n'; done | paste -sd '|' -; }
+
+# form_has_axis_answers <body> — true when an UNFENCED line is exactly the `### ` heading of a
+# declared axis. A `### Category` quoted inside a ``` block is evidence, never an answer.
 form_has_axis_answers() {
-  awk '
-    /^[[:space:]]*```/ { fence = !fence; next }
-    !fence && ($0 == "### Category" || $0 == "### Type" || $0 == "### Basis" || $0 == "### Requires") { found = 1; exit }
+  awk -v axes="$(axis_headings)" '
+    BEGIN { n = split(axes, a, "|"); for (i = 1; i <= n; i++) axis["### " a[i]] = 1 }
+    { l = $0; sub(/\r$/, "", l) }
+    l ~ /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && (l in axis) { found = 1; exit }
     END { exit found ? 0 : 1 }
   ' <<<"$1"
 }
 
-# strip_axis_answers <body> — drop the form's label answers once the audit has applied them
-# as labels. Each block runs from its exact `### Category|Type|Basis|Requires` heading to the
-# next heading or the session footer; a heading inside a ``` fence is content and survives.
-# Idempotent: a body with no such heading prints unchanged.
-strip_axis_answers() {
-  awk '
-    function axis(h) { return h == "### Category" || h == "### Type" || h == "### Basis" || h == "### Requires" }
-    function footer(h) { return h ~ /^\*(Agent|Assisted-by): / }
-    /^[[:space:]]*```/ { fence = !fence }
-    !fence && axis($0) { skip = 1; next }
-    skip && !fence && (footer($0) || $0 ~ /^#{1,6}[[:space:]]/) { skip = 0 }
-    skip { next }
-    { print }
-  ' <<<"$1"
+# form_to_hop <body> — the body a form-filed issue keeps once the audit has applied its label
+# answers: HOP's issue template. Every declared axis's answer block leaves (from its exact
+# `### <Axis>` heading to the next heading); HOP's four `### ` section headings become `## `;
+# a section left as `_No response_` leaves, and so does a line the filer left as the form
+# prefilled it (a field's `value_lines`, trailing blanks aside); HOP's footer line is appended when the body lacks
+# it. A heading inside a ``` fence is content and survives. Idempotent: a body already in
+# HOP's template prints unchanged.
+form_to_hop() {
+  local out
+  out="$(awk -v axes="$(axis_headings)" -v sections="$HOP_SECTIONS" \
+    -v prefill="$(jq -r '[.issue_form.fields[].value_lines // [] | .[]] | join("\u001f")' "$SPEC")" '
+    BEGIN {
+      n = split(axes, a, "|"); for (i = 1; i <= n; i++) axis["### " a[i]] = 1
+      n = split(prefill, p, "\037"); for (i = 1; i <= n; i++) unchanged[p[i]] = 1
+      n = split(sections, s, "|"); for (i = 1; i <= n; i++) { hop["### " s[i]] = s[i]; hop["## " s[i]] = s[i] }
+    }
+    # A held section prints unless its only content is the empty answer of the form.
+    function flush() {
+      if (held != "" && !(content == 1 && empty == 1)) printf "%s", held
+      held = ""; content = 0; empty = 0; holding = 0
+    }
+    {
+      l = $0; sub(/\r$/, "", l)
+      if (l ~ /^[[:space:]]*```/) fence = !fence
+      else if (!fence && l ~ /^#{1,6}[[:space:]]/) {
+        skip = 0
+        flush()
+        if (l in axis) { skip = 1; next }
+        if (l in hop) { holding = 1; held = "## " hop[l] "\n"; next }
+      }
+      if (skip) next
+      t = l; sub(/[[:space:]]+$/, "", t)
+      if (!fence && (t in unchanged)) next
+      if (holding) {
+        held = held $0 "\n"
+        if (l !~ /^[[:space:]]*$/) { content++; if (l == "_No response_") empty = 1 }
+        next
+      }
+      print
+    }
+    END { flush() }
+  ' <<<"$1")"
+  if ! grep -qxF "$HOP_FOOTER" <<<"$out"; then
+    out="$(printf '%s\n\n---\n\n%s' "$out" "$HOP_FOOTER")"
+  fi
+  printf '%s\n' "$out"
 }
 
 # ---------------------------------------------------------------------------
@@ -555,7 +595,7 @@ cmd_audit() {
       # rewrite of historical issues) and every axis is complete and valid (the strip is
       # lossy: the label becomes the only record).
       if [[ $stop -eq 0 && $apply -eq 1 && $applied_here -gt 0 && $miss -eq 0 && $mult -eq 0 && ${#bad[@]} -eq 0 && ${#unknown[@]} -eq 0 ]] && form_has_axis_answers "$body"; then
-        newbody="$(strip_axis_answers "$body")"
+        newbody="$(form_to_hop "$body")"
         if [[ "$newbody" != "$body" ]]; then
           gh_call out2 api "repos/$ORG/$repo/issues/$number" --jq '.body // ""'; rc=$?
           case $rc in
@@ -1025,17 +1065,18 @@ cmd_render() {
   labels_section="$(jq -r '.issue_form.labels_section' "$SPEC")"
   {
     printf 'name: Issue\n'
-    printf 'description: File an org-wide issue as a finished RCA - the problem statement, its root cause analysis and its spike - carrying exactly %s%s.\n' "$axes_phrase" "${optional_phrase:+, and optionally $optional_phrase}"
+    printf "description: File an org-wide issue in HOP's issue template - the problem statement, and the root cause analysis, spike and remedies the filer already has - carrying exactly %s%s.\n" "$axes_phrase" "${optional_phrase:+, and optionally $optional_phrase}"
     printf 'title: "[issue] "\n'
     printf 'labels: []\n'
     printf 'body:\n'
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
-    printf '        An issue is the output of a finished RCA (AGENTS.md C1): the problem statement and its verified evidence, the mechanism, the missed control, the blast radius and the root fix - and the spike round (C2). Every issue carries exactly %s.%s There is no fallback: if the evidence does not decide, improve the issue or split it.\n' "$axes_phrase" "${optional_phrase:+ It may also carry $optional_phrase.}"
-    # The narrative fields, in the taxonomy's order: the Problem statement, the Root cause
-    # analysis, the Spike, then the Remedy and the citation. GitHub submits a field's label as
-    # its `### ` heading and drops every markdown block, so the group lives in the label.
+    printf "        This form writes HOP's issue template (HOP.md section 12). The problem statement is required; fill the root cause analysis, the spike and the remedies only when you already have something to put in them. Everything learned after filing goes on the thread, as HOP messages. Every issue carries exactly %s.%s There is no fallback: if the evidence does not decide, improve the issue or split it.\n" "$axes_phrase" "${optional_phrase:+ It may also carry $optional_phrase.}"
+    # HOP's sections, in the taxonomy's order: the Problem statement, the Root cause analysis,
+    # the Spike and the Remedies. GitHub submits a field's label as its `### ` heading, an
+    # empty field as `_No response_`, and drops every markdown block; `audit --apply` turns
+    # that body into HOP's template (form_to_hop).
     local field id kind required
     while IFS= read -r field; do
       id="$(jq -r '.id' <<<"$field")"
@@ -1044,8 +1085,9 @@ cmd_render() {
       printf '  - type: %s\n' "$kind"
       printf '    id: %s\n' "$id"
       printf '    attributes:\n'
-      # @json gives a YAML double-quoted scalar: the headings carry `: ` and the options may
-      # carry `**`, both of which break an unquoted plain scalar.
+      # @json gives a YAML double-quoted scalar: a label, a description or an option may carry
+      # `: ` or `**`, either of which breaks an unquoted plain scalar. The axis dropdowns below
+      # quote their descriptions the same way.
       printf '      label: %s\n' "$(jq -r '.label|@json' <<<"$field")"
       printf '      description: %s\n' "$(jq -r '.description // ""|@json' <<<"$field")"
       if [[ "$kind" == dropdown ]]; then
@@ -1059,8 +1101,8 @@ cmd_render() {
       printf '    validations:\n'
       printf '      required: %s\n' "$required"
     done < <(jq -c '.issue_form.fields[]' "$SPEC")
-    # The label axes LAST: their answers are the labels, and an applied answer is removed from
-    # the body by `audit --apply`, so a filed issue never repeats its labels.
+    # The label axes LAST: their answers are the labels, and `audit --apply` removes them from
+    # the body once they are labels, so a filed issue never repeats its labels.
     printf '  - type: markdown\n'
     printf '    attributes:\n'
     printf '      value: |\n'
@@ -1072,7 +1114,7 @@ cmd_render() {
       printf '    id: %s\n' "$axis"
       printf '    attributes:\n'
       printf '      label: %s\n' "$(axis_heading "$axis")"
-      printf '      description: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .form_description // ""' "$SPEC")"
+      printf '      description: %s\n' "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .form_description // "" | @json' "$SPEC")"
       [[ "$(jq -r --arg a "$axis" '.axes[] | select(.name == $a) | .single' "$SPEC")" == false ]] && printf '      multiple: true\n'
       printf '      options:\n'
       jq -r --arg a "$axis" '.issue_form[$a + "_values"][] | "        - " + .' "$SPEC"
@@ -1084,38 +1126,27 @@ cmd_render() {
 }
 
 # propose_basis <body> — why the issue exists; ? when the text does not decide. The form's
-# own answer wins; then the citation; then the body's own words. A D-id citation is
-# evidence, not a basis: it corroborates behavior, request or debt. Explicit debt/gap
-# words are matched before behavior so a design-debt issue is not read as a live defect.
+# own answer wins; then the body's own words. A D-id is evidence, not a basis: it corroborates
+# behavior, request or debt. Explicit debt/gap words are matched before behavior so a
+# design-debt issue is not read as a live defect.
 propose_basis() {
-  local body="$1" cited given prose
+  local body="$1" given
   given="$(form_value "$body" Basis)"
   case "$given" in
     basis:rulebook|basis:outdated|basis:behavior|basis:request|basis:debt)
       printf '%s' "${given#basis:}"; return 0 ;;
   esac
-  cited="$(form_value "$body" 'Cited DESIGN D-id, AGENTS.md rule or outdated file (or none)')"
-  [[ -n "$cited" ]] || cited="$(awk '/^### Cited/ { getline; while ($0 ~ /^[[:space:]]*$/) getline; print; exit }' <<<"$body")"
-  if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$cited"; then printf 'rulebook'; return 0; fi
-  if [[ -n "$cited" && "$cited" != none* ]] \
-     && grep -qE '\S+\.(md|cue|go|ya?ml|sh|ts|mjs|py|json)' <<<"$cited" \
-     && grep -qiE 'outdated|stale|wrong|incorrect|contradict|does not match|no longer' <<<"$body"; then
-    printf 'outdated'; return 0
-  fi
-  # The form's own `### Cited …` heading names AGENTS.md and DESIGN, so it is removed
-  # first: the heading is a label, never a citation.
-  prose="$(sed -E '/^### Cited/d' <<<"$body")"
-  if grep -qiE 'design debt|non-conforming|did not touch|untouched|pre-existing|filed from|has no |lacks|no DESIGN|undesigned|not DESIGN|duplicat|dead code|legacy|cleanup|refactor|untested|missing coverage|coverage gap|pin wave|dependency wave' <<<"$prose"; then
+  if grep -qiE 'design debt|non-conforming|did not touch|untouched|pre-existing|filed from|has no |lacks|no DESIGN|undesigned|not DESIGN|duplicat|dead code|legacy|cleanup|refactor|untested|missing coverage|coverage gap|pin wave|dependency wave' <<<"$body"; then
     printf 'debt'; return 0
   fi
-  if grep -qiE 'DESIGN\.(md|cue)|design/[a-z-]+\.tsv' <<<"$prose" \
-     && grep -qiE 'amend|add|decision|change' <<<"$prose" \
-     && ! grep -qiE 'violat|conform|implement|debt|gap|missing' <<<"$prose"; then
+  if grep -qiE 'DESIGN\.(md|cue)|design/[a-z-]+\.tsv' <<<"$body" \
+     && grep -qiE 'amend|add|decision|change' <<<"$body" \
+     && ! grep -qiE 'violat|conform|implement|debt|gap|missing' <<<"$body"; then
     printf 'request'; return 0
   fi
-  if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$prose"; then printf 'rulebook'; return 0; fi
-  if grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)|new (capability|repository|repo)' <<<"$prose"; then printf 'request'; return 0; fi
-  if grep -qE '^```|^[[:space:]]*\\$ |exit [1-9]|steps to reproduce|reproduc' <<<"$prose"; then printf 'behavior'; return 0; fi
+  if grep -qE '(^|[^A-Za-z0-9])(C|R)[0-9]{1,2}([^0-9]|$)|AGENTS\.md|Part II|/charly-[a-z-]+:[a-z-]+' <<<"$body"; then printf 'rulebook'; return 0; fi
+  if grep -qiE '^#+ *(feature request|request)|feature request|please add|would (like|need) (a|an|the)|new (capability|repository|repo)' <<<"$body"; then printf 'request'; return 0; fi
+  if grep -qE '^```|^[[:space:]]*\\$ |exit [1-9]|steps to reproduce|reproduc' <<<"$body"; then printf 'behavior'; return 0; fi
   printf '?'
 }
 
