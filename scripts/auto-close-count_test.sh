@@ -7,8 +7,8 @@
 # uses) and runs THAT under node with mocked `github`/`context`/`core`.
 #
 # WHAT IT PINS. A gate comment counts by its form — HOP's `## BLOCK` / `## RCA` from
-# `pr-validator`, or the pre-HOP `## Review — BLOCK` / `## validator INCONCLUSIVE` heading —
-# once each, and only from the gate's account; its `## ASK` notices count as neither. The
+# `pr-validator` — once each, and only from the gate's account; its `## ASK` notices and any
+# comment that is not a HOP message count as neither. The
 # notice it posts is HOP's `## ASK` to the author its verdicts name, else the opening account.
 # `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
 # `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` is an INDEPENDENT bound on engine/EVAL
@@ -100,10 +100,12 @@ run_case() {
     node "$STATE/harness.mjs" "$script" "$STATE/comments-$name.json"
 }
 
-# eval-comment — one counting engine/eval INCONCLUSIVE posted by the bot.
-eval_comment='{"login":"github-actions[bot]","body":"## validator INCONCLUSIVE — no verdict\n- Verdict class: eval (counts)\n"}'
-infra_comment='{"login":"github-actions[bot]","body":"## validator INCONCLUSIVE — no verdict\n- Verdict class: infra (does not count)\n"}'
-block_comment='{"login":"github-actions[bot]","body":"## Review — BLOCK\n"}'
+# The gate's comments as it posts them: a BLOCK verdict, and the RCA notice of a run with no
+# verdict, whose class line says whether it counts. A HOP verdict carries the review's own
+# `## Review — BLOCK` heading in its body, so the BLOCK fixture also pins that it counts ONCE.
+block_comment='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\n## Review — BLOCK\n\nVerdict: BLOCK\n"}'
+eval_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: eval (counts)\n"}'
+infra_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: infra (does not count)\n"}'
 four_eval="[$eval_comment,$eval_comment,$eval_comment,$eval_comment]"
 five_blocks="[$block_comment,$block_comment,$block_comment,$block_comment,$block_comment]"
 
@@ -161,37 +163,32 @@ check "infra-comments-excluded" \
   "$(run_case ic "$STATE/auto-close.js" "[$infra_comment,$infra_comment,$infra_comment,$infra_comment]" 20 5 INCONCLUSIVE false)" \
   no "-"
 
-# HOP's forms. A HOP verdict carries the review's own `## Review — BLOCK` heading in its body,
-# so (8) also pins that it counts ONCE: five of them reach the bound of 5, and ten would not
-# be needed.
-hop_block='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\n## Review — BLOCK\n\nVerdict: BLOCK\n"}'
-hop_eval='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: eval (counts)\n"}'
-hop_infra='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: infra (does not count)\n"}'
-hop_ask='{"login":"github-actions[bot]","body":"## ASK\n\nFrom: pr-validator\nTo: keeper\n\nAuto-merge was NOT armed\n"}'
+# Comments that count as nothing: the gate's ASK notices, a BLOCK posted by another account,
+# and a heading from the gate's account that is not a HOP message.
+ask_notice='{"login":"github-actions[bot]","body":"## ASK\n\nFrom: pr-validator\nTo: keeper\n\nAuto-merge was NOT armed\n"}'
 forged_block='{"login":"someone","body":"## BLOCK\n\nFrom: pr-validator\nTo: x\n\nVerdict: BLOCK\n"}'
+heading_block='{"login":"github-actions[bot]","body":"## Review — BLOCK\n\nVerdict: BLOCK\n"}'
 
-# (8) five HOP BLOCKs close at the BLOCK bound, and the notice is HOP's ASK to the author
-# the verdicts name.
-check "hop-block-bound" \
-  "$(run_case hb "$STATE/auto-close.js" "[$hop_block,$hop_block,$hop_block,$hop_block,$hop_block]" 5 0 BLOCK false)" \
+# (8) five BLOCKs close at the BLOCK bound, and the notice is HOP's ASK to the author the
+# verdicts name.
+check "notice-to-author" \
+  "$(run_case na "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
   yes $'## ASK\n\nFrom: pr-validator\nTo: sync-client\n'
 
-# (9) four HOP BLOCKs do not reach 5: each counts once, not twice.
-check "hop-block-once" \
-  "$(run_case hb4 "$STATE/auto-close.js" "[$hop_block,$hop_block,$hop_block,$hop_block]" 5 0 BLOCK false)" \
+# (9) four BLOCKs do not reach 5: each counts once, not twice.
+check "block-counts-once" \
+  "$(run_case b4 "$STATE/auto-close.js" "[$block_comment,$block_comment,$block_comment,$block_comment]" 5 0 BLOCK false)" \
   no "-"
 
-# (10) four HOP eval RCAs + this eval run reach the INCONCLUSIVE bound; HOP infra RCAs do not.
-check "hop-rca-eval" \
-  "$(run_case hre "$STATE/auto-close.js" "[$hop_eval,$hop_eval,$hop_eval,$hop_eval]" 20 5 INCONCLUSIVE false)" \
-  yes "AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=5"
-check "hop-rca-infra" \
-  "$(run_case hri "$STATE/auto-close.js" "[$hop_infra,$hop_infra,$hop_infra,$hop_infra]" 20 5 INCONCLUSIVE false)" \
-  no "-"
-
-# (11) the gate's ASK notices and a BLOCK posted by another account count as nothing.
+# (10) the gate's ASK notices and a BLOCK posted by another account count as nothing.
 check "ask-and-forged-uncounted" \
-  "$(run_case af "$STATE/auto-close.js" "[$hop_ask,$hop_ask,$hop_ask,$forged_block,$forged_block]" 2 0 BLOCK false)" \
+  "$(run_case af "$STATE/auto-close.js" "[$ask_notice,$ask_notice,$ask_notice,$forged_block,$forged_block]" 2 0 BLOCK false)" \
+  no "-"
+
+# (11) a `## Review — BLOCK` heading from the gate's account is not a HOP message: five of
+# them do not reach the bound of 5.
+check "heading-uncounted" \
+  "$(run_case hu "$STATE/auto-close.js" "[$heading_block,$heading_block,$heading_block,$heading_block,$heading_block]" 5 0 BLOCK false)" \
   no "-"
 
 # (12) the notice goes To: the author the workflow resolved; with none, the step refuses
@@ -206,7 +203,7 @@ else
   fail "no-author-refused: a notice with no author must be refused; got $out"
 fi
 
-# (7) NEGATIVE CONTROL: without the INCONCLUSIVE trigger the same case must NOT close.
+# (13) NEGATIVE CONTROL: without the INCONCLUSIVE trigger the same case must NOT close.
 check "negative-control" \
   "$(run_case nc "$STATE/auto-close-no-inconclusive.js" "$four_eval" 20 5 INCONCLUSIVE false)" \
   no "-"
@@ -215,4 +212,4 @@ if [ "$fails" -ne 0 ]; then
   echo "auto-close-count self-test: $fails finding(s)" >&2
   exit 1
 fi
-echo "auto-close-count self-test: OK (two independent bounds; infra excluded; 0 disables; HOP and pre-HOP forms each count once; the notice is HOP's ASK; the control fires)"
+echo "auto-close-count self-test: OK (two independent bounds; infra excluded; 0 disables; HOP's forms count once each, and nothing else counts; the notice is HOP's ASK; the control fires)"
