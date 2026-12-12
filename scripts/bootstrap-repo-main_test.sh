@@ -146,4 +146,26 @@ if OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1;
   echo "FAIL: must require GH_TOKEN" >&2; exit 1
 fi
 
+# The label step creates labels, which needs `issues: write`: its GH_TOKEN is the label token,
+# and that token is minted with `permission-issues: write` (opencharly/.github#496's refusal).
+WF="$root/.github/workflows/bootstrap-repo-main.yml"
+label_step="$(awk '/^ *- name: Sync the org issue-label taxonomy/ { p=1; print; next } p && /^ *- (name|uses):/ { exit } p' "$WF")"
+grep -qE '^ +GH_TOKEN: \$\{\{ steps\.labels-token\.outputs\.token \}\}$' <<<"$label_step" \
+  || { echo "FAIL: the label step must use the label token (steps.labels-token)" >&2; exit 1; }
+mint="$(awk '/^ *id: labels-token$/ { p=1; next } p && /^ *- (name|uses):/ { exit } p' "$WF")"
+grep -qE '^ +permission-issues: write$' <<<"$mint" \
+  || { echo "FAIL: the label token must be minted with permission-issues: write" >&2; exit 1; }
+# ... for the repositories the run labels only: `owner` + `repositories`, never `owner` alone
+# (every repository of the org), and no lint suppression on it.
+grep -qE '^ +repositories: \$\{\{ steps\.label-repos\.outputs\.list \}\}$' <<<"$mint" \
+  || { echo "FAIL: the label token must be scoped to the repositories the run labels (repositories: steps.label-repos.outputs.list)" >&2; exit 1; }
+if grep -q 'jactionlint ignore' <<<"$mint"; then
+  echo "FAIL: the label token's step carries a lint suppression" >&2; exit 1
+fi
+# The comma list the token is scoped to is the space-separated input, extracted and run.
+list_step="$(awk '/^ *id: label-repos$/ { p=1; next } p && /^ *run: \|$/ { r=1; next } r && /^ *- (name|uses):/ { exit } r && /^ *$/ { exit } r { sub(/^          /, ""); print }' "$WF")"
+got="$(GITHUB_OUTPUT=/dev/stdout REPOS=' alpha  beta gamma ' bash -c "$list_step")"
+[ "$got" = "list=alpha,beta,gamma" ] \
+  || { echo "FAIL: the repository list for the label token must be comma-joined (got: $got)" >&2; exit 1; }
+
 echo "bootstrap-repo-main_test: all assertions passed"
