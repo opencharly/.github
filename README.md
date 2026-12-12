@@ -211,12 +211,6 @@ A first-party **fork is not in this set**: it is gated by ruleset B and, if it s
 CalVer, carries the tag-on-merge caller this repo installs. A repo that should have the
 full ORG-WIDE coverage must be active and, for ruleset A, default to `main`.
 
-**Measured gap.** `layer-nerdctl` and `plugin-nerdctl` were created with **no `.github`
-directory at all** (so no `tag-on-merge.yml` caller): they validate via the org ruleset,
-but the tag-on-merge mechanism cannot have minted their two `v2026.266.*` tags (the caller
-it fires through is absent), so those tags are out-of-band and future merges will not tag.
-Adding the caller is the fix.
-
 ## Required org-level configuration
 
 Nothing is hardcoded and no credential is committed. The workflow reads
@@ -315,7 +309,6 @@ Setup (already done org-wide):
   permissions → Workflows: Read and write) for the org cutover's dispatcher
   deletions (`.github/workflows/*`), on top of `contents: write`.
 - Org secrets `CHARLY_AUTO_MERGE_APP_ID` + `CHARLY_AUTO_MERGE_PRIVATE_KEY`.
-
 
 ## Issue-label taxonomy
 
