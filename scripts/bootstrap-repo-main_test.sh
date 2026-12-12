@@ -19,12 +19,12 @@ gh() {
   fi
   [[ "$1" == api ]] || return 90
   shift
-  local method=GET path="" jqexpr=""
+  local method=GET path=""
   local -a fargs=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --method) method="$2"; shift 2 ;;
-      --jq) jqexpr="$2"; shift 2 ;;
+      --jq) shift 2 ;;
       --include) shift ;;
       -f) fargs+=("$2"); shift 2 ;;
       --*) shift ;;
@@ -95,7 +95,7 @@ export -f gh
 export STATE
 
 # happy path: empty (from feat/x) + seeded (from dev) created; hasmain + bare skipped.
-GH_TOKEN=x OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" >"$STATE/out" 2>"$STATE/err"
+GH_TOKEN=x OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >"$STATE/out" 2>"$STATE/err"
 grep -qx 'created refs/heads/main -> f3atsha' "$STATE/transcript" \
   || { echo "FAIL: empty repo main must be seeded from the default feat branch" >&2; exit 1; }
 grep -qx 'created refs/heads/main -> d3vsha' "$STATE/transcript" \
@@ -120,13 +120,13 @@ grep -q 'needs_keeper_settings=2' "$STATE/out" \
 
 # idempotent: a second run creates nothing new (all now have main or nothing to seed).
 : >"$STATE/transcript"
-GH_TOKEN=x OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" >/dev/null
+GH_TOKEN=x OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >/dev/null
 [[ -s "$STATE/transcript" ]] && { echo "FAIL: second run must be a no-op" >&2; exit 1; }
 
 # explicit repo arguments restrict the target set (reset `empty` first).
 rm -f "$STATE/main_empty"
 : >"$STATE/transcript"
-GH_TOKEN=x OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" empty >"$STATE/out3" 2>"$STATE/err3"
+GH_TOKEN=x OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" empty >"$STATE/out3" 2>"$STATE/err3"
 grep -qx 'created refs/heads/main -> f3atsha' "$STATE/transcript" \
   || { echo "FAIL: explicit repo arg must bootstrap only that repo" >&2; exit 1; }
 grep -q 'd3vsha' "$STATE/transcript" && { echo "FAIL: explicit repo arg must not touch other repos" >&2; exit 1; }
@@ -137,12 +137,12 @@ grep -q 'PATCH repos/test/empty -f default_branch=main' "$STATE/err3" \
   || { echo "FAIL: the remedy block must name the repo this run bootstrapped" >&2; exit 1; }
 
 # a repo discovery failure must ABORT, never read as "nothing to do".
-if FORCE_TARGETS_FAIL=1 GH_TOKEN=x OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1; then
+if FORCE_TARGETS_FAIL=1 GH_TOKEN=x OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1; then
   echo "FAIL: must abort when repo discovery fails" >&2; exit 1
 fi
 
 # GH_TOKEN is required.
-if OPENCHARLY_ORG=test "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/bootstrap-repo-main.sh" >/dev/null 2>&1; then
   echo "FAIL: must require GH_TOKEN" >&2; exit 1
 fi
 

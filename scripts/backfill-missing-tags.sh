@@ -125,7 +125,7 @@ for repo in "${REPOS[@]}"; do
     echo "  skipped (the source repo's releases come from its own merges): $repo"; skipped=$((skipped+1)); continue
   fi
   # A repo with no caller mints no releases; tagging it would invent one.
-  caller_out="$(api_absent "repos/$ORG/$repo/contents/$CALLER_PATH?ref=main")"; caller_rc=$?
+  api_absent "repos/$ORG/$repo/contents/$CALLER_PATH?ref=main" >/dev/null; caller_rc=$?
   [[ $caller_rc -eq 4 ]] && { unevaluated "$repo"; continue; }
   if [[ $caller_rc -eq 3 ]]; then
     echo "  skipped (no tag-on-merge caller — this repo mints no releases): $repo"; skipped=$((skipped+1)); continue

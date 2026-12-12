@@ -286,13 +286,13 @@ export -f gh
 export STATE
 
 # apply REFUSES while alpha's dispatcher survives (it would be a duplicate producer).
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
   echo "FAIL: apply must refuse while a per-repo dispatcher survives" >&2; exit 1
 fi
 
 # Simulate retire-per-repo-dispatchers.yml deleting the stub, then apply succeeds.
 rm -f "$STATE/disp_alpha"
-OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null
+OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null
 grep -q 'deleted alpha ruleset' "$STATE/transcript" || { echo "FAIL: alpha ruleset not deleted" >&2; exit 1; }
 grep -q 'deleted alpha legacy'  "$STATE/transcript" || { echo "FAIL: alpha legacy protection not removed" >&2; exit 1; }
 grep -q 'PATCH beta allow_auto_merge'       "$STATE/transcript" || { echo "FAIL: beta auto-merge not enabled" >&2; exit 1; }
@@ -312,7 +312,7 @@ printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
 # A second field drifts too, so the run reports TWO changes for beta in its log.
 printf 'false\n' >"$STATE/set_allow_auto_merge_beta"
 : >"$STATE/transcript"
-OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >"$STATE/msgonly.out" 2>"$STATE/msgonly.err" \
+OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >"$STATE/msgonly.out" 2>"$STATE/msgonly.err" \
   || { echo "FAIL: apply must succeed on a message-only squash drift — $(cat "$STATE/msgonly.err")" >&2; exit 1; }
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] \
   || { echo "FAIL: a message-only drift must end at PR_BODY" >&2; exit 1; }
@@ -342,7 +342,7 @@ jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" 
 # verify passes on the fully-migrated state — and reads each repository's settings ONCE:
 # every repo_settings() field comes from one GET, never one GET per field.
 : >"$STATE/settings_reads"
-OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null
+OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null
 for r in alpha beta; do
   n="$(grep -cx "READ $r" "$STATE/settings_reads" || true)"
   [[ "$n" == 1 ]] || { echo "FAIL: verify must read $r's settings in ONE GET (read $n time(s))" >&2; exit 1; }
@@ -352,14 +352,14 @@ done
 # compare an empty value: verify reaches it through `verify_repo_settings <repo> || fail=1`,
 # where `set -e` is suspended.
 : >"$STATE/short_read_beta"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/short.err"; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/short.err"; then
   echo "FAIL: verify must fail when a settings read is short" >&2; exit 1
 fi
 grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short.err" \
   || { echo "FAIL: a short settings read must be NAMED — $(cat "$STATE/short.err")" >&2; exit 1; }
 # … and apply must stop on it too, before it PATCHes anything for that repository.
 : >"$STATE/transcript"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/short-apply.err"; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>"$STATE/short-apply.err"; then
   echo "FAIL: apply must fail when a settings read is short" >&2; exit 1
 fi
 grep -q 'settings read returned 1 value(s) for 5 setting(s)' "$STATE/short-apply.err" \
@@ -371,46 +371,46 @@ rm -f "$STATE/short_read_beta"
 # The OTHER direction must NOT abort: a listing that returns one MORE repo than the org
 # count is not truncation. Measured on a runner, where 486 listed against 485 reported
 # turned an equality test into `FATAL: discover_repos failed` for every org-wide script.
-if ! DISCOVERY_OVERCOUNT=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if ! DISCOVERY_OVERCOUNT=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must TOLERATE an org count that lags the listing by one (got > want)" >&2; exit 1
 fi
 # A real API failure on the dispatcher probe must ABORT verify (never read as
 # "absent" — that would hide a surviving duplicate producer).
-if FORCE_API_FAIL=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if FORCE_API_FAIL=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must abort on a non-404 dispatcher-probe failure" >&2; exit 1
 fi
 
 # A regression — a per-repo ruleset reappears — must fail verify.
 printf 'present\n' >"$STATE/ruleset_beta"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when a per-repo ruleset reappears" >&2; exit 1
 fi
 rm -f "$STATE/ruleset_beta"
 
 # A regression — legacy branch protection reappears — must fail verify.
 printf 'present\n' >"$STATE/legacy_beta"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when legacy branch protection reappears" >&2; exit 1
 fi
 rm -f "$STATE/legacy_beta"
 
 # A regression — delete_branch_on_merge drifts false — must fail verify.
 printf 'false\n' >"$STATE/set_delete_branch_on_merge_beta"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when delete_branch_on_merge is not true" >&2; exit 1
 fi
 printf 'true\n' >"$STATE/set_delete_branch_on_merge_beta"
 
 # A regression — the squash message drifts back to the commit list — must fail verify.
 printf 'COMMIT_MESSAGES\n' >"$STATE/set_squash_merge_commit_message_beta"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when squash_merge_commit_message is not PR_BODY" >&2; exit 1
 fi
 printf 'PR_BODY\n' >"$STATE/set_squash_merge_commit_message_beta"
 
 # A scope regression — the ruleset's exclude set drifts — must fail verify.
 printf 'true\n' >"$STATE/scope_mismatch"
-if OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must fail when the ruleset's target scope drifts" >&2; exit 1
 fi
 rm -f "$STATE/scope_mismatch"
@@ -420,7 +420,7 @@ rm -f "$STATE/scope_mismatch"
 # silently outside the org gate — no required check, no CalVer tag — and the loop over
 # the target set can never notice. verify must fail, name the repo and its default, and
 # print the exact remedy.
-if MEMBERSHIP_LIST=$'has-main\tseed\nno-main\tfeat/x\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/mem.err"; then
+if MEMBERSHIP_LIST=$'has-main\tseed\nno-main\tfeat/x\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>"$STATE/mem.err"; then
   echo "FAIL: verify must fail on an active non-fork repo whose default branch is not main" >&2; exit 1
 fi
 grep -q "has-main: default branch is 'seed' but a 'main' ref exists" "$STATE/mem.err" \
@@ -442,10 +442,10 @@ grep -q 'run scripts/bootstrap-repo-main.sh' "$STATE/mem.err" \
 # ruleset built from an EMPTY exclude set against a population that has one row more —
 # a fixture artefact, not a behaviour. Applying makes the stored ruleset and the
 # population consistent, which is the state verify is meant to judge.
-MEMBERSHIP_LIST=$'pixelflux\tav1\nfresh\t\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply \
+MEMBERSHIP_LIST=$'pixelflux\tav1\nfresh\t\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply \
   >"$STATE/mem2apply.out" 2>"$STATE/mem2apply.err" \
   || { echo "FAIL: the mem2 fixture setup apply failed: $(cat "$STATE/mem2apply.err")" >&2; exit 1; }
-if ! MEMBERSHIP_LIST=$'pixelflux\tav1\nfresh\t\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >"$STATE/mem2.out" 2>"$STATE/mem2.err"; then
+if ! MEMBERSHIP_LIST=$'pixelflux\tav1\nfresh\t\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >"$STATE/mem2.out" 2>"$STATE/mem2.err"; then
   echo "FAIL: a declared by-design default and an empty repo must not fail verify — stderr: $(cat "$STATE/mem2.err")" >&2; exit 1
 fi
 grep -q 'pixelflux: default branch .av1. — declared by design' "$STATE/mem2.out" \
@@ -458,7 +458,7 @@ grep -q 'fresh: no default branch yet (empty repo)' "$STATE/mem2.out" \
 # clean membership. Each filter issues its OWN read, so the knob is FORCE_DISCOVERY_FAIL:
 # every discovery in the run fails, and the arm must abort at THIS call site (verify)
 # rather than report a clean membership — which is what the case asserts.
-if FORCE_DISCOVERY_FAIL=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
+if FORCE_DISCOVERY_FAIL=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify >/dev/null 2>&1; then
   echo "FAIL: verify must refuse a clean membership from a failed read" >&2; exit 1
 fi
 
@@ -466,7 +466,7 @@ fi
 # row fewer than the org's own count — the shape a dropped page takes when it does NOT
 # raise: every caller would silently see a smaller org. The count check inside
 # discover_all is the control, and this case is the one that fails without it.
-if DISCOVERY_TRUNCATE=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
+if DISCOVERY_TRUNCATE=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
   echo "FAIL: apply must abort when the discovery is TRUNCATED, not understate the org" >&2; exit 1
 fi
 
@@ -474,12 +474,12 @@ fi
 # A non-404 legacy-protection probe failure must ABORT (a transient error must never
 # read as "absent" and silently skip the removal).
 printf 'present\n' >"$STATE/legacy_alpha"
-if FORCE_LEGACY_API_FAIL=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
+if FORCE_LEGACY_API_FAIL=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
   echo "FAIL: apply must abort on a non-404 legacy-protection probe failure" >&2; exit 1
 fi
 
 # A failed DISCOVERY must ABORT apply at the targets call site.
-if FORCE_DISCOVERY_FAIL=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
+if FORCE_DISCOVERY_FAIL=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
   echo "FAIL: apply must abort when the targets read fails" >&2; exit 1
 fi
 
@@ -490,14 +490,14 @@ fi
 # a variant of the one above: the knob makes the FIRST call pass, so only the excludes
 # path is exercised.)
 rm -f "$STATE/discovery_calls"
-if FORCE_SECOND_DISCOVERY_FAIL=1 OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
+if FORCE_SECOND_DISCOVERY_FAIL=1 OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
   echo "FAIL: apply must abort when the EXCLUDES read fails after a successful targets read" >&2; exit 1
 fi
 rm -f "$STATE/discovery_calls"
 
 # exclude_json with REAL content: a non-empty exclude set must round-trip verbatim.
 rm -f "$STATE/legacy_alpha"; rm -f "$STATE/disp_alpha"; rm -f "$STATE/org_ruleset_id"
-EXCLUDE_LIST=$'fork-a\narchived-b' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >/dev/null
+EXCLUDE_LIST=$'fork-a\narchived-b' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null
 jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a"]' "$STATE/payload_A.json" >/dev/null \
   || { echo "FAIL: non-empty exclude set must round-trip (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
 
@@ -549,7 +549,7 @@ grep -q 'keeping tag-target repo ruleset 902' "$STATE/forkapply.out" \
   || { echo "FAIL: only the branch ruleset should be gone (got: $(cat "$STATE/forkrules_fork-a"))" >&2; exit 1; }
 
 # verify passes on the gated fork state.
-FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify \
+FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify \
   >"$STATE/forkverify.out" 2>"$STATE/forkverify.err" \
   || { echo "FAIL: verify must pass on the gated fork set — $(cat "$STATE/forkverify.err")" >&2; exit 1; }
 
@@ -563,7 +563,7 @@ grep -q 'fork ruleset: repository_name.include does not match the derived set' "
 
 # #225: a surviving repo-scoped BRANCH ruleset on a fork must fail verify, named.
 printf '901:branch 902:tag\n' >"$STATE/forkrules_fork-a"
-if FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify \
+if FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify \
     >/dev/null 2>"$STATE/rs.err"; then
   echo "FAIL: verify must fail on a surviving fork branch repo ruleset" >&2; exit 1
 fi
@@ -572,7 +572,7 @@ grep -q 'fork-a: repo-scoped branch ruleset 901 still present' "$STATE/rs.err" \
 printf '902:tag\n' >"$STATE/forkrules_fork-a"
 
 # A fork default outside the three the ref pattern covers must fail verify, named.
-if FORK_LIST=$'fork-a\tav1\nfork-b\tstable\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" verify \
+if FORK_LIST=$'fork-a\tav1\nfork-b\tstable\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" verify \
     >/dev/null 2>"$STATE/def.err"; then
   echo "FAIL: verify must fail when a fork's default branch is not main/master/stable" >&2; exit 1
 fi
@@ -592,7 +592,7 @@ grep -q 'old-fork: archived fork — outside the fork gate' "$STATE/arch.out" \
 
 # apply REFUSES while a fork still carries a per-fork validator copy (duplicate producer).
 printf 'present\n' >"$STATE/disp_fork-a"
-if FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply \
+if FORK_LIST=$'fork-a\tmain\nfork-b\tstable\n' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply \
     >/dev/null 2>"$STATE/disp.err"; then
   echo "FAIL: apply must refuse while a fork carries a per-fork validator copy" >&2; exit 1
 fi
@@ -601,7 +601,7 @@ grep -q 'fork-a still carries a per-fork validator copy' "$STATE/disp.err" \
 rm -f "$STATE/disp_fork-a"
 
 # No active forks -> B is DELETED, not left targeting nothing.
-FORK_LIST= OPENCHARLY_ORG=test "$root/scripts/org-ruleset.sh" apply >"$STATE/nofork.out" \
+FORK_LIST='' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >"$STATE/nofork.out" \
   || { echo "FAIL: apply with no forks failed" >&2; exit 1; }
 [[ ! -f "$STATE/fork_ruleset_id" ]] || { echo "FAIL: the fork ruleset must be deleted when there are no active forks" >&2; exit 1; }
 grep -q 'fork ruleset deleted (no active forks)' "$STATE/nofork.out" \

@@ -522,7 +522,7 @@ cmd_audit() {
       issues=$((issues + 1))
       title="$(jq -r '.title' <<<"$line")"
       body="$(jq -r '.body // ""' <<<"$line")"
-      local -a axl=() unknown=() bad=()
+      local -a axl=() unknown=() forbidden_labels=()
       local applied_here=0
       while IFS= read -r l; do
         [[ -z "$l" ]] && continue
@@ -531,7 +531,7 @@ cmd_audit() {
           [[ -z "$pref" ]] && continue
           if [[ "$l" == "$pref"* ]]; then hit=1; break; fi
         done <<<"$forb_prefixes"
-        if [[ $hit -eq 1 ]]; then bad+=("$l"); continue; fi
+        if [[ $hit -eq 1 ]]; then forbidden_labels+=("$l"); continue; fi
         if grep -qxF "$l" <<<"$retired_names"; then
           [[ $ignore_retired -eq 1 ]] || unknown+=("$l")
         elif grep -qxF "${l%%:*}" <<<"$axes" && [[ "$l" == *:* ]]; then
@@ -550,7 +550,7 @@ cmd_audit() {
         single=0; grep -qxF "$ax" <<<"$single_axes" && single=1
         n=0; for l in "${axl[@]}"; do [[ "$l" == "$ax:"* ]] && n=$((n + 1)); done
         local bad_on_axis=0
-        for l in "${unknown[@]}" "${bad[@]}"; do [[ "$l" == "$ax:"* ]] && bad_on_axis=1; done
+        for l in "${unknown[@]}" "${forbidden_labels[@]}"; do [[ "$l" == "$ax:"* ]] && bad_on_axis=1; done
         if [[ $apply -eq 1 && $bad_on_axis -eq 0 ]]; then
           if [[ $single -eq 1 ]]; then
             if [[ $n -eq 0 ]]; then
@@ -594,7 +594,7 @@ cmd_audit() {
       # never repeats what its labels say — but only when THIS run applied one (no mass
       # rewrite of historical issues) and every axis is complete and valid (the strip is
       # lossy: the label becomes the only record).
-      if [[ $stop -eq 0 && $apply -eq 1 && $applied_here -gt 0 && $miss -eq 0 && $mult -eq 0 && ${#bad[@]} -eq 0 && ${#unknown[@]} -eq 0 ]] && form_has_axis_answers "$body"; then
+      if [[ $stop -eq 0 && $apply -eq 1 && $applied_here -gt 0 && $miss -eq 0 && $mult -eq 0 && ${#forbidden_labels[@]} -eq 0 && ${#unknown[@]} -eq 0 ]] && form_has_axis_answers "$body"; then
         newbody="$(form_to_hop "$body")"
         if [[ "$newbody" != "$body" ]]; then
           gh_call out2 api "repos/$ORG/$repo/issues/$number" --jq '.body // ""'; rc=$?
@@ -618,11 +618,11 @@ cmd_audit() {
         fi
       fi
       [[ $stop -eq 1 ]] && break
-      if [[ $miss -gt 0 || $mult -gt 0 || ${#bad[@]} -gt 0 || ${#unknown[@]} -gt 0 ]]; then
+      if [[ $miss -gt 0 || $mult -gt 0 || ${#forbidden_labels[@]} -gt 0 || ${#unknown[@]} -gt 0 ]]; then
         findings=$((findings + 1))
         [[ $miss -gt 0 ]] && missing=$((missing + 1))
         [[ $mult -gt 0 ]] && multi=$((multi + 1))
-        [[ ${#bad[@]} -gt 0 ]] && forbidden=$((forbidden + 1))
+        [[ ${#forbidden_labels[@]} -gt 0 ]] && forbidden=$((forbidden + 1))
         [[ ${#unknown[@]} -gt 0 ]] && unknown_n=$((unknown_n + 1))
         if [[ $json -eq 1 ]]; then
           jq -cn --arg repo "$ORG/$repo" --argjson issue "$number" --arg title "$title" \
@@ -630,11 +630,11 @@ cmd_audit() {
             --argjson categories "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("category:")))')" \
             --argjson types "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("type:")))')" \
             --argjson bases "$(printf '%s\n' "${axl[@]}" | jq -R . | jq -s 'map(select(startswith("basis:")))')" \
-            --argjson forbidden "$(printf '%s\n' "${bad[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
+            --argjson forbidden "$(printf '%s\n' "${forbidden_labels[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
             --argjson unknown "$(printf '%s\n' "${unknown[@]}" | jq -R . | jq -s 'map(select(. != ""))')" \
             '{repo:$repo, issue:$issue, title:$title, missing_axes:$missing_axes, multi_axes:$multi_axes, categories:$categories, types:$types, bases:$bases, forbidden:$forbidden, unknown:$unknown}'
         else
-          say "FINDING $ORG/$repo#$number missing=$miss multi=$mult forbidden=${bad[*]:-} unknown=${unknown[*]:-} — $title"
+          say "FINDING $ORG/$repo#$number missing=$miss multi=$mult forbidden=${forbidden_labels[*]:-} unknown=${unknown[*]:-} — $title"
         fi
       fi
     done <<<"$out"
@@ -966,7 +966,7 @@ cmd_migrate() {
 # retire — snapshot, then delete the retired labels (after the backfill).
 # ---------------------------------------------------------------------------
 cmd_retire() {
-  local allow="" after=0 snapshot="${TMPDIR:-/tmp}/opencharly-labels-retired-snapshot.tsv" dry=0 repo rc out name repl reason cls
+  local allow="" after=0 snapshot="${TMPDIR:-/tmp}/opencharly-labels-retired-snapshot.tsv" dry=0 repo rc out name repl cls
   local deleted=0 absent=0 failed=0 carries=0
   while (($#)); do
     case "$1" in
@@ -1004,10 +1004,10 @@ cmd_retire() {
       printf '%s\t%s\t%s\t%s\n' "$repo" "$name" "$color" "$desc" >> "$snapshot"
     done <<<"$out"
     local issues_disabled_noted=0
-    while IFS=$'\t' read -r name repl reason; do
+    while IFS=$'\t' read -r name repl _; do
       [[ -z "$name" ]] && continue
       if ! awk -F'\t' -v n="$name" '$1 == n { found=1 } END { exit !found }' <<<"$out"; then absent=$((absent + 1)); continue; fi
-      local count=""
+      local count="" cnt=""
       gh_call cnt issue list -R "$ORG/$repo" --label "$name" --state open --limit 1000 --json number --jq 'length' 2>/dev/null; rc=$?
       if [[ $rc -ne 0 ]]; then
         handle_api_class retire "$repo" "$rc"; cls=$?
@@ -1177,7 +1177,8 @@ verify_close_one() {
   itype="$(jq -r '[.labels[] | select(startswith("type:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
   ibasis="$(jq -r '[.labels[] | select(startswith("basis:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
   ptitle="$(jq -r '.title' <<<"$pr")"
-  local -a cats=() p
+  local -a cats=()
+  local p
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
     local c; c="$(map_path_category "$p")"
@@ -1300,7 +1301,7 @@ cmd_sample() {
   selected=("${selected[@]:0:$n}")
   [[ ${#selected[@]} -ge $n ]] || die "sample: cannot draw $n unused issues (got ${#selected[@]})"
   local fixture; fixture="$(mktemp)"
-  local item
+  local item one
   for item in "${selected[@]}"; do
     split_item "$item"
     printf '=== %s/%s#%s\n' "$ORG" "$ITEM_REPO" "$ITEM_NUM" >> "$fixture"

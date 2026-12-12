@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# reconcile-tag-on-merge-callers.sh — the UPDATE half of retire-per-repo-dispatchers.sh.
+# reconcile-tag-on-merge-callers.sh — the read-only verifier of every repo's tag-on-merge caller.
 #
 # Every repo's `.github/workflows/tag-on-merge.yml` is a COPY of this repo's canonical
 # template, installed at bootstrap. `install_tag_caller()` (bootstrap-repo-main.sh) returns
 # early when the file exists ("already present — untouched"), so the bootstrap installs into
-# NEW repos and structurally cannot update an existing one. PR #189 pinned the template to an
-# immutable Node 24 commit; the distributed copies were never swept. Nothing bound a copy to
-# the template. This script is that binding.  See opencharly/.github#192.
+# NEW repos and cannot update an existing one. This script reports how each copy compares
+# with the template.
 #
 #   verify  (READ-ONLY, idempotent) — report every repo's caller state. This is the script's
 #   ONLY mode: a caller change lands as a pull request through the validator and the merge
@@ -19,12 +18,12 @@
 # A copy can be both, either or neither.  Measured: the norm is BOTH, because every copy
 # froze at whatever template revision existed at its bootstrap.
 #
-# Every repository carries the canonical caller. An absent caller is INSTALLED and a copy
-# that differs is REPLACED, in every scope: the org has one caller rule, applied by this one
-# sweep, and no repository decides its own. A copy that pins the reusable to a 40-hex SHA
-# keeps that policy: the reconciler substitutes the CURRENT opencharly/.github `main` SHA,
-# read at run time, never a hand-bumped literal. The scope selects the POPULATION (targets
-# or forks and their default branches), never a different caller policy.
+# Every repository carries the canonical caller: the org has one caller rule, and no
+# repository decides its own. A copy that pins the reusable to a 40-hex SHA keeps that policy
+# at the current opencharly/.github `main` SHA; `ref_state`, `want_content` and `plan_action`
+# below state that rule as a pure decision table, which the verify report does not read. The
+# scope selects the POPULATION (targets or forks and their default branches), never a
+# different caller policy.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib-org.sh
@@ -146,16 +145,10 @@ main() {
     rows="$(printf '%s\n' "$raw" | awk 'NF { print $0 "\tmain" }')"
   fi
 
-  # The CURRENT reusable ref, for a copy that pins it to a SHA. Read once; a failed
-  # read leaves it empty (a SHA-pinned copy is then left UNCHANGED) and is REPORTED, never hidden.
-  local dotgithub_sha=""
-  dotgithub_sha="$(gh api "repos/$ORG/${SOURCE_REPO:-.github}/commits/main" --jq .sha 2>/dev/null || true)"
-  [[ -n "$dotgithub_sha" ]] || echo "  WARNING: could not read ${SOURCE_REPO:-.github} main — a SHA-pinned copy is left UNCHANGED (skipped)" >&2
-
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0
   local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
   local -A DEFAULTS=()
-  local repo default content pin prose refk
+  local repo default content pin prose
   while IFS=$'\t' read -r repo default; do
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
@@ -170,7 +163,6 @@ main() {
     fi
     content="$(fetch_caller "$repo" "$default")"
     pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
-    refk="$(ref_state "$content" "$dotgithub_sha")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }

@@ -70,7 +70,6 @@ WF="$root/.github/workflows/pr-validator.yml"
 # carried was the UNASSERTED relation, not an observed truncation.
 SLOWEST_SIBLING_SECONDS=1073
 LEGACY_BUDGET_SECONDS=3600
-LEGACY_BACKSTOP_SECONDS=4200
 
 # ---- the shipped text under test --------------------------------------------------
 # The step's `run:` block, dedented, with the jq filter inside it untouched. The
