@@ -137,6 +137,24 @@ done
 grep -q 'sweep=${{ needs.sweep.result }}' "$STATE/validate.job" \
   || fail "the required job does not judge the sweep's result"
 
+# A JOB THAT READS THE PULL REQUEST GRANTS ITSELF THAT READ. On a public repository the endpoint
+# answers anyway, so only this assertion sees a job that would fail on a private one.
+python3 - "$WF" <<'PY' || fail "a job reads the pull request without the pull-requests permission"
+import re, sys
+jobs = open(sys.argv[1], encoding="utf-8").read().split("\njobs:\n", 1)[1]
+parts = re.split(r"(?m)^  ([a-zA-Z0-9_-]+):[ \t]*$", jobs)
+bad = []
+for name, body in zip(parts[1::2], parts[2::2]):
+    code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
+    reads = re.search(r"rest\.pulls\.|repos/[^ \"']*/pulls/|cli\.ts\" pr-check|HOP_CLI\" pr-check", code)
+    granted = re.search(r"(?m)^    permissions:\n(?:      [^\n]*\n)*?      pull-requests: (?:read|write)", body)
+    if reads and not granted:
+        bad.append(name)
+if bad:
+    print("jobs without the permission:", " ".join(bad))
+    sys.exit(1)
+PY
+
 # Every step of the arm carries the same-repository guard: a fork's head SHA is
 # not in this repository, so the tree under judgement cannot be checked out there.
 guard_count="$(awk '
@@ -391,6 +409,7 @@ PY
     fi
     grep -q "$4" "$CONTROLS/$1.log" || { cat "$CONTROLS/$1.log"; fail "the $1 control failed for the wrong reason"; }
   }
+  control_red unreadable $'    permissions:\n      contents: read\n      pull-requests: read\n    runs-on:' $'    permissions:\n      contents: read\n    runs-on:' "without the pull-requests permission"
   control_red skippable $'    if: always()\n    permissions:\n      contents: read\n    outputs:' $'    permissions:\n      contents: read\n    outputs:' "can be skipped"
   control_red unneeded $'  review:\n    name: review\n    needs: [sweep, contract, lint]' $'  review:\n    name: review\n    needs: [contract, lint]' "review does not need the sweep"
   control_red unjudged 'sweep=${{ needs.sweep.result }} ' '' "does not judge the sweep"
