@@ -541,7 +541,8 @@ jobs:
   # ===========================================================================
   # ---------------------------------------------------------------------------
   # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
-  # (opencharly/charly#796).
+  # (opencharly/charly#796). GATE A is the `lint` job, which `review` and the required
+  # `validate` need; GATE B is the head-settle step of the `arm` job.
   #
   # WHY THEY EXIST AT ALL. Checklist item QUAL (then B18) used to tell the reviewer that
   # "CI status is NOT a review input ... branch protection enforces the repo's required
@@ -589,20 +590,17 @@ jobs:
   # repo's OWN config (charly's enables it), and inventing a gofmt gate for repos that
   # chose differently would be new policy, not enforcement.
   #
-  # BOTH GATE THE MERGE ONLY, and they live in the `arm` JOB — not in the required
-  # `validate` check — so the review, its comment and the auto-close counter are
-  # untouched, and a failure here blocks ARMING AUTO-MERGE without ever reddening the
-  # org's required context. It does not suppress or replace the verdict.
+  # GATE A GATES THE REVIEW AND THE REQUIRED CHECK: `review` needs `lint`, so no model reads a
+  # head that fails its declared lint, and `validate` fails with it. It is not a finding: no
+  # verdict is written and the auto-close counter is untouched. GATE B gates arming only.
   #
   # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root: the review step
   # runs from `$GITHUB_WORKSPACE/runner-config`, and a self-modifying gate must not
   # change what its own review input looks like.
   # ---------------------------------------------------------------------------
 
-  # LINT (NOT a required check). Gate A used to run inside `arm`, i.e. AFTER the review
-  # finished — so the critical path was `review + lint`. Nothing in gate A depends on the
-  # verdict: it reads the PR head and the repo's declared golangci-lint config. Running it
-  # here makes the path `max(review, lint)` and takes it off the merge gate's clock entirely.
+  # LINT. Gate A reads the PR head and the repo's declared golangci-lint config, and depends on
+  # no other job, so it runs beside `sweep` and `contract`.
   # ===========================================================================
   lint:
     name: lint
