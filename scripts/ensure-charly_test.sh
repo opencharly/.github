@@ -28,7 +28,13 @@
 #   (e)-(g) release selection: latest by default, an unresolvable latest is INFRA,
 #       an override is used and announced;
 #   (h) NEGATIVE CONTROL: the shipped step with a version-match shortcut that keeps
-#       the installed charly FAILS the (a) invariants, so those assertions can fire.
+#       the installed charly FAILS the (a) invariants, so those assertions can fire;
+#   (i)-(j) the digests are the only trust anchor: a failed or empty digest lookup is
+#       INFRA with nothing downloaded or run, and bytes that do not match are refused;
+#   (k) an engine that fails its self-test is INFRA, never a warning;
+#   (l) an unresolvable latest release names its cause;
+#   (m) NEGATIVE CONTROL: the step with a digest check skipped on an empty digest runs
+#       an unverified engine, so (i) can fire.
 #
 # Offline: a stubbed curl serves fixture bytes; a stubbed installed charly records
 # every execution; tar/gzip are real. The release cache is per fixture, never $HOME's.
@@ -58,10 +64,20 @@ grep -q 'D="\$RUNNER_TEMP/charly-' "$STATE/step-run.sh" \
   || { echo "FAIL: the runner.temp substitution drifted" >&2; exit 1; }
 
 # ---- fixtures ---------------------------------------------------------------------
-printf '\177ELF\x02\x01\x01\x00' > "$STATE/bin-elf"
+# The engine fixtures are real ELF executables: the step runs `review --self-test` with
+# the engine it installed, so the fixture must execute. `true` passes it, `false` fails it.
+cp "$(type -P true)" "$STATE/bin-elf"
+cp "$(type -P false)" "$STATE/bin-false"
 : > "$STATE/plugin-review"; : > "$STATE/plugin-review.providers"
 tar -czf "$STATE/plugins-ok.tar.gz" -C "$STATE" plugin-review plugin-review.providers
 tar -czf "$STATE/plugins-incomplete.tar.gz" -C "$STATE" plugin-review.providers
+
+sha() { printf 'sha256:%s' "$(sha256sum "$1" | cut -d' ' -f1)"; }
+printf '%s' "$(sha "$STATE/bin-elf")" > "$STATE/digest-bin-ok"
+printf '%s' "$(sha "$STATE/bin-false")" > "$STATE/digest-bin-false"
+printf '%s' "$(sha "$STATE/plugins-ok.tar.gz")" > "$STATE/digest-plg-ok"
+printf '%s' "$(sha "$STATE/plugins-incomplete.tar.gz")" > "$STATE/digest-plg-incomplete"
+printf '%s' "$(sha "$STATE/plugins-ok.tar.gz")" > "$STATE/digest-plg-absent"
 
 mkdir -p "$STATE/stub"
 cat > "$STATE/stub/curl" <<'STUB'
@@ -73,7 +89,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
 done
 printf '%s\n' "$url" >> "$CURL_LOG"
 case "$url" in
-  */charly-linux-amd64) cp "$FIXTURES/bin-elf" "$out"; printf '200' ;;
+  */charly-linux-amd64)
+    if [[ "${BIN_MODE:-ok}" == "false" ]]; then cp "$FIXTURES/bin-false" "$out"; else cp "$FIXTURES/bin-elf" "$out"; fi
+    printf '200' ;;
   */charly-plugins-linux-amd64.tar.gz)
     if [[ "${PLG_MODE:-ok}" == "absent" ]]; then printf '404'; : > "$out"
     elif [[ "${PLG_MODE:-ok}" == "incomplete" ]]; then cp "$FIXTURES/plugins-incomplete.tar.gz" "$out"; printf '200'
@@ -84,7 +102,21 @@ case "$url" in
     if [[ "${LATEST_MODE:-ok}" == "unavailable" ]]; then printf '000'
     else printf '{"tag_name":"%s"}' "${LATEST_TAG:-v2026.343.0547}"; fi
     exit 0 ;;
-  */releases/tags/*) printf '404' ;;
+  # The release: its digests are the sha256 of the fixture each fetch serves, unless the
+  # mode makes the lookup fail (a transport error), find no release (404), publish no
+  # digests, or name other bytes. Every call names -o and -w, as curl is called there.
+  */releases/tags/*)
+    case "${TAGS_MODE:-ok}" in
+      fail) echo "curl: (28) Connection timed out after 10001 milliseconds" >&2; exit 28 ;;
+      notfound) body='{"message":"Not Found","status":"404"}'; code=404 ;;
+      nodigest) body='{"assets":[{"name":"charly-linux-amd64"},{"name":"charly-plugins-linux-amd64.tar.gz"}]}'; code=200 ;;
+      mismatch) body="$(printf '{"assets":[{"name":"charly-linux-amd64","digest":"sha256:%064d"},{"name":"charly-plugins-linux-amd64.tar.gz","digest":"sha256:%064d"}]}' 0 0)"; code=200 ;;
+      *) body="$(printf '{"assets":[{"name":"charly-linux-amd64","digest":"%s"},{"name":"charly-plugins-linux-amd64.tar.gz","digest":"%s"}]}' \
+           "$(cat "$FIXTURES/digest-bin-${BIN_MODE:-ok}")" "$(cat "$FIXTURES/digest-plg-${PLG_MODE:-ok}")")"; code=200 ;;
+    esac
+    if [[ -n "$out" ]]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+    printf '%s' "$code"
+    exit 0 ;;
   */git/ref/tags/*)  printf '200' ;;
   *) printf '000' ;;
 esac
@@ -122,7 +154,7 @@ run_step() { # run_step <name> <script> <plugins-mode> <installed?> [override] [
     export GH_TOKEN="fixture" RUNNER_TEMP="$d/runner-temp" GITHUB_OUTPUT="$d/out" GITHUB_ENV="$d/env" GITHUB_PATH="$d/path"
     export CHARLY_RELEASE_CACHE="$d/cache" INSTALLED_LOG="$d/installed.log" STUB_CHARLY_VERSION="${tag#v}"
     export CURL_LOG="$d/curl.log" FIXTURES="$STATE" PLG_MODE="$plg"
-    export LATEST_TAG="$latest" LATEST_MODE="$latest_mode"
+    export LATEST_TAG="$latest" LATEST_MODE="$latest_mode" TAGS_MODE="${TAGS_MODE:-ok}" BIN_MODE="${BIN_MODE:-ok}"
     bash -e "$script" > "$d/step.log" 2>&1
   )
 }
@@ -199,7 +231,8 @@ run_step latest-unavail "$STATE/step-run.sh" ok no "" v2026.343.0547 unavailable
 assert_has "$STATE/run-latest-unavail/out" "engine_unresolved=true"
 assert_has "$STATE/run-latest-unavail/out" "asset_state=latest-unavailable"
 assert_lacks "$STATE/run-latest-unavail/env" "CHARLY_PLUGIN_DIR"
-echo "ok  (f) release API answers no tag -> engine_unresolved + latest-unavailable (INFRA)"
+assert_has "$STATE/run-latest-unavail/out" "asset_form=no tag_name: the API answered a body that is not JSON: 000"
+echo "ok  (f) release API answers no tag -> engine_unresolved + latest-unavailable (INFRA), naming what it answered"
 
 # ---- (g) an override is USED and ANNOUNCED, with latest named beside it ------------
 run_step override "$STATE/step-run.sh" ok no "v2026.300.0000" v2026.343.0547 ok
@@ -227,4 +260,59 @@ grep -q "installed charly was executed" "$STATE/shortcut.err" \
   || { echo "FAIL: the shortcut control failed for the wrong reason" >&2; cat "$STATE/shortcut.err" >&2; exit 1; }
 echo "ok  (h) negative control -> a version-match shortcut FAILS the engine invariants"
 
-echo "ensure-charly self-test: OK (the engine is the release's binary and bundle, never the runner's charly; an absent or incomplete bundle is INFRA)"
+# ---- (i) a failed or empty digest lookup is INFRA: nothing is downloaded or run ----
+for mode in fail nodigest; do
+  TAGS_MODE=$mode run_step "digest-$mode" "$STATE/step-run.sh" ok no
+  d="$STATE/run-digest-$mode"
+  assert_has "$d/out" "engine_unresolved=true"
+  assert_has "$d/out" "asset_state=digest-unavailable"
+  assert_lacks "$d/env" "CHARLY_PLUGIN_DIR"
+  assert_lacks "$d/curl.log" "/charly-linux-amd64"
+  [[ ! -e "$d/runner-temp/charly-v2026.313.0209/bin/charly" ]] \
+    || { echo "FAIL: ($mode) an engine was installed without its digest" >&2; exit 1; }
+done
+assert_has "$STATE/run-digest-fail/out" "asset_form=curl exit 28: curl: (28) Connection timed out"
+assert_has "$STATE/run-digest-nodigest/out" "asset_form=the release lists no sha256 digest"
+echo "ok  (i) digest lookup failed (curl exit 28) or published no digest -> digest-unavailable (INFRA), nothing downloaded or run"
+
+# ---- (i2) no release (404): the probe classifies it, and nothing unverified runs ---
+TAGS_MODE=notfound run_step digest-notfound "$STATE/step-run.sh" ok no
+assert_has "$STATE/run-digest-notfound/out" "engine_unresolved=true"
+assert_lacks "$STATE/run-digest-notfound/env" "CHARLY_PLUGIN_DIR"
+[[ ! -e "$STATE/run-digest-notfound/runner-temp/charly-v2026.313.0209/bin/charly" ]] \
+  || { echo "FAIL: (notfound) an engine was installed with no digest to check it against" >&2; exit 1; }
+echo "ok  (i2) no release for the tag (404) -> the probe's classes, and no engine runs without a digest"
+
+# ---- (j) bytes that do not match the published digest are refused ---------------
+TAGS_MODE=mismatch run_step digest-mismatch "$STATE/step-run.sh" ok no
+assert_has "$STATE/run-digest-mismatch/out" "engine_unresolved=true"
+assert_lacks "$STATE/run-digest-mismatch/env" "CHARLY_PLUGIN_DIR"
+echo "ok  (j) digest published, bytes differ -> refused (INFRA), nothing run"
+
+# ---- (k) an engine that fails its self-test is INFRA, never a warning ------------
+BIN_MODE=false run_step selftest "$STATE/step-run.sh" ok no
+assert_has "$STATE/run-selftest/out" "engine_unresolved=true"
+assert_has "$STATE/run-selftest/out" "asset_state=self-test-failed"
+assert_lacks "$STATE/run-selftest/env" "CHARLY_PLUGIN_DIR"
+assert_lacks "$STATE/run-selftest/step.log" "continuing"
+echo "ok  (k) the verified engine fails its self-test -> self-test-failed (INFRA), the review never runs"
+
+# ---- (l) covered by (f): an unresolvable latest names what the API answered ------
+
+# ---- (m) NEGATIVE CONTROL: skipping the check on an empty digest runs an unverified engine
+# The shipped step, mutated back to the guard it replaced: the final re-check of the
+# engine skipped when no digest was published, and the missing-digest refusal removed.
+sed -e 's/^\(\s*\)if ! sha_matches "\$BIN_CACHE" "\$BIN_DIGEST"; then/\1if [ -n "$BIN_DIGEST" ] \&\& ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then/' \
+    -e 's/^\(\s*\)if \[ -n "\$DIGEST_WHY" \]; then/\1if false; then/' \
+    -e 's/^\(\s*\)elif ! sha_matches "\$PART_BIN" "\$BIN_DIGEST"; then/\1elif [ -n "$BIN_DIGEST" ] \&\& ! sha_matches "$PART_BIN" "$BIN_DIGEST"; then/' \
+    -e 's/^\(\s*\)elif ! sha_matches "\$PART_PLG" "\$PLG_DIGEST"; then/\1elif [ -n "$PLG_DIGEST" ] \&\& ! sha_matches "$PART_PLG" "$PLG_DIGEST"; then/' \
+    -e 's/^\(\s*\)if ! sha_matches "\$PLG_CACHE" "\$PLG_DIGEST"; then/\1if [ -n "$PLG_DIGEST" ] \&\& ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then/' \
+    "$STATE/step-run.sh" > "$STATE/failopen.sh"
+cmp -s "$STATE/step-run.sh" "$STATE/failopen.sh" \
+  && { echo "FAIL: the shipped digest checks moved; the negative control cannot be built" >&2; exit 1; }
+TAGS_MODE=nodigest run_step failopen "$STATE/failopen.sh" ok no
+[[ -e "$STATE/run-failopen/runner-temp/charly-v2026.313.0209/bin/charly" ]] \
+  || { echo "FAIL: the fail-open control did not install an engine — (i) cannot prove it fires" >&2; exit 1; }
+echo "ok  (m) negative control -> the empty-digest skip installs an unverified engine, so (i) can fire"
+
+echo "ensure-charly self-test: OK (the engine is the release's digest-verified binary and bundle, never the runner's charly; a missing digest, an absent or incomplete bundle and a failing self-test are INFRA)"

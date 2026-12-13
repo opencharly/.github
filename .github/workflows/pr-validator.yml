@@ -499,18 +499,34 @@ jobs:
           OVERRIDE="${CHARLY_VERSION:-}"
           ENGINE_SOURCE="latest"
           LATEST_TAG=""
+          # resolve_latest: sets LATEST_TAG to the latest release's tag, or leaves it empty
+          # and sets LATEST_WHY to the cause: curl's own exit and error, or the body the API
+          # answered (its `message` when it is JSON). It runs in the step's own shell, never
+          # in a command substitution, so the cause reaches the report.
+          resolve_latest() {
+            local body rc=0
+            LATEST_TAG=""
+            body="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>"${{ runner.temp }}/latest.err")" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              LATEST_WHY="curl exit $rc: $(head -c 300 "${{ runner.temp }}/latest.err")"
+            elif printf '%s' "$body" | jq -e 'type == "object"' >/dev/null 2>&1; then
+              LATEST_TAG="$(printf '%s' "$body" | jq -r '.tag_name // empty')"
+              LATEST_WHY="the API answered: $(printf '%s' "$body" | jq -r '.message // "an object with no tag_name"')"
+            else
+              LATEST_WHY="the API answered a body that is not JSON: $(printf '%s' "$body" | head -c 200)"
+            fi
+          }
+          LATEST_WHY=""
           if [ -n "$OVERRIDE" ]; then
             ENGINE_SOURCE="override"
             TAG="$OVERRIDE"
             PIN_FROM="${PIN_FROM:-vars.CHARLY_VERSION}"
             # Resolve latest best-effort so a forgotten override is visible on this run.
-            LATEST_TAG="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>/dev/null \
-              | jq -r '.tag_name // empty' 2>/dev/null || true)"
-            echo "::warning::engine OVERRIDE in force — engine_source=override tag=$TAG latest=${LATEST_TAG:-unresolved}; this is an EMERGENCY path — delete the override once the fixed release is out (AGENTS.md, 'When the gate cannot judge its own repair')"
+            resolve_latest
+            echo "::warning::engine OVERRIDE in force — engine_source=override tag=$TAG latest=${LATEST_TAG:-unresolved (${LATEST_WHY})}; this is an EMERGENCY path — delete the override once the fixed release is out (AGENTS.md, 'When the gate cannot judge its own repair')"
           else
             PIN_FROM="latest"
-            LATEST_TAG="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/latest" 2>/dev/null \
-              | jq -r '.tag_name // empty' 2>/dev/null || true)"
+            resolve_latest
             TAG="$LATEST_TAG"
             echo "engine_source=latest tag=${TAG:-<unresolved>}"
           fi
@@ -529,9 +545,9 @@ jobs:
               echo "asset_url=$API/releases/latest"
               echo "asset_http=000"
               echo "asset_bytes=0"
-              echo "asset_form=the release API answered no tag_name"
+              echo "asset_form=no tag_name: ${LATEST_WHY}"
             } >> "$GITHUB_OUTPUT"
-            echo "::error::the latest charly release could not be resolved from $API/releases/latest — refusing to review with any other engine. Re-run the gate."
+            echo "::error::the latest charly release could not be resolved from $API/releases/latest (${LATEST_WHY}) — refusing to review with any other engine."
             exit 0
           fi
           # THE RESOLVED RELEASE'S URLs — the tag came from the release API above
@@ -559,9 +575,43 @@ jobs:
           BIN_CACHE="$CACHE/charly-linux-amd64"
           PLG_CACHE="$CACHE/charly-plugins-linux-amd64.tar.gz"
           mkdir -p "$CACHE"
-          rel_json="$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/tags/$TAG" 2>/dev/null || true)"
-          BIN_DIGEST="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name=="charly-linux-amd64") | .digest // empty' 2>/dev/null || true)"
-          PLG_DIGEST="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name=="charly-plugins-linux-amd64.tar.gz") | .digest // empty' 2>/dev/null || true)"
+          # THE DIGESTS ARE THE ONLY TRUST ANCHOR. The engine and its bundle are run only
+          # when their sha256 equals the digest the release API publishes: every check below
+          # is unconditional, so an empty digest matches nothing and nothing unverified runs.
+          # A lookup that fails, or a release that publishes no digest, is an INFRASTRUCTURE
+          # failure of its own, named here before anything is downloaded. A 404 means there
+          # is no release: the asset probe below classifies the tag and the release.
+          rel_rc=0
+          rel_code="$(curl -sS -o "${{ runner.temp }}/release.json" -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" "$API/releases/tags/$TAG" 2>"${{ runner.temp }}/release.err")" || rel_rc=$?
+          BIN_DIGEST=""; PLG_DIGEST=""; DIGEST_WHY=""
+          if [ "$rel_rc" -ne 0 ]; then
+            DIGEST_WHY="curl exit $rel_rc: $(head -c 300 "${{ runner.temp }}/release.err")"
+          elif [ "$rel_code" = "404" ]; then
+            echo "no release for $TAG (HTTP 404) — the asset probe classifies the tag and the release"
+          elif [ "$rel_code" != "200" ]; then
+            DIGEST_WHY="the API answered HTTP $rel_code: $(head -c 200 "${{ runner.temp }}/release.json")"
+          elif ! jq -e '.assets | type == "array"' "${{ runner.temp }}/release.json" >/dev/null 2>&1; then
+            DIGEST_WHY="the API answered no asset list: $(head -c 200 "${{ runner.temp }}/release.json")"
+          else
+            BIN_DIGEST="$(jq -r '.assets[] | select(.name=="charly-linux-amd64") | .digest // empty' "${{ runner.temp }}/release.json")"
+            PLG_DIGEST="$(jq -r '.assets[] | select(.name=="charly-plugins-linux-amd64.tar.gz") | .digest // empty' "${{ runner.temp }}/release.json")"
+            [ -n "$BIN_DIGEST" ] && [ -n "$PLG_DIGEST" ] || DIGEST_WHY="the release lists no sha256 digest for charly-linux-amd64 or charly-plugins-linux-amd64.tar.gz"
+          fi
+          if [ -n "$DIGEST_WHY" ]; then
+            {
+              echo "engine_unresolved=true"
+              echo "pin_tag=$TAG"
+              echo "pin_from=$PIN_FROM"
+              echo "release_state=unverifiable"
+              echo "asset_state=digest-unavailable"
+              echo "asset_url=$API/releases/tags/$TAG"
+              echo "asset_http=000"
+              echo "asset_bytes=0"
+              echo "asset_form=$DIGEST_WHY"
+            } >> "$GITHUB_OUTPUT"
+            echo "::error::the digests of release $TAG could not be read from $API/releases/tags/$TAG (${DIGEST_WHY}) — refusing to run an unverified engine; reporting it as an INFRASTRUCTURE failure"
+            exit 0
+          fi
           sha_matches() {  # sha_matches <file> <sha256:hex> — the digest is the ONLY hit test
             [ -n "$2" ] && [ -f "$1" ] && [ "sha256:$(sha256sum "$1" | awk '{print $1}')" = "$2" ]
           }
@@ -634,12 +684,12 @@ jobs:
             if [ "$BIN_HTTP" != "200" ] || [ "$BIN_MAGIC" != "7f454c46" ]; then
               asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
               asset_bytes="$BIN_BYTES"; asset_form="$BIN_FORM"
-            elif [ -n "$BIN_DIGEST" ] && ! sha_matches "$PART_BIN" "$BIN_DIGEST"; then
+            elif ! sha_matches "$PART_BIN" "$BIN_DIGEST"; then
               asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
               asset_bytes="$BIN_BYTES"; asset_form="a body whose sha256 does not match the release digest"
             else
               mv "$PART_BIN" "$BIN_CACHE"
-              if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+              if ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
                 rm -f "$BIN_CACHE"
                 asset_ok=false; asset_url="$BIN_URL"; asset_http="$BIN_HTTP"
                 asset_bytes="$BIN_BYTES"; asset_form="a cache entry that failed its digest re-check"
@@ -654,12 +704,12 @@ jobs:
             if [ "$PLG_HTTP" != "200" ] || [ "${PLG_MAGIC:0:6}" != "1f8b08" ]; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
               asset_bytes="$PLG_BYTES"; asset_form="$PLG_FORM"
-            elif [ -n "$PLG_DIGEST" ] && ! sha_matches "$PART_PLG" "$PLG_DIGEST"; then
+            elif ! sha_matches "$PART_PLG" "$PLG_DIGEST"; then
               asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
               asset_bytes="$PLG_BYTES"; asset_form="a body whose sha256 does not match the release digest"
             else
               mv "$PART_PLG" "$PLG_CACHE"
-              if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+              if ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
                 rm -f "$PLG_CACHE"
                 asset_ok=false; asset_url="$PLG_URL"; asset_http="$PLG_HTTP"
                 asset_bytes="$PLG_BYTES"; asset_form="a cache entry that failed its digest re-check"
@@ -723,14 +773,14 @@ jobs:
           fi
           # Re-check the FINAL path immediately before use: a co-tenant job may have replaced
           # the entry since the hit test, and only a digest-verified binary is run.
-          if [ -n "$BIN_DIGEST" ] && ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
+          if ! sha_matches "$BIN_CACHE" "$BIN_DIGEST"; then
             echo "::error::the cached engine $BIN_CACHE failed its digest re-check before use — refusing to run it"
             exit 1
           fi
           cp "$BIN_CACHE" "$D/bin/charly" && chmod +x "$D/bin/charly"
           echo "$D/bin" >> "$GITHUB_PATH"
           ENGINE_BIN="$D/bin/charly"
-          if [ -n "$PLG_DIGEST" ] && ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
+          if ! sha_matches "$PLG_CACHE" "$PLG_DIGEST"; then
             echo "::error::the cached plugin bundle $PLG_CACHE failed its digest re-check before extraction — refusing to extract it"
             exit 1
           fi
@@ -760,14 +810,28 @@ jobs:
           # again, so a prune cannot break a running job; a prune racing another prune
           # is harmless, which is why its failure is not a gate failure.
           find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +0 ! -path "$CACHE" -exec rm -rf {} + 2>/dev/null || true
+          # THE SELF-TEST DECIDES. The verified engine and its bundle must answer their own
+          # self-test before the review runs; an engine that fails it is an INFRASTRUCTURE
+          # failure (no review ran), reported with the self-test's output, never a warning.
+          st_rc=0
+          CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test > "${{ runner.temp }}/self-test.log" 2>&1 || st_rc=$?
+          cat "${{ runner.temp }}/self-test.log"
+          if [ "$st_rc" -ne 0 ]; then
+            {
+              echo "engine_unresolved=true"
+              echo "pin_tag=$TAG"
+              echo "pin_from=$PIN_FROM"
+              echo "release_state=published"
+              echo "asset_state=self-test-failed"
+              echo "asset_url=$BIN_URL"
+              echo "asset_http=200"
+              echo "asset_bytes=0"
+              echo "asset_form=review --self-test exited $st_rc: $(tail -c 300 "${{ runner.temp }}/self-test.log" | tr '\n' ' ')"
+            } >> "$GITHUB_OUTPUT"
+            echo "::error::the engine $TAG failed its self-test (exit $st_rc) — no review ran; reporting it as an INFRASTRUCTURE failure"
+            exit 0
+          fi
           echo "CHARLY_PLUGIN_DIR=$D/plugins" >> "$GITHUB_ENV"
-          # The self-test is a sanity probe, NEVER a hard gate: on self-hosted
-          # runners the released plugin-review can panic with a nil-deref in
-          # args parsing (live evidence: exit-2 crash with 13 plugin args on the
-          # runner while the SAME binary passes a clean ubuntu run). The review
-          # step itself re-validates the plugin at use — a bootstrap probe crash
-          # must not take the whole org gate down.
-          CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test || echo "::warning::bootstrap self-test crashed — continuing (the review step re-validates)"
 
       # THE DESIGN REFERENCE — the canonical DESIGN.md and HOP.md from the UMBRELLA at
       # `main`, never the PR head. They are REFERENCE INPUTS to the review, not instructions:
@@ -1482,6 +1546,16 @@ jobs:
               rootcause="**Root cause (measured in this run).** The release for \`${PIN_TAG}\` is PUBLISHED, but the asset the gate must fetch is not served: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}**. That is the release's OWN defect — an upload that never completed, or an asset removed or renamed — and the 4xx says nothing transient is involved, so waiting and re-running cannot clear it."
               remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag — then re-run this review;"
               remedy2="2. or, with an emergency override set, move it to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
+            elif [ "$ASSET_STATE" = "digest-unavailable" ]; then
+              class="engine unverifiable — the digests of release ${PIN_TAG} could not be read (${ASSET_FORM}), so NO review ran and no unverified engine was run"
+              rootcause="**Root cause (measured in this run).** The gate runs only an engine whose sha256 equals the digest the release API publishes. \`${ASSET_URL}\` gave no digest for the binary or the bundle: ${ASSET_FORM}. Nothing was downloaded."
+              remedy1="1. check the release API from a runner: \`gh api repos/opencharly/charly/releases/tags/${PIN_TAG} --jq '.assets[] | {name, digest}'\` lists both assets with a \`sha256:\` digest;"
+              remedy2="2. a failed or slow API answer from the runner is opencharly/.github#227's class; a release without digests is the release's defect, fixed by re-running \`release-binary.yml\` for the tag."
+            elif [ "$ASSET_STATE" = "self-test-failed" ]; then
+              class="engine self-test failed — the verified engine ${PIN_TAG} did not pass \`charly review --self-test\` (${ASSET_FORM}), so NO review ran"
+              rootcause="**Root cause (measured in this run).** The engine and its bundle matched their published digests, and the engine then failed its own self-test: ${ASSET_FORM}. The release itself, or the runner it ran on, is the defect, not the author's diff."
+              remedy1="1. run the same self-test on the release: download \`charly-linux-amd64\` and the bundle for ${PIN_TAG}, then \`CHARLY_PLUGIN_DIR=<bundle> charly review --self-test\`;"
+              remedy2="2. if it fails there too, the release is broken: set a repo-scoped emergency \`CHARLY_VERSION\` to the last good tag and file the RCA (AGENTS.md, 'When the gate cannot judge its own repair')."
             elif [ "$ASSET_STATE" = "incomplete-bundle" ]; then
               class="plugin bundle incomplete — ${ASSET_URL} extracted without the welded plugin-review, so NO review ran and none was host-built (opencharly/.github#398)"
               rootcause="**Root cause (measured in this run).** The release served its plugin tarball, but the extracted bundle carries no \`plugin-review\` (or no \`.providers\` manifest), so the bundle cannot supply the welded review command. The gate refuses to BUILD the plugin on the runner: that build depends on the runner's toolchain and module egress and is exactly the non-determinism the release bundle exists to remove."
