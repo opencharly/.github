@@ -47,8 +47,25 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
 
+      # The audit's form rewrite writes an `ISSUE` message with the umbrella's HOP tools — the
+      # ONE writer of a HOP message (`scripts/gh/cli.ts`, run by Node 26) — from a clone of its
+      # `main`, the same command the validator runs.
+      - name: Set up Node (the umbrella's HOP tools)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
+        with:
+          node-version: '26'
+
+      - name: Fetch the umbrella's HOP tools
+        run: |
+          rm -rf design-src
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+            --branch main https://github.com/opencharly/opencharly.git design-src
+          git -C design-src checkout -q HEAD -- scripts/gh
+          test -s design-src/scripts/gh/cli.ts
+
       - name: Audit the org issue-label taxonomy
         env:
+          HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APPLY: ${{ vars.LABELS_AUDIT_APPLY }}
           STRICT: ${{ vars.LABELS_AUDIT_STRICT }}

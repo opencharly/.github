@@ -1,3 +1,9 @@
+## PR
+
+From: your-slug
+
+<!-- Your slug: a description is a HOP `PR` message (the umbrella's HOP.md section 2), and one whose `From:` is still `your-slug` is not a HOP message. -->
+
 ## Issue
 Closes <issue>.
 <!-- `Implements <issue>` for one share of a PLAN that spans several pull requests. The validator reads the issue's thread from this line. -->
@@ -43,4 +49,4 @@ Closes <issue>.
 
 All comments on this pull request should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).
 
-<!-- An agent ends the description with its trailer block (HOP.md section 9); `Confidence:` is the tier its proof earns. -->
+<!-- An agent ends the description with its trailer block (HOP.md section 9) as its footer; `node scripts/gh/cli.ts build PR --body-file <sections>` writes the whole description, and `Confidence:` is the tier its proof earns. -->

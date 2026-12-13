@@ -104,11 +104,23 @@ jobs:
       # `clean status` is a head that is ready (opencharly/.github#313, #316).
       - name: Run the arm-enable step test (offline, extracted script text)
         run: bash scripts/arm-enable_test.sh
+      # The gate reads and writes every HOP message with the umbrella's `scripts/gh/cli.ts`
+      # (TypeScript, run by Node 26), so its step tests run the same tools on the same Node.
+      - name: Set up Node (the umbrella's HOP tools)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
+        with:
+          node-version: '26'
       # The auto-close step's TWO bounds (BLOCK+eval, and an independent engine/eval bound),
       # the INFRA exclusion, the `0` off switch and their negative control: shipped JS,
-      # extracted and run under node with mocked GitHub.
-      - name: Run the auto-close bound test (offline, extracted script text)
+      # extracted and run under node with mocked GitHub, classifying with the umbrella's parser.
+      - name: Run the auto-close bound test (extracted script text, the umbrella's HOP parser)
         run: bash scripts/auto-close-count_test.sh
+      # The validator's HOP steps — the author, the threads, the verdict, the contract's BLOCK
+      # and the RCA notice — as shipped, against a live merged thread, through `comment --dry-run`.
+      - name: Run the gate's HOP step test (extracted step text, a live thread, nothing posted)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/hop-gate-steps_test.sh
       # The caller's PR-number resolution, against the real merge-group head_ref shapes:
       # the queue hands `refs/heads/gh-readonly-queue/...`.
       - name: Test the caller's merge-group PR-number resolution (offline, extracted step text)

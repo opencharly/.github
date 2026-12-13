@@ -6,10 +6,14 @@
 # coverage EXTRACTS the shipped `script:` text (the same discipline arm-enable_test.sh
 # uses) and runs THAT under node with mocked `github`/`context`/`core`.
 #
-# WHAT IT PINS. A gate comment counts by its form — HOP's `## BLOCK` / `## RCA` from
-# `pr-validator` — once each, and only from the gate's account; its `## ASK` notices and any
-# comment that is not a HOP message count as neither. The
-# notice it posts is HOP's `## ASK` to the author its verdicts name, else the opening account.
+# WHAT IT PINS. A gate comment counts by its form, read by the umbrella's one parser
+# (`cli.ts parse`) — HOP's `BLOCK` / `RCA` from `pr-validator` — once each, and only from the
+# gate's account; its `ASK` notices, a comment in HOP's old layout and any comment that is not a
+# HOP message count as neither. The notice it posts is HOP's `ASK` to the author the workflow
+# resolved, written by the umbrella's `cli.ts build`.
+#
+# The umbrella's HOP tools come from a fresh clone of its `main` — the same command the workflow
+# runs — or from `HOP_CLI` when it names a checkout already on disk.
 # `AI_REVIEW_AUTO_CLOSE_AFTER` counts BLOCK + engine/EVAL INCONCLUSIVE;
 # `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` is an INDEPENDENT bound on engine/EVAL
 # INCONCLUSIVE alone. A clear INFRA INCONCLUSIVE counts toward NEITHER, and `0` on
@@ -28,6 +32,15 @@ trap 'rm -rf "$STATE"' EXIT
 
 # shellcheck source=scripts/lib-org.sh
 source "$ROOT/scripts/lib-org.sh"
+
+if [ -z "${HOP_CLI:-}" ]; then
+  git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+    --branch main https://github.com/opencharly/opencharly.git "$STATE/design-src"
+  git -C "$STATE/design-src" checkout -q HEAD -- scripts/gh
+  HOP_CLI="$STATE/design-src/scripts/gh/cli.ts"
+fi
+[[ -s "$HOP_CLI" ]] || { echo "FAIL: the umbrella's HOP tools are not at $HOP_CLI" >&2; exit 1; }
+export HOP_CLI
 
 extract_step_script "$WF" '^ *id: auto-close$' "$STATE/auto-close.js"
 [[ -s "$STATE/auto-close.js" ]] \
@@ -49,6 +62,8 @@ PY
 
 cat >"$STATE/harness.mjs" <<'HARNESS'
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
 
 // argv: <script.js> <comments.json>
 const [, , stepPath, commentsPath] = process.argv;
@@ -78,10 +93,10 @@ const github = {
 };
 const context = { repo: { owner: "opencharly", repo: ".github" } };
 
-const fn = new Function("github", "context", "core", "process", `return (async () => {\n${src}\n})()`);
+const fn = new Function("github", "context", "core", "process", "require", `return (async () => {\n${src}\n})()`);
 let threw = null;
 try {
-  await fn(github, context, core, process);
+  await fn(github, context, core, process, require);
 } catch (e) {
   threw = String(e?.message || e);
 }
@@ -96,16 +111,19 @@ run_case() {
   local name="$1" script="$2" comments="$3" threshold="$4" inconc="$5" verdict="$6" infra="$7"
   printf '%s' "$comments" >"$STATE/comments-$name.json"
   PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" AUTHOR="${AUTHOR-sync-client}" \
-    VERDICT="$verdict" THIS_INFRA="$infra" \
+    VERDICT="$verdict" THIS_INFRA="$infra" RUNNER_TEMP="$STATE" GITHUB_RUN_ID=1 GH_STATE_DIR="$STATE/hop-state" \
     node "$STATE/harness.mjs" "$script" "$STATE/comments-$name.json"
 }
 
-# The gate's comments as it posts them: a BLOCK verdict, and the RCA notice of a run with no
-# verdict, whose class line says whether it counts. A HOP verdict carries the review's own
-# `## Review — BLOCK` heading in its body, so the BLOCK fixture also pins that it counts ONCE.
-block_comment='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\n## Review — BLOCK\n\nVerdict: BLOCK\n"}'
-eval_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: eval (counts)\n"}'
-infra_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\nHarness: GitHub Actions\n\n- Verdict class: infra (does not count)\n"}'
+# The gate's comments as it posts them, in HOP.md section 2's form: a BLOCK verdict, and the
+# RCA notice of a run with no verdict, whose class line says whether it counts. A HOP verdict
+# carries the review's own `## Review — BLOCK` heading in its body, so the BLOCK fixture also
+# pins that it counts ONCE.
+block_comment='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\n\n## Review — BLOCK\n\nfinding\n\nHarness: charly review\nSession: 1\nModel: deepseek deepseek-flash\nConfidence: documentation reviewed\n"}'
+eval_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\n\n- Verdict class: eval (counts)\n\nHarness: GitHub Actions\nSession: 1\nConfidence: analysed on a live system\n"}'
+infra_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\n\n- Verdict class: infra (does not count)\n\nHarness: GitHub Actions\nSession: 1\nConfidence: analysed on a live system\n"}'
+# The same BLOCK in HOP's old layout (a signature field in the header): not a HOP message.
+old_block='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\nVerdict: BLOCK\n"}'
 four_eval="[$eval_comment,$eval_comment,$eval_comment,$eval_comment]"
 five_blocks="[$block_comment,$block_comment,$block_comment,$block_comment,$block_comment]"
 
@@ -166,7 +184,7 @@ check "infra-comments-excluded" \
 # Comments that count as nothing: the gate's ASK notices, a BLOCK posted by another account,
 # and a heading from the gate's account that is not a HOP message.
 ask_notice='{"login":"github-actions[bot]","body":"## ASK\n\nFrom: pr-validator\nTo: keeper\n\nAuto-merge was NOT armed\n"}'
-forged_block='{"login":"someone","body":"## BLOCK\n\nFrom: pr-validator\nTo: x\n\nVerdict: BLOCK\n"}'
+forged_block='{"login":"someone","body":"## BLOCK\n\nFrom: pr-validator\nTo: x\nHead: 0123456789abcdef0123456789abcdef01234567\n\nVerdict: BLOCK\n"}'
 heading_block='{"login":"github-actions[bot]","body":"## Review — BLOCK\n\nVerdict: BLOCK\n"}'
 
 # (8) five BLOCKs close at the BLOCK bound, and the notice is HOP's ASK to the author the
@@ -183,6 +201,12 @@ check "block-counts-once" \
 # (10) the gate's ASK notices and a BLOCK posted by another account count as nothing.
 check "ask-and-forged-uncounted" \
   "$(run_case af "$STATE/auto-close.js" "[$ask_notice,$ask_notice,$ask_notice,$forged_block,$forged_block]" 2 0 BLOCK false)" \
+  no "-"
+
+# (11a) a BLOCK in HOP's old layout is not a HOP message after the cutover: five of them do
+# not reach the bound of 5.
+check "old-layout-uncounted" \
+  "$(run_case ol "$STATE/auto-close.js" "[$old_block,$old_block,$old_block,$old_block,$old_block]" 5 0 BLOCK false)" \
   no "-"
 
 # (11) a `## Review — BLOCK` heading from the gate's account is not a HOP message: five of

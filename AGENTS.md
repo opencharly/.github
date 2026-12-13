@@ -11,12 +11,17 @@ Canonical files:
   workflow the org ruleset names; it calls the reusable `pr-validator.yml`.
 - `.github/workflows/pr-validator.yml` — the reusable `charly/pr-validator` gate
   (a fresh independent `charly review`; `Verdict: PASS|BLOCK`; the required
-  `validate / validate` check).
+  `validate / validate` check). Every HOP message it reads or writes — the verdict, the
+  contract's `BLOCK`, its `RCA` and `ASK` notices, the author it addresses, the threads the engine
+  reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) from its clone of
+  the umbrella's `main`; the engine posts nothing. Its coverage is
+  `scripts/auto-close-count_test.sh` and `scripts/hop-gate-steps_test.sh`.
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
   org-wide CalVer tag at every merge commit.
-- `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: HOP's pull request
-  template (`## Issue`, `## Changes`, `## Verification`) plus the sections the rulebook's L1
-  names, ending with HOP's footer line and the author's trailer block.
+- `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: a HOP `PR` message
+  (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`, `## Changes`,
+  `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
+  author's trailer block.
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: eight closed axes, exactly one `category:`, one
   `type:` and one `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`,
@@ -32,9 +37,10 @@ Canonical files:
   prefilled with HOP's prompts, then the optional Root cause analysis, Spike and Remedies —
   followed by one dropdown per label axis, with no static labels. A form submits each field as a
   `### ` heading and can choose a label only by writing its answer into the body, so
-  `labels.sh audit --apply`, once those answers are labels, rewrites the body into HOP's
-  template: every axis's answer leaves, the four headings become `## `, an empty section and an
-  untouched prefill line leave, and HOP's footer line is appended. A filed issue never repeats
+  `labels.sh audit --apply`, once those answers are labels, rewrites the body into an `ISSUE`
+  message in HOP's template from the filer's slug, written by the umbrella's `cli.ts build`:
+  every axis's answer leaves, the four headings become `## `, an empty section and an
+  untouched prefill line leave, and HOP's notice is appended. A filed issue never repeats
   its labels, HOP reads its root cause analysis and spike, and a fenced `### ` heading is
   evidence and is never touched.
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
@@ -160,8 +166,9 @@ Canonical files:
   form text of an optional single-valued axis, migrate rename/backfill/dry-run/idempotence, the
   retired-axis audit, the optional multi-valued requires apply (many values allowed,
   every selected value applied, --replace-axis refused), the rendered form's YAML parse, and
-  the rewrite into HOP's template (every axis's answer leaves, empty sections and untouched
-  prefill lines leave, a fenced heading survives, the footer is appended once, a second run
+  the rewrite into an `ISSUE` message in HOP's template (every axis's answer leaves, empty
+  sections and untouched prefill lines leave, a fenced heading survives, the notice is appended
+  once, a second run
   does not PATCH, and an incomplete or invalid answer never rewrites the body).
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and

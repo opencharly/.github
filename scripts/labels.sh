@@ -40,8 +40,8 @@ ROOT="$(cd "$HERE/.." && pwd)"
 readonly SPEC="$ROOT/labels/taxonomy.json"
 readonly RULES="$ROOT/labels/category-rules.json"
 readonly USED="$ROOT/labels/cold-reader-used.json"
-# HOP's issue footer line (HOP.md section 12) and the four sections of its issue template.
-readonly HOP_FOOTER='All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).'
+# HOP's issue notice (HOP.md section 12) and the four sections of its issue template.
+readonly HOP_NOTICE='All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).'
 readonly HOP_SECTIONS='Problem statement|Root cause analysis|Spike|Remedies'
 
 die()  { printf 'labels: FAIL — %s\n' "$*" >&2; exit 1; }
@@ -312,15 +312,20 @@ form_has_axis_answers() {
   ' <<<"$1"
 }
 
-# form_to_hop <body> — the body a form-filed issue keeps once the audit has applied its label
-# answers: HOP's issue template. Every declared axis's answer block leaves (from its exact
-# `### <Axis>` heading to the next heading); HOP's four `### ` section headings become `## `;
-# a section left as `_No response_` leaves, and so does a line the filer left as the form
-# prefilled it (a field's `value_lines`, trailing blanks aside); HOP's footer line is appended when the body lacks
-# it. A heading inside a ``` fence is content and survives. Idempotent: a body already in
-# HOP's template prints unchanged.
+# form_to_hop <body> <filer-login> — the body a form-filed issue keeps once the audit has
+# applied its label answers: an `ISSUE` message in HOP's issue template (HOP.md sections 2 and
+# 12), written by the umbrella's `cli.ts build ISSUE --from <the filer's slug>` ($HOP_CLI), so
+# the one writer of a HOP message writes it. Every declared axis's answer block leaves (from its
+# exact `### <Axis>` heading to the next heading); HOP's four `### ` section headings become
+# `## `; a section left as `_No response_` leaves, and so does a line the filer left as the
+# form prefilled it (a field's `value_lines`, trailing blanks aside); HOP's notice is appended
+# when the body lacks it. A heading inside a ``` fence is content and survives. Idempotent: an
+# `ISSUE` message prints unchanged.
 form_to_hop() {
-  local out
+  local out slug
+  if [[ "$(head -n 1 <<<"$1")" == "## ISSUE" ]]; then printf '%s\n' "$1"; return 0; fi
+  [[ -n "${HOP_CLI:-}" && -s "$HOP_CLI" ]] || die "form_to_hop: HOP_CLI must name the umbrella's scripts/gh/cli.ts"
+  slug="$(node "$HOP_CLI" slug "$2")" || die "form_to_hop: no slug can be written for the filer '$2'"
   out="$(awk -v axes="$(axis_headings)" -v sections="$HOP_SECTIONS" \
     -v prefill="$(jq -r '[.issue_form.fields[].value_lines // [] | .[]] | join("\u001f")' "$SPEC")" '
     BEGIN {
@@ -354,10 +359,10 @@ form_to_hop() {
     }
     END { flush() }
   ' <<<"$1")"
-  if ! grep -qxF "$HOP_FOOTER" <<<"$out"; then
-    out="$(printf '%s\n\n---\n\n%s' "$out" "$HOP_FOOTER")"
+  if ! grep -qxF "$HOP_NOTICE" <<<"$out"; then
+    out="$(printf '%s\n\n---\n\n%s' "$out" "$HOP_NOTICE")"
   fi
-  printf '%s\n' "$out"
+  node "$HOP_CLI" build ISSUE --from "$slug" --body-file <(printf '%s\n' "$out")
 }
 
 # ---------------------------------------------------------------------------
@@ -507,7 +512,7 @@ cmd_audit() {
     [[ -z "$repo" ]] && continue
     if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
     gh_call out api --paginate "repos/$ORG/$repo/issues?state=$state&per_page=100" \
-      --jq '.[] | select(.pull_request == null) | {number, title, body, labels: [.labels[].name]} | @json'
+      --jq '.[] | select(.pull_request == null) | {number, title, body, user: .user.login, labels: [.labels[].name]} | @json'
     rc=$?
     case $rc in
       0) ;;
@@ -595,7 +600,7 @@ cmd_audit() {
       # rewrite of historical issues) and every axis is complete and valid (the strip is
       # lossy: the label becomes the only record).
       if [[ $stop -eq 0 && $apply -eq 1 && $applied_here -gt 0 && $miss -eq 0 && $mult -eq 0 && ${#forbidden_labels[@]} -eq 0 && ${#unknown[@]} -eq 0 ]] && form_has_axis_answers "$body"; then
-        newbody="$(form_to_hop "$body")"
+        newbody="$(form_to_hop "$body" "$(jq -r '.user // ""' <<<"$line")")"
         if [[ "$newbody" != "$body" ]]; then
           gh_call out2 api "repos/$ORG/$repo/issues/$number" --jq '.body // ""'; rc=$?
           case $rc in
