@@ -112,7 +112,7 @@ first_other_ref() {
 # repo's `main` via the contents API, which the App CAN do (its installation carries
 # `contents: write`, and commits to protected `main` are what its ruleset bypass exists for).
 #
-# WHY IT MATTERS (opencharly/.github#180): the caller tags on `push` to `main`, so it is on
+# WHY IT MATTERS: the caller tags on `push` to `main`, so it is on
 # `main` before the repo's first pull request merges; a caller that arrives with that pull
 # request leaves the merges before it untagged until a later push sweeps them.
 #

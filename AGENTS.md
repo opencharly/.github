@@ -17,7 +17,9 @@ Canonical files:
   the umbrella's `main`; the engine posts nothing. Its coverage is
   `scripts/auto-close-count_test.sh` and `scripts/hop-gate-steps_test.sh`.
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
-  org-wide CalVer tag at every merge commit.
+  org-wide CalVer tag at every merge commit. It tags on the caller's `push` alone, one run per
+  repository under its own concurrency group. A reusable job's group never equals a group its
+  caller holds: GitHub reads that as a deadlock and fails the job at 0 s.
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: a HOP `PR` message
   (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`, `## Changes`,
   `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
