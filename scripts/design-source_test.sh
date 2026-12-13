@@ -66,11 +66,11 @@ chmod +x "$STATE/bin/git"
 run_case() {
   local script="$1" want="$2" name="$3" body="$4" hop="${5-# HOP: The Hive Optimization Protocol
 body}" rc
-  rm -rf "$STATE/work"; mkdir -p "$STATE/work"; : > "$STATE/env"; : > "$STATE/gitargs"
+  rm -rf "$STATE/work"; mkdir -p "$STATE/work"; : > "$STATE/env"; : > "$STATE/output"; : > "$STATE/gitargs"
   rc=0
   ( cd "$STATE/work"
     STUB_SHA="designsha" STUB_BODY="$body" STUB_HOP="$hop" GITARGS="$STATE/gitargs" \
-      GITHUB_WORKSPACE="$STATE/work" GITHUB_ENV="$STATE/env" \
+      GITHUB_WORKSPACE="$STATE/work" GITHUB_ENV="$STATE/env" GITHUB_OUTPUT="$STATE/output" \
       PATH="$STATE/bin:$PATH" bash -eo pipefail "$script" ) >"$STATE/out" 2>"$STATE/err" || rc=$?
   if [ "$want" = "zero" ]; then
     if [ "$rc" -ne 0 ]; then no "$name — expected exit 0, got $rc ($(tail -1 "$STATE/err"))"; return; fi
@@ -78,6 +78,7 @@ body}" rc
       no "$name — AI_REVIEW_CONTEXT_FILES was not exported"; return
     fi
     if ! grep -q -- '--branch main' "$STATE/gitargs"; then no "$name — the clone did not use --branch main"; return; fi
+    if ! grep -qx 'design_sha=designsha' "$STATE/output"; then no "$name — the step did not publish design_sha, which the contract's BLOCK cites"; return; fi
     ok "$name"
   else
     if [ "$rc" -eq 0 ]; then no "$name — expected a refusal, got exit 0"; return; fi
