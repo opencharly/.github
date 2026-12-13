@@ -29,11 +29,11 @@
 #   * a hit the table COVERS is a RECORD and does not fail the arm, and a record
 #     that covers NO hit is itself a finding: the table is a live classification,
 #     not a list of excuses;
-#   * the sweep is its own job, the review needs it, and the required `validate`
-#     job runs whatever happened (`always()`) and fails unless the sweep and the
-#     review succeeded: GitHub reports a SKIPPED job to the merge gate as a
-#     SUCCESS, so the required job is never the skipped one; every step of the
-#     sweep carries the same-repository guard;
+#   * the sweep is its own job, `static` judges it, the review needs `static`, and
+#     the required `validate` job runs whatever happened (`always()`) and fails
+#     unless `static` and the review succeeded: GitHub reports a SKIPPED job to the
+#     merge gate as a SUCCESS, so the required job is never the skipped one; every
+#     step of the sweep carries the same-repository guard;
 #   * the sweep is HERMETIC against a workspace it does not own: a `go.work` left
 #     at the runner's workspace root by a sibling job cannot decide the verdict,
 #     which is opencharly/.github#264 — a green diff reported as a finding it
@@ -118,24 +118,36 @@ awk '
 SWEEP_JOB="$(cat "$STATE/job.txt")"
 [[ "$SWEEP_JOB" == "sweep" ]] \
   || fail "the sweep step lives in the job '$SWEEP_JOB', not in 'sweep'"
+job_of "$WF" static >"$STATE/static.job"
+grep -q -E '^    needs: \[.*\bsweep\b.*\]$' "$STATE/static.job" \
+  || fail "the static job does not need the sweep"
+grep -q '^    if: always()$' "$STATE/static.job" \
+  || fail "the static job can be skipped"
 job_of "$WF" validate >"$STATE/validate.job"
-grep -q -E '^    needs: \[.*\bsweep\b.*\breview\b.*\]$' "$STATE/validate.job" \
-  || fail "the required job does not need the sweep and the review"
+grep -q -E '^    needs: \[static, review\]$' "$STATE/validate.job" \
+  || fail "the required job does not need static and the review"
 grep -q '^    if: always()$' "$STATE/validate.job" \
   || fail "the required job can be skipped — a skipped job counts as a success"
 job_of "$WF" review >"$STATE/review.job"
-grep -q -E '^    needs: \[.*\bsweep\b.*\]$' "$STATE/review.job" \
-  || fail "the review does not need the sweep — a model would read a refused tree"
+grep -q '^    needs: \[static\]$' "$STATE/review.job" \
+  || fail "the review does not need static — a model would read a refused tree"
 extract_step_run "$WF" '^ *- name: Every job of the gate succeeded$' "$STATE/aggregate.sh"
-RESULTS='sweep=success contract=success lint=success review=success' bash "$STATE/aggregate.sh" >/dev/null \
+RESULTS='static=success review=success' bash "$STATE/aggregate.sh" >/dev/null \
   || fail "the required job fails although every job succeeded"
+extract_step_run "$WF" '^ *- name: Every planned check succeeded and no other ran$' "$STATE/static.sh"
+static_run() { # static_run <sweep result> <go result> <go plan>
+  GO="$3" CONFIG=false NEEDS="{\"plan\":{\"result\":\"success\"},\"sweep\":{\"result\":\"$1\"},\"go\":{\"result\":\"$2\"},\"config\":{\"result\":\"skipped\"}}" bash "$STATE/static.sh" >/dev/null
+}
+static_run success success '["x"]' || fail "static fails although every planned check succeeded"
+static_run success skipped '[]' || fail "static fails although an unplanned check was skipped"
 for bad in failure cancelled skipped; do
-  if RESULTS="sweep=$bad contract=success lint=success review=success" bash "$STATE/aggregate.sh" >/dev/null; then
-    fail "the required job passes although the sweep's result is $bad"
+  if static_run "$bad" success '["x"]'; then fail "static passes although the sweep's result is $bad"; fi
+  if static_run success "$bad" '["x"]'; then fail "static passes although a planned check is $bad"; fi
+  if RESULTS="static=$bad review=success" bash "$STATE/aggregate.sh" >/dev/null; then
+    fail "the required job passes although static is $bad"
   fi
 done
-grep -q 'sweep=${{ needs.sweep.result }}' "$STATE/validate.job" \
-  || fail "the required job does not judge the sweep's result"
+if static_run success success '[]'; then fail "static passes although an unplanned check ran"; fi
 
 # A JOB THAT READS THE PULL REQUEST GRANTS ITSELF THAT READ. On a public repository the endpoint
 # answers anyway, so only this assertion sees a job that would fail on a private one.
@@ -411,8 +423,8 @@ PY
   }
   control_red unreadable $'    permissions:\n      contents: read\n      pull-requests: read\n    runs-on:' $'    permissions:\n      contents: read\n    runs-on:' "without the pull-requests permission"
   control_red skippable $'    if: always()\n    permissions:\n      contents: read\n    outputs:' $'    permissions:\n      contents: read\n    outputs:' "can be skipped"
-  control_red unneeded $'  review:\n    name: review\n    needs: [sweep, contract, lint]' $'  review:\n    name: review\n    needs: [contract, lint]' "review does not need the sweep"
-  control_red unjudged 'sweep=${{ needs.sweep.result }} ' '' "does not judge the sweep"
+  control_red unneeded $'  review:\n    name: review\n    needs: [static]' $'  review:\n    name: review\n    needs: []' "review does not need static"
+  control_red unjudged 'needs: [plan, sweep, contract, lint, go, config]' 'needs: [plan, contract, lint, go, config]' "does not need the sweep"
 
   # control 2: one of the arm's steps lost the same-repository guard.
   python3 - "$WF" "$CONTROLS/unguarded.yml" <<'PY'
@@ -507,4 +519,4 @@ PY
     || { cat "$CONTROLS/rerun-clone-orgrules.log"; fail "the rerun-clone-orgrules control failed for the wrong reason"; }
 fi
 
-echo "retired-sweep-arm_test: OK (clean tree passes; a carrier fails and is named; the table is read from the tree in opencharly/.github and from the org checkout everywhere else; a covered hit is a RECORD and a stale record fails; the sweep is a guarded job that the review needs and the required validate job cannot miss; a go.work the job does not own cannot decide the verdict; a re-run can clone over the previous attempt's checkout)"
+echo "retired-sweep-arm_test: OK (clean tree passes; a carrier fails and is named; the table is read from the tree in opencharly/.github and from the org checkout everywhere else; a covered hit is a RECORD and a stale record fails; the sweep is a guarded job that static judges, the review needs static and the required validate job cannot miss it; a go.work the job does not own cannot decide the verdict; a re-run can clone over the previous attempt's checkout)"

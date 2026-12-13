@@ -1,0 +1,56 @@
+name: config
+
+# The `config` check of ci/classes.yml: the repository's document validates with the charly
+# release the review gate runs, and its own `ci` task runs where it declares one.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check; empty is the event's own ref.
+        type: string
+        default: ""
+      task:
+        description: charly.yml declares a `ci` task.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'opencharly-ubuntu') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install the charly release, digest-verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHARLY_VERSION: ${{ vars.CHARLY_VERSION }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CHARLY_VERSION:-}" ]; then
+            CHARLY_VERSION="$(gh release view --repo opencharly/charly --json tagName --jq .tagName)"
+          fi
+          P="$RUNNER_TEMP/charly-pin"; rm -rf "$P"; mkdir -p "$P/bin" "$P/plugins"
+          for asset in charly-linux-amd64 charly-plugins-linux-amd64.tar.gz; do
+            gh release download "$CHARLY_VERSION" --repo opencharly/charly --pattern "$asset" --dir "$P"
+            digest="$(gh release view "$CHARLY_VERSION" --repo opencharly/charly --json assets \
+              --jq ".assets[] | select(.name == \"$asset\") | .digest")"
+            test -n "$digest" || { echo "::error::$CHARLY_VERSION publishes no digest for $asset"; exit 1; }
+            echo "${digest#sha256:}  $P/$asset" | sha256sum --check --quiet -
+          done
+          mv "$P/charly-linux-amd64" "$P/bin/charly" && chmod +x "$P/bin/charly"
+          tar -xzf "$P/charly-plugins-linux-amd64.tar.gz" -C "$P/plugins"
+          echo "$P/bin" >> "$GITHUB_PATH"
+          echo "CHARLY_PLUGIN_DIR=$P/plugins" >> "$GITHUB_ENV"
+
+      - name: charly box validate
+        run: charly box validate
+
+      - name: charly task ci
+        if: inputs.task
+        run: charly task ci
