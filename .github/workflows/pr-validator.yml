@@ -182,8 +182,8 @@ on:
 # The dedupe lives in the org-wide required caller, which declares actions: write.
 #
 # WORKFLOW-WIDE: only the reads EVERY job needs. The writes are granted per job below
-# (opencharly/.github#340): `validate` comments and closes, `arm` enables auto-merge, `lint`
-# writes nothing.
+# (opencharly/.github#340): `contract` posts its BLOCK, `review` comments and closes, `arm`
+# enables auto-merge; `sweep`, `lint` and `validate` write nothing.
 permissions:
   contents: read
   # The review reads the PR BODY via the issues API (`GET /repos/{owner}/{repo}/issues/{n}`)
@@ -194,7 +194,7 @@ permissions:
   # INCONCLUSIVE on every run, so no private-repo PR can merge. `issues: write` was present
   # from the workflow's introduction and removed in `.github#25` (harmless while every repo
   # was public); this restores it. `issues` is a PR-comment/read scope — the gate is not
-  # widened. Granted per job (validate, arm), where the comments are written.
+  # widened. Granted per job (contract, review, arm), where the comments are written.
   # GATE B reads this head's check runs off the GitHub API. `checks` is its OWN scope —
   # neither `contents` nor `pull-requests` grants it — and a CALLED workflow can only hold
   # what its caller also grants, so the org-wide caller declares it too. Read-only.
@@ -520,25 +520,6 @@ jobs:
             --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
             --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
 
-  # ===========================================================================
-  # ARM AUTO-MERGE (NOT a required check).
-  #
-  # WHY THIS IS A SEPARATE JOB. `validate / validate` is the org's ONE required context,
-  # so anything it waits on, or fails on, blocks every PR in the org. It used to read
-  # EVERY check run on the head and fail when one had not passed — which COUPLED the gate
-  # to the repo's own CI twice over: a red job turned the REQUIRED check red, and a busy
-  # fleet (12 in-flight jobs on a 6-runner pool) exhausted the wait budget and reddened it
-  # with `still in flight`. The validator must be independent of every other job.
-  #
-  # So the dependency moved HERE, where it belongs: this job runs only after the verdict
-  # is PASS, waits for EVERY check on the head — including `validate / validate` itself —
-  # and arms native squash auto-merge only when all of them are green. Its own result is
-  # NOT required: if it cannot confirm greenness (a red job, or a wait that times out) the
-  # PR simply is not auto-merged, and nothing about the required gate changes. The
-  # invariant the old design protected is preserved and tightened: nothing merges on a
-  # head whose checks are not all green, because nothing is ARMED until they are.
-  # ===========================================================================
-  # ===========================================================================
   # ---------------------------------------------------------------------------
   # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
   # (opencharly/charly#796). GATE A is the `lint` job, which `review` and the required
@@ -804,17 +785,7 @@ jobs:
           fi
           exit $fail
 
-      # ----- GATE B — every check on this head (see the block comment above) -----------
-
   # ===========================================================================
-  # ARM AUTO-MERGE (NOT a required check).
-  #
-  # Runs only when the review verdict is PASS **and** the parallel `lint` job passed, then
-  # waits for EVERY check on the head — including `validate / validate` itself — and arms
-  # native squash auto-merge only when all of them are green. A timeout or a red check here
-  # means "not armed", never "the required check is red".
-  # ===========================================================================
-
   # THE MODEL. It starts only when every deterministic job passed (D-CODE-6): a failed, cancelled
   # or skipped one leaves this job skipped, so no model reads a change that a script refuses.
   review:
@@ -848,15 +819,6 @@ jobs:
     # goes RED fast instead of hanging pending, and the gate is re-run
     # explicitly (gh workflow run pr-validator.yml -f pr-number=<N>), never
     # retried in-job (C5).
-    #
-    # THE SWEEP SHARE OF THIS CAP. The sweep shares the review's budget, and its
-    # measured cost is small: the contract clone is 1.1s/8.7 M, the org table
-    # clone 0.9s/2.5 M, the cold offline build of the contract's sweep is 2s, and
-    # the sweep itself reads 42 files in under 1s. The worst case is a cold Go
-    # toolchain download, about a minute. So the slowest observed review
-    # (13m19s) plus the arm's worst case still fits inside 20 with margin, and
-    # the cap stays as it is — a sweep that outgrew the budget would need a
-    # measured re-decision, not a silent raise.
     timeout-minutes: 20
     steps:
       - id: pr
@@ -880,14 +842,9 @@ jobs:
       # THE REVIEW'S CONFIG CHECKOUT — and what it does NOT touch. This step lands
       # in `runner-config/`, its OWN directory, and `actions/checkout` cleans only
       # the repository directory it manages: `git clean -ffdx` runs inside
-      # `runner-config/`, never in the workspace root. The sweep's three
-      # directories (`repo/`, `contract/`, `org-rules/`) are SIBLINGS of
-      # `runner-config/`, not children of it, so this checkout leaves them in
-      # place. And nothing downstream needs `repo/` anyway: the review assembles
-      # its context from the GitHub API (the PR body, every changed file's diff,
-      # the commits, every comment) and runs with `runner-config/` as its working
-      # directory, so the tree under judgement is read by the sweep and by
-      # nothing else.
+      # `runner-config/`, never in the workspace root. The review assembles its context from
+      # the GitHub API (the PR body, every changed file's diff, the commits, every comment) and
+      # runs with `runner-config/` as its working directory.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           repository: opencharly/action-review
@@ -1919,16 +1876,18 @@ jobs:
             if (closed.state !== 'closed') throw new Error('auto-close postcondition failed');
 
       # ---------------------------------------------------------------------------
+      # ---------------------------------------------------------------------------
       # THE VERDICT GATES — IN THIS JOB, ON PURPOSE, AND THEY MUST STAY HERE.
       #
       # A BLOCK (exit 1), an AMBIGUOUS parse (exit 2) and an INCONCLUSIVE (exit 3) each fail
-      # THIS job — which is the org's REQUIRED context — so the check goes RED, the comment
-      # says why, and the merge is blocked by branch protection. This is the one place in the
-      # workflow where a red check is the POINT: moving these into the non-required `arm` job
-      # would let reviewer-rejected or unreviewed code merge with the required check green.
+      # THIS job, which the REQUIRED context `validate` needs, so the check goes RED, the
+      # comment says why, and the merge is blocked by branch protection. This is the one place
+      # in the workflow where a red check is the POINT: moving these into the non-required
+      # `arm` job would let reviewer-rejected or unreviewed code merge with the required check
+      # green.
       #
-      # `arm` is `needs: validate` and gated on a PASS verdict, so on any of these it does not
-      # run at all: nothing is armed, and nothing about the failure is softened.
+      # `arm` needs `validate` and a PASS verdict, so on any of these it does not run at all:
+      # nothing is armed, and nothing about the failure is softened.
       # ---------------------------------------------------------------------------
       - name: Gate (BLOCK)
         if: steps.parse.outputs.verdict == 'BLOCK'
@@ -2342,6 +2301,14 @@ jobs:
             exit 1
           fi
 
+  # ===========================================================================
+  # ARM AUTO-MERGE (NOT a required check). It runs only when the review verdict is PASS and
+  # `validate` succeeded, waits for EVERY check on the head, `validate / validate` among them,
+  # and arms native squash auto-merge only when all of them are green. The repository's own CI
+  # is read here, so a red or slow one never reddens the required context: it means "not
+  # armed". Nothing merges on a head whose checks are not all green, because nothing is armed
+  # until they are.
+  # ===========================================================================
   arm:
     name: arm
     # Enables native auto-merge (contents + pull-requests) and updates its status comment.
@@ -2508,10 +2475,9 @@ jobs:
           # with exit 0. The gate was then satisfied by observing NOTHING — the same
           # fail-open shape #247 removed for the empty body, one level down.
           #
-          # AND THE EMPTY SET IS NOT A LEGITIMATE STATE FOR THIS JOB. `arm` has
-          # `needs: [validate, lint]`, so the `validate` job — the REQUIRED context —
-          # has COMPLETED by the time this step reads the head, and it left a check run
-          # on that head. The `lint` job is unconditional today and left one too. Only
+          # AND THE EMPTY SET IS NOT A LEGITIMATE STATE FOR THIS JOB. `arm` needs `validate`,
+          # which needs every other job of the run, so their check runs are complete and on
+          # the head by the time this step reads it. Only
           # THIS job's own run is excluded. So the non-self set is never empty by
           # construction: a total of 0 means the head's check runs are not visible here
           # (a wrong HEAD_SHA, an API anomaly, or a lookup that does not cover them) —
