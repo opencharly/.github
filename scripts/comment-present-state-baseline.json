@@ -7,7 +7,7 @@
   "scripts/arm-enable_test.sh": 1,
   "scripts/backfill-missing-tags_test.sh": 1,
   "scripts/bootstrap-repo-main.sh": 1,
-  "scripts/engine-pin-asset_test.sh": 3,
+  "scripts/engine-pin-asset_test.sh": 2,
   "scripts/head-settle_test.sh": 21,
   "scripts/labels.sh": 2,
   "scripts/proof-engine-pin.sh": 1,
