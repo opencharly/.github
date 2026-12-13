@@ -112,12 +112,9 @@ first_other_ref() {
 # repo's `main` via the contents API, which the App CAN do (its installation carries
 # `contents: write`, and commits to protected `main` are what its ruleset bypass exists for).
 #
-# WHY IT MATTERS (opencharly/.github#180): `tag-on-merge.yml` arrives with the repo's first
-# PR in the manual flow, and neither of its triggers can fire for that FIRST merge — the
-# `workflow_run` of `charly/pr-validator` completed before the file existed on `main`, and
-# GitHub creates ZERO runs for an auto-merge squash — so a new repo's first landing silently
-# gets no tag. Installing the caller at bootstrap time, before any PR
-# exists, is what makes the first merge tag.
+# WHY IT MATTERS: the caller tags on `push` to `main`, so it is on
+# `main` before the repo's first pull request merges; a caller that arrives with that pull
+# request leaves the merges before it untagged until a later push sweeps them.
 #
 # Idempotent: an existing file is left untouched. The post-condition is ASSERTED by reading
 # the file back, so a silent failure to install can never read as success.

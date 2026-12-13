@@ -106,8 +106,9 @@ job_perms="$(awk '/^    permissions:/ { p=1; next } p && /^      [a-z-]+:/ { pri
 [ "$job_perms" = "      contents: read" ] \
   || fail "the tag job's GITHUB_TOKEN must only read (permissions: contents: read; got: $job_perms)"
 
-# The dispatcher's `push` backstop must cover every fork default (main/master/stable);
-# the `workflow_run` path covers validator merges, but a bot/human merge needs this one.
+# Tagging runs on one event, `push`, one run per repository at a time. The dispatcher's `push`
+# covers every fork default (main/master/stable) and is its only trigger; the reusable's job runs
+# on `push` alone, under a concurrency group no caller holds.
 DISP="$root/.github/workflows/tag-on-merge-dispatcher.yml"
 push_branches="$(awk '
   /^on:/ { on=1 }
@@ -116,9 +117,18 @@ push_branches="$(awk '
   br && /^      - / { sub(/^      - /, ""); print; next }
   br && !/^      / { exit }
 ' "$DISP")"
+triggers="$(awk '/^on:/{o=1;next} o&&/^[^ #]/{o=0} o&&/^  [a-z_]+:/{sub(/:.*/,"");sub(/^  /,"");print}' "$DISP")"
+[ "$triggers" = push ] || fail "the dispatcher's only trigger must be push (got: $(printf '%s ' $triggers))"
+grep -qE "^    if: github\.event_name == 'push'$" "$WF" || fail "the tag job must run on push alone"
+group="$(awk '/^    concurrency:/{c=1;next} c&&/^      group:/{sub(/^      group: /,"");print;exit}' "$WF")"
+[ "$group" = 'tag-on-merge-run-${{ github.repository }}' ] \
+  || fail "the tag job must serialize per repository under its own group (got: '$group')"
+caller_group="$(awk '/^concurrency:/{c=1;next} c&&/^  group:/{sub(/^  group: /,"");print;exit}' "$DISP")"
+[ -n "$caller_group" ] && [ "$caller_group" != "$group" ] \
+  || fail "the dispatcher's concurrency group must differ from the tag job's, or the run deadlocks (got: '$caller_group')"
 for b in main master stable; do
   grep -qx -- "$b" <<<"$push_branches" \
-    || fail "the dispatcher's push backstop must include '$b' (got: $(printf '%s ' $push_branches))"
+    || fail "the dispatcher's push trigger must include '$b' (got: $(printf '%s ' $push_branches))"
 done
 
 # --- a mock `gh` that APPLIES --jq, like the real one -------------------------
