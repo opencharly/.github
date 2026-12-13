@@ -38,7 +38,7 @@ jobs:
           P="$RUNNER_TEMP/charly-pin"; rm -rf "$P"; mkdir -p "$P/bin" "$P/plugins"
           for asset in charly-linux-amd64 charly-plugins-linux-amd64.tar.gz; do
             gh release download "$CHARLY_VERSION" --repo opencharly/charly --pattern "$asset" --dir "$P"
-            digest="$(gh release view "$CHARLY_VERSION" --repo opencharly/charly --json assets \
+            digest="$(gh api "repos/opencharly/charly/releases/tags/$CHARLY_VERSION" \
               --jq ".assets[] | select(.name == \"$asset\") | .digest")"
             test -n "$digest" || { echo "::error::$CHARLY_VERSION publishes no digest for $asset"; exit 1; }
             echo "${digest#sha256:}  $P/$asset" | sha256sum --check --quiet -
