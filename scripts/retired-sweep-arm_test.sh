@@ -29,10 +29,11 @@
 #   * a hit the table COVERS is a RECORD and does not fail the arm, and a record
 #     that covers NO hit is itself a finding: the table is a live classification,
 #     not a list of excuses;
-#   * the sweep is a STEP of the required `validate` job, and every step of it
-#     carries the same-repository guard: a sweep in a job of its own would be
-#     DEFEATABLE, because GitHub reports a SKIPPED job to the merge gate as a
-#     SUCCESS;
+#   * the sweep is its own job, the review needs it, and the required `validate`
+#     job runs whatever happened (`always()`) and fails unless the sweep and the
+#     review succeeded: GitHub reports a SKIPPED job to the merge gate as a
+#     SUCCESS, so the required job is never the skipped one; every step of the
+#     sweep carries the same-repository guard;
 #   * the sweep is HERMETIC against a workspace it does not own: a `go.work` left
 #     at the runner's workspace root by a sibling job cannot decide the verdict,
 #     which is opencharly/.github#264 — a green diff reported as a finding it
@@ -101,22 +102,58 @@ case "$PIN" in
   *) fail "the contract's pin '$PIN' is not a tag" ;;
 esac
 
-# ---- the sweep lives INSIDE the required `validate` job, and every step of it is
-#      guarded against a fork's head -------------------------------------------------
-# WHY THIS IS A STATIC ASSERTION AND NOT A RUNTIME ONE. The arm's power is its
-# POSITION: the required check is `validate / validate`, and GitHub reports a
-# SKIPPED job to the merge gate as a SUCCESS — so a sweep in a job of its own,
-# with the review job declared `needs: sweep`, would be defeatable (the sweep
-# fails, the review is skipped, the PR merges on a green required check). The
-# position is a property of the FILE, and a runtime fixture cannot see it.
+# ---- the sweep is a job of its own that the required context cannot miss ---------
+# WHY. The required check is `validate / validate`, and GitHub reports a SKIPPED job to the
+# merge gate as a SUCCESS. So the sweep's failure has to reach a job that is never skipped:
+# `validate` needs it, runs `always()` and fails on every result but success; and `review`
+# needs it, so no model reads a tree the sweep refuses.
+job_of() { # job_of <workflow> <job>: the job's own lines
+  awk -v job="  $2:" '$0 == job { on = 1; print; next } on && /^  [a-zA-Z0-9_-]+: *$/ { exit } on' "$1"
+}
 awk '
   /^jobs:$/ { in_jobs = 1; next }
   in_jobs && /^  [a-zA-Z0-9_-]+: *$/ { job = $1; sub(/:$/, "", job); next }
   /- name: Sweep the tree for withdrawn identifiers$/ { print job; exit }
 ' "$WF" >"$STATE/job.txt"
 SWEEP_JOB="$(cat "$STATE/job.txt")"
-[[ "$SWEEP_JOB" == "validate" ]] \
-  || fail "the sweep step lives in the job '$SWEEP_JOB', not in 'validate' — a job of its own is defeatable (a skipped job counts as a success)"
+[[ "$SWEEP_JOB" == "sweep" ]] \
+  || fail "the sweep step lives in the job '$SWEEP_JOB', not in 'sweep'"
+job_of "$WF" validate >"$STATE/validate.job"
+grep -q -E '^    needs: \[.*\bsweep\b.*\breview\b.*\]$' "$STATE/validate.job" \
+  || fail "the required job does not need the sweep and the review"
+grep -q '^    if: always()$' "$STATE/validate.job" \
+  || fail "the required job can be skipped — a skipped job counts as a success"
+job_of "$WF" review >"$STATE/review.job"
+grep -q -E '^    needs: \[.*\bsweep\b.*\]$' "$STATE/review.job" \
+  || fail "the review does not need the sweep — a model would read a refused tree"
+extract_step_run "$WF" '^ *- name: Every job of the gate succeeded$' "$STATE/aggregate.sh"
+RESULTS='sweep=success contract=success lint=success review=success' bash "$STATE/aggregate.sh" >/dev/null \
+  || fail "the required job fails although every job succeeded"
+for bad in failure cancelled skipped; do
+  if RESULTS="sweep=$bad contract=success lint=success review=success" bash "$STATE/aggregate.sh" >/dev/null; then
+    fail "the required job passes although the sweep's result is $bad"
+  fi
+done
+grep -q 'sweep=${{ needs.sweep.result }}' "$STATE/validate.job" \
+  || fail "the required job does not judge the sweep's result"
+
+# A JOB THAT READS THE PULL REQUEST GRANTS ITSELF THAT READ. On a public repository the endpoint
+# answers anyway, so only this assertion sees a job that would fail on a private one.
+python3 - "$WF" <<'PY' || fail "a job reads the pull request without the pull-requests permission"
+import re, sys
+jobs = open(sys.argv[1], encoding="utf-8").read().split("\njobs:\n", 1)[1]
+parts = re.split(r"(?m)^  ([a-zA-Z0-9_-]+):[ \t]*$", jobs)
+bad = []
+for name, body in zip(parts[1::2], parts[2::2]):
+    code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
+    reads = re.search(r"rest\.pulls\.|repos/[^ \"']*/pulls/|cli\.ts\" pr-check|HOP_CLI\" pr-check", code)
+    granted = re.search(r"(?m)^    permissions:\n(?:      [^\n]*\n)*?      pull-requests: (?:read|write)", body)
+    if reads and not granted:
+        bad.append(name)
+if bad:
+    print("jobs without the permission:", " ".join(bad))
+    sys.exit(1)
+PY
 
 # Every step of the arm carries the same-repository guard: a fork's head SHA is
 # not in this repository, so the tree under judgement cannot be checked out there.
@@ -357,29 +394,25 @@ if [[ "$SKIP_CONTROLS" -eq 0 ]]; then
   CONTROLS="$STATE/controls"
   mkdir -p "$CONTROLS"
 
-  # control 1: the sweep moved OUT of the required `validate` job.
-  python3 - "$WF" "$CONTROLS/moved.yml" <<'PY'
+  # control 1: a required job that can be skipped, a review without the sweep among its needs,
+  # and a required job that ignores the sweep's result. Each must fail this coverage.
+  control_red() { # control_red <name> <needle> <replacement> <expected failure>
+    python3 - "$WF" "$CONTROLS/$1.yml" "$2" "$3" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-start = text.index("      # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.")
-# The block ends at the step that checks out opencharly/action-review, found by what it
-# checks out — never by its action pin, which moves with every action release.
-end = text.rindex("      - uses: actions/checkout@", start, text.index("          repository: opencharly/action-review", start))
-block = text[start:end]
-moved = text[:start] + text[end:]
-# The same block, one job over: a job of its own, with the review job skipped
-# when it fails — the shape GitHub reports to the merge gate as a SUCCESS.
-job = "  sweep:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(
-    ("  " + line if line.strip() else line) + "\n" for line in block.rstrip("\n").split("\n")
-)
-moved = moved.replace("  validate:\n", job + "\n  validate:\n", 1)
-open(sys.argv[2], "w", encoding="utf-8").write(moved)
+needle = sys.argv[3]
+assert needle in text, "the shipped shape moved"
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace(needle, sys.argv[4], 1))
 PY
-  if bash "$0" --workflow "$CONTROLS/moved.yml" --contract "$STATE/ws/contract" --no-controls >"$CONTROLS/moved.log" 2>&1; then
-    fail "NEGATIVE CONTROL: a sweep in a job of its own must fail this coverage, but it passed"
-  fi
-  grep -q "not in 'validate'" "$CONTROLS/moved.log" \
-    || { cat "$CONTROLS/moved.log"; fail "the moved-job control failed for the wrong reason"; }
+    if bash "$0" --workflow "$CONTROLS/$1.yml" --contract "$STATE/ws/contract" --no-controls >"$CONTROLS/$1.log" 2>&1; then
+      fail "NEGATIVE CONTROL $1: the mutated workflow must fail this coverage, but it passed"
+    fi
+    grep -q "$4" "$CONTROLS/$1.log" || { cat "$CONTROLS/$1.log"; fail "the $1 control failed for the wrong reason"; }
+  }
+  control_red unreadable $'    permissions:\n      contents: read\n      pull-requests: read\n    runs-on:' $'    permissions:\n      contents: read\n    runs-on:' "without the pull-requests permission"
+  control_red skippable $'    if: always()\n    permissions:\n      contents: read\n    outputs:' $'    permissions:\n      contents: read\n    outputs:' "can be skipped"
+  control_red unneeded $'  review:\n    name: review\n    needs: [sweep, contract, lint]' $'  review:\n    name: review\n    needs: [contract, lint]' "review does not need the sweep"
+  control_red unjudged 'sweep=${{ needs.sweep.result }} ' '' "does not judge the sweep"
 
   # control 2: one of the arm's steps lost the same-repository guard.
   python3 - "$WF" "$CONTROLS/unguarded.yml" <<'PY'
@@ -474,4 +507,4 @@ PY
     || { cat "$CONTROLS/rerun-clone-orgrules.log"; fail "the rerun-clone-orgrules control failed for the wrong reason"; }
 fi
 
-echo "retired-sweep-arm_test: OK (clean tree passes; a carrier fails and is named; the table is read from the tree in opencharly/.github and from the org checkout everywhere else; a covered hit is a RECORD and a stale record fails; the sweep is a guarded step of the required validate job; a go.work the job does not own cannot decide the verdict; a re-run can clone over the previous attempt's checkout)"
+echo "retired-sweep-arm_test: OK (clean tree passes; a carrier fails and is named; the table is read from the tree in opencharly/.github and from the org checkout everywhere else; a covered hit is a RECORD and a stale record fails; the sweep is a guarded job that the review needs and the required validate job cannot miss; a go.work the job does not own cannot decide the verdict; a re-run can clone over the previous attempt's checkout)"

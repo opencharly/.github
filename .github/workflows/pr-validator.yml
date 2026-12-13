@@ -1,24 +1,22 @@
 # ORG-WIDE PR VALIDATOR (reusable, called via workflow_call)
 #
-# THREE JOBS, and the split is the design: the REQUIRED check is the review and the sweep
-# and nothing else, and everything that used to serialise behind it now runs beside it.
+# THE JOBS, and their order is the design: every deterministic check first, in parallel, then
+# the model, then the one required context (D-CODE-6).
 #
-#   validate — the REVIEW VERDICT and the SWEEP. The org's ONE required context
-#     (`validate / validate`, org ruleset 23827016), so it must be INDEPENDENT of every other
-#     job: no lint, no check-run reads, no arming, and — the half that carries the weight —
-#     it never waits on another job and is never reddened by one. It DOES check out trees,
-#     and reads them: the tree under judgement, the pinned contract and the org's records
-#     table are INPUTS to this job, not another job's CI state. The sweep is a STEP of this
-#     job precisely so that a carrier FAILS this job — a red required check, which is
-#     exactly what must stop the merge. A BLOCK, an ambiguous parse or an INCONCLUSIVE fails
-#     it the same way, hard, with `::error::`.
+#   sweep, contract, lint — the DETERMINISTIC jobs. None needs another, so they run at once.
+#     `sweep` reads the tree for withdrawn identifiers; `contract` decides the pull request's
+#     facts with `pr-check` and posts its BLOCK; `lint` runs the repo's declared golangci-lint.
 #
-#   lint — gate A, IN PARALLEL. Nothing in it depends on the verdict: it reads the PR head and
-#     the repo's DECLARED golangci-lint config. Running it here makes the merge gate's critical
-#     path `max(review, lint)` instead of `review + lint`.
+#   review — the MODEL. It needs all three: a failed, cancelled or skipped one leaves it
+#     skipped, so no model reads a change that a script refuses.
+#
+#   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
+#     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
+#     to the merge gate as a SUCCESS, and it fails unless every job above succeeded. A BLOCK,
+#     an ambiguous parse or an INCONCLUSIVE fails `review`, and so fails it.
 #
 #   arm — AUTO-MERGE, and the price of it. NOT a required check. Runs only when the verdict is
-#     PASS AND `lint` passed, then gate B: it waits for EVERY check on the head — INCLUDING
+#     PASS and `validate` succeeded, then gate B: it waits for EVERY check on the head — INCLUDING
 #     `validate / validate` itself — and arms native squash auto-merge only when all are green.
 #     So the invariant — nothing merges on a head whose checks are not all green — is enforced
 #     where it belongs, by what gets ARMED, and a busy fleet can no longer redden the required
@@ -184,8 +182,8 @@ on:
 # The dedupe lives in the org-wide required caller, which declares actions: write.
 #
 # WORKFLOW-WIDE: only the reads EVERY job needs. The writes are granted per job below
-# (opencharly/.github#340): `validate` comments and closes, `arm` enables auto-merge, `lint`
-# writes nothing.
+# (opencharly/.github#340): `contract` posts its BLOCK, `review` comments and closes, `arm`
+# enables auto-merge; `sweep`, `lint` and `validate` write nothing.
 permissions:
   contents: read
   # The review reads the PR BODY via the issues API (`GET /repos/{owner}/{repo}/issues/{n}`)
@@ -196,7 +194,7 @@ permissions:
   # INCONCLUSIVE on every run, so no private-repo PR can merge. `issues: write` was present
   # from the workflow's introduction and removed in `.github#25` (harmless while every repo
   # was public); this restores it. `issues` is a PR-comment/read scope — the gate is not
-  # widened. Granted per job (validate, arm), where the comments are written.
+  # widened. Granted per job (contract, review, arm), where the comments are written.
   # GATE B reads this head's check runs off the GitHub API. `checks` is its OWN scope —
   # neither `contents` nor `pull-requests` grants it — and a CALLED workflow can only hold
   # what its caller also grants, so the org-wide caller declares it too. Read-only.
@@ -211,52 +209,20 @@ defaults:
     shell: bash
 
 jobs:
-  validate:
-    name: validate
-    # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
+  # ===========================================================================
+  # THE DETERMINISTIC JOBS — `sweep`, `contract` and `lint`. They need nothing from one another
+  # and run in parallel; `review` needs all of them, and `validate`, the required context, fails
+  # unless all of them and `review` succeeded (D-CODE-6).
+  # ===========================================================================
+  sweep:
+    name: sweep
+    # Reads the pull request (its head) and the tree; writes nothing. The pulls read needs
+    # `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
     permissions:
       contents: read
-      pull-requests: write
-      issues: write
-      checks: read
-    # The VERDICT and the SWEEP are this job's products. Everything that depends on the
-    # rest of the repo's CI lives in the `arm` job, which is NOT a required check: this
-    # job must never wait on, or be reddened by, another job. The sweep is HERE rather
-    # than in a job of its own for exactly that reason — a job of its own would be
-    # SKIPPED when it failed, GitHub reports a skipped job to the merge gate as a
-    # success, and the pull request would merge on a green required check.
-    outputs:
-      verdict: ${{ steps.parse.outputs.verdict }}
-      head_sha: ${{ steps.pr.outputs.head_sha }}
-      # The author the gate's verdict and notices address: the `From:` of the `PR` description.
-      author: ${{ steps.author.outputs.slug }}
+      pull-requests: read
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
-    # The umbrella's HOP tools, from the `design-src` clone of `main` below: the ONE parser and
-    # writer of a HOP message. Every message this job reads or writes goes through it.
-    env:
-      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
-    # FAIL-HARD wall clock (opencharly/opencharly#199 RCA, 2026-09-12): without
-    # this, a provider-unanswered review burns the full plugin-review attempt
-    # budget with zero interim output before classifying INCONCLUSIVE — and the
-    # GitHub default of 360 would let a doomed run occupy a runner for 6 hours.
-    # Observed REVIEWS conclude in 38s-13m19s (the 13m19s run failed — even the
-    # slowest observed review, failure included, fits inside 20 with margin).
-    # The single 43m54s run (34688719317) was the provider-unanswered burn this
-    # cap exists to kill, classified INCONCLUSIVE, not a review. GitHub cancels
-    # the job at the cap; the required check
-    # goes RED fast instead of hanging pending, and the gate is re-run
-    # explicitly (gh workflow run pr-validator.yml -f pr-number=<N>), never
-    # retried in-job (C5).
-    #
-    # THE SWEEP SHARE OF THIS CAP. The sweep shares the review's budget, and its
-    # measured cost is small: the contract clone is 1.1s/8.7 M, the org table
-    # clone 0.9s/2.5 M, the cold offline build of the contract's sweep is 2s, and
-    # the sweep itself reads 42 files in under 1s. The worst case is a cold Go
-    # toolchain download, about a minute. So the slowest observed review
-    # (13m19s) plus the arm's worst case still fits inside 20 with margin, and
-    # the cap stays as it is — a sweep that outgrew the budget would need a
-    # measured re-decision, not a silent raise.
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
@@ -278,20 +244,10 @@ jobs:
 
       # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.
       #
-      # WHY IT IS A STEP IN THIS JOB AND NOT A JOB OF ITS OWN. The required check
-      # is `validate / validate` — this job's context — and GitHub reports a
-      # SKIPPED job to the merge gate as a SUCCESS. A sweep in a job of its own,
-      # with this job declared `needs: sweep`, would therefore be DEFEATABLE: the
-      # sweep's failure would skip this job, this job would report success, and
-      # the pull request would merge on a green required check. A step that FAILS
-      # this job cannot be defeated that way — the required context goes red and
-      # the merge gate stops. The sweep is a merge gate from its first run, with
-      # no ruleset change and no keeper step between the merge and the gate.
-      #
-      # WHY IT RUNS FIRST. The sweep is mechanical and cheap (a tree walk); the
-      # review is an LLM pass over the diff and is the expensive one. A tree that
-      # still carries a withdrawn name is not worth reviewing, so the sweep
-      # decides first and the review never sees a carrier.
+      # WHY IT IS A JOB OF ITS OWN. It is deterministic and needs nothing from the other checks,
+      # so it runs beside them. `review` needs it, and `validate`, the required context, needs
+      # it and fails unless it succeeded, so its failure stops the merge and no model reads a
+      # tree that still carries a withdrawn name.
       #
       # THE SAME-REPO GUARD. The tree under judgement is checked out from the
       # BASE repository at the head's SHA, and that SHA only exists there for a
@@ -420,17 +376,478 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --records "$records"
 
+  contract:
+    name: contract
+    # Posts the contract's BLOCK.
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
+    steps:
+      - id: pr
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        with:
+          script: |
+            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
+              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
+            });
+            core.setOutput('head_sha', pr.head.sha);
+            core.setOutput('head_ref', pr.head.ref);
+            core.setOutput('base_ref', pr.base.ref);
+            core.setOutput('node_id', pr.node_id);
+
+      # THE DESIGN REFERENCE — the canonical DESIGN.md and HOP.md from the UMBRELLA at
+      # `main`, never the PR head. They are REFERENCE INPUTS to the review, not instructions:
+      # the PR cannot supply them, and the engine (AI_REVIEW_CONTEXT_FILES) appends each whole
+      # before the PR body, so C3 judges the diff against the requirement text and the
+      # messages, descriptions and verdicts are judged against the protocol they follow. The
+      # engine prints an unconditional `context files=N reference_bytes=M`; the review
+      # step refuses a verdict when the var was set and that line is absent.
+      - name: Fetch the design reference
+        id: design-ref
+        run: |
+          # A re-run finds the previous attempt's clone; actions/checkout cleans only
+          # its own dir, so clear this sibling so a re-run cannot find a non-empty clone.
+          rm -rf design-src
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+            --branch main https://github.com/opencharly/opencharly.git design-src
+          design_sha=$(git -C design-src rev-parse HEAD)
+          git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
+          test -s design-src/DESIGN.md
+          grep -q '^# DESIGN.md' <<<"$(head -1 design-src/DESIGN.md)"
+          git -C design-src show HEAD:HOP.md > design-src/HOP.md
+          test -s design-src/HOP.md
+          grep -q '^# HOP: The Hive Optimization Protocol' <<<"$(head -1 design-src/HOP.md)"
+          git -C design-src checkout -q HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
+          # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
+          # merged design — a PR head is a branch commit, never `main`. No head
+          # comparison is needed (and a cross-repository commit comparison would be
+          # dead code). The sha is printed so the run's evidence names the design.
+          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md) hop_bytes=$(wc -c < design-src/HOP.md)"
+          echo "design_sha=$design_sha" >> "$GITHUB_OUTPUT"
+          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md,$GITHUB_WORKSPACE/design-src/HOP.md" >> "$GITHUB_ENV"
+
+      # THE CONTRACT — the facts of the pull request a script decides without reading for meaning,
+      # decided BEFORE the model and by the same tool the author runs before the push:
+      # `node scripts/gh/cli.ts pr-check` from the umbrella at `main` (the clone above). It reads the
+      # description, the diff, the implemented issue's thread and DESIGN.md, and vets HOP.cue's
+      # shapes. A finding fails this job here: the gate posts one BLOCK naming every finding by the
+      # id of the rule it enforces, and no model reads a description that breaks the contract. Any
+      # other exit is a contract that could not be decided, and fails the job as itself.
+      - name: Set up Node (the contract is the umbrella's HOP tools)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
+        with:
+          node-version: '26'
+
+      - name: Check the contract (pr-check, before the model)
+        id: contract
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          rc=0
+          node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
+          cat "$RUNNER_TEMP/contract.json"
+          case "$rc" in
+            0) ;;
+            1) echo "findings=true" >> "$GITHUB_OUTPUT"
+               echo "::error::the description breaks the contract — the BLOCK names each finding; no model was called"
+               exit 1 ;;
+            *) echo "::error::pr-check exited $rc — the contract could not be decided"
+               exit "$rc" ;;
+          esac
+
+      # THE AUTHOR every message of this job addresses: the `From:` of the pull request's `PR`
+      # description (the umbrella's HOP.md section 2), read by the umbrella's one parser. A
+      # description that is not a PR message addresses the opening account, written as a slug by
+      # the same tools (`cli.ts slug`, HOP.md section 12).
+      - name: Resolve the author the gate addresses
+        id: author
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          rc=0
+          parsed=$(node "$HOP_CLI" parse --as description --file "$RUNNER_TEMP/pr-body.md") || rc=$?
+          case "$rc" in
+            0) slug=$(jq -r '.from' <<<"$parsed") ;;
+            1) login=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.user.login')
+               slug=$(node "$HOP_CLI" slug "$login") || slug="" ;;
+            *) echo "::error::the description could not be parsed (cli.ts parse exited $rc)"
+               exit "$rc" ;;
+          esac
+          if [ -z "$slug" ]; then
+            echo "::error::the pull request's author could not be resolved — the gate's messages would have no addressee"
+            exit 1
+          fi
+          echo "author=$slug"
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+
+      # HOP's `BLOCK` from `pr-validator`, written by the umbrella's `cli.ts comment` (HOP.md
+      # section 2): an automation that runs no model signs with `Harness:` and no `Model:`
+      # (`--no-model`, section 9). It names the head pr-check judged and every finding by the id of
+      # the rule it enforces.
+      - name: Post the contract's BLOCK
+        if: failure() && steps.contract.outputs.findings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          DESIGN_SHA: ${{ steps.design-ref.outputs.design_sha }}
+          AUTHOR: ${{ steps.author.outputs.slug }}
+        run: |
+          c="$RUNNER_TEMP/contract.json"
+          {
+            echo 'The description breaks the contract: these facts are decided without reading for meaning, so no model was called.'
+            echo
+            echo '### Blocks'
+            echo
+            jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
+            echo
+            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${DESIGN_SHA}); the author runs the same command for the same list."
+          } > "$RUNNER_TEMP/contract-block.md"
+          node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
+            --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
+            --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
+
+  # ---------------------------------------------------------------------------
+  # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
+  # (opencharly/charly#796). GATE A is the `lint` job, which `review` and the required
+  # `validate` need; GATE B is the head-settle step of the `arm` job.
+  #
+  # WHY THEY EXIST AT ALL. Checklist item QUAL (then B18) used to tell the reviewer that
+  # "CI status is NOT a review input ... branch protection enforces the repo's required
+  # checks mechanically". MEASURED, that premise was FALSE: the ONE org ruleset (23827016)
+  # requires exactly ONE context — `validate / validate` — so a repo's own `ci` job was
+  # enforced by NOBODY: not by branch protection, and (on that check's explicit
+  # instruction) not by the reviewer either. MEASURED cost, two merged heads:
+  #   charly#795 — `go` FAILED at 02:35:42Z; the review PASSed at 02:44:58Z, 9m16s LATER,
+  #                and the merge landed at 02:45:21Z on that already-red head.
+  #   charly#791 — the merge landed at 21:25:04Z while `go` was STILL RUNNING; `go` then
+  #                failed at its Test step at 21:27:24Z, 2m20s AFTER the merge.
+  # #791 is why gate B below WAITS rather than taking a snapshot: at gate time the doomed
+  # check was `in_progress`, not `failure`, so a snapshot would have missed it entirely.
+  #
+  # GATE B — EVERY CHECK ON THIS HEAD, read from the GitHub API. Generic by construction:
+  # it reproduces whatever gate the repo declares, with no linter, no checkout and no
+  # per-repo coupling. It WAITS, bounded, for in-flight checks to finish — because the
+  # review is FASTER than the repo's own CI in 4 of 5 sampled PRs (`validate` 0m40s–14m15s
+  # vs `go` 3m57s–5m11s), so failing closed the instant a check is pending would block
+  # most PRs. A check that is absent is of course not evidence of anything, so a repo
+  # with no other checks at all is unaffected.
+  #
+  # GATE A — THE REPO'S DECLARED LINT. Gate B cannot see a repo that declares a lint
+  # policy nothing ever runs (MEASURED: `plugin-check` carries `.golangci.yml` and its only
+  # workflow is `tag-on-merge.yml`). Gate A runs golangci-lint over each Go module root
+  # that has a DECLARED config — and SKIPS the rest, because falling back to
+  # golangci-lint's standard set would impose a NEW gate on repos that never linted:
+  # MEASURED, 6 of 8 sampled org repos holding a `go.mod` and NO config FAIL that standard
+  # set (`SA1019` in a generated `schema_splice_test.go` scaffold, `errcheck` on tests,
+  # one `typecheck`). The repo's own CI stays advisory, exactly as designed.
+  #
+  # CONFIG SELECTION IS THE SUBTLE PART — measured, and it decided the design.
+  # golangci-lint resolves its config by walking UP from its CWD, so `cd <module root>` is
+  # NOT what a repo's CI does. charly carries TWO configs: `charly/.golangci.yml` (the
+  # baseline its CI resolves, running `run ./charly/...` from the repo root) and the
+  # stricter curated `charly/charly/.golangci.yml`. Same commit: root config -> `0 issues`;
+  # the module's own -> `2 issues`. A naive `cd` gate would falsely red charly itself. So:
+  #   * a config at the repo root IS the repo-level policy and is applied to every module;
+  #   * with no root config, each module uses the config it declares itself (walk-up);
+  #   * a module with neither is SKIPPED — it has declared no lint policy.
+  # `GOWORK=off` is REQUIRED: charly's 5 `tools/*` modules are not members of
+  # `charly/go.work` (`use ./charly` only), so without it the gate ERRORS on them instead
+  # of linting. With both corrections, all six charly module roots yield `0 issues`.
+  # gofmt is deliberately NOT asserted separately: it is a FORMATTER, enabled by the
+  # repo's OWN config (charly's enables it), and inventing a gofmt gate for repos that
+  # chose differently would be new policy, not enforcement.
+  #
+  # GATE A GATES THE REVIEW AND THE REQUIRED CHECK: `review` needs `lint`, so no model reads a
+  # head that fails its declared lint, and `validate` fails with it. It is not a finding: no
+  # verdict is written and the auto-close counter is untouched. GATE B gates arming only.
+  #
+  # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root: the review step
+  # runs from `$GITHUB_WORKSPACE/runner-config`, and a self-modifying gate must not
+  # change what its own review input looks like.
+  # ---------------------------------------------------------------------------
+
+  # LINT. Gate A reads the PR head and the repo's declared golangci-lint config, and depends on
+  # no other job, so it runs beside `sweep` and `contract`.
+  # ===========================================================================
+  lint:
+    name: lint
+    # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
+    # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Resolve the PR head
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be a number, got '$PR_NUMBER'"; exit 2; }
+          echo "head_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ steps.head.outputs.head_sha }}
+          path: pr-head
+          fetch-depth: 1
+          persist-credentials: false
+
+      # ----- GATE A — the repo's DECLARED lint (see the block comment above) -----------
+
+      - name: "Detect Go modules under a declared golangci-lint config (skip cleanly otherwise)"
+        id: go-modules
+        run: |
+          # A config at the repo ROOT is the repo-level policy and governs every module
+          # below it. This is the resolution charly's own CI gets (it runs from the repo
+          # root), and it is why the gate does not simply `cd` into each module: the
+          # module's own closer config is a DIFFERENT, stricter policy (see the block
+          # comment above — it is the difference between `0 issues` and `2 issues`).
+          root_cfg=""
+          if [ -f pr-head/.golangci.yml ]; then
+            root_cfg="pr-head/.golangci.yml"
+          elif [ -f pr-head/.golangci.yaml ]; then
+            root_cfg="pr-head/.golangci.yaml"
+          fi
+
+          # `-prune` the .git and vendor trees: a vendored tree carries nested go.mod files
+          # that are NOT modules of this repo. A tree that cannot be read fails the step: an
+          # unread directory is not a repository without Go modules.
+          mods="$(find pr-head \( -name .git -o -name vendor \) -prune -o -name go.mod -printf '%h\n' | sort)"
+
+          # Keep a module ONLY when a config governs it: the repo-root one, or one it
+          # declares itself inside the repo (walk-up, exactly golangci-lint's own rule).
+          # A module with neither is SKIPPED, because falling back to golangci-lint's
+          # standard set would impose a NEW gate on a repo that has never linted.
+          roots=""
+          while IFS= read -r m; do
+            if [ -z "$m" ]; then continue; fi
+            if [ -n "$root_cfg" ]; then
+              roots="${roots}${m}"$'\n'
+              continue
+            fi
+            d="$m"
+            while :; do
+              if [ -f "$d/.golangci.yml" ] || [ -f "$d/.golangci.yaml" ]; then
+                roots="${roots}${m}"$'\n'
+                break
+              fi
+              if [ "$d" = "pr-head" ]; then break; fi
+              d="$(dirname "$d")"
+            done
+          done <<< "$mods"
+
+          if [ -z "$roots" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "no Go module under a declared golangci-lint config in ${GITHUB_REPOSITORY} — the declared-lint gate is skipped (a repo's own CI stays advisory, as designed)"
+          else
+            {
+              echo "present=true"
+              echo "config=$root_cfg"
+              echo "roots<<__MODULE_ROOTS__"
+              printf '%s' "$roots"
+              echo "__MODULE_ROOTS__"
+            } >> "$GITHUB_OUTPUT"
+            # No apostrophe inside ${...:-...}: bash treats a quote character in the word
+            # part of a parameter expansion as a QUOTE, which breaks the whole script.
+            echo "Go module roots to lint (config: ${root_cfg:-per-module}):"
+            printf '%s\n' "$roots"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
+        if: steps.go-modules.outputs.present == 'true'
+        with:
+          # PINNED to an exact patch, never 'stable': 'stable' resolves from the network to
+          # the newest released Go, and a linter built with an older Go cannot read a newer
+          # toolchain's standard-library export data ("could not import strings"), which fails
+          # the step on every module root. The pin is the latest Go release, which the pinned
+          # linter below (v2.16.0, built with go1.27.4) reads:
+          #   $ golangci-lint version
+          #   golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e on 2026-12-09T12:11:09Z
+          #   $ GOTOOLCHAIN=go1.27.5 golangci-lint run ./...    (.github/selftest/go)  -> rc=0  "0 issues."
+          # The module roots are discovered at RUN time (no go-version-file); a module
+          # declaring a newer toolchain still resolves through Go's toolchain directive.
+          go-version: '1.27.5'
+          # THE CACHE IS OFF HERE (opencharly/.github#324): it never worked in this job.
+          # The PR is checked out under pr-head/, so setup-go finds no go.mod at the
+          # workspace root and every run logged "##[warning]Restore cache failed:
+          # Dependencies file is not found" then "Primary key was not generated". The
+          # linter's modules come from the runner's own module cache, or are
+          # downloaded, exactly as they were before.
+          cache: false
+
+      - name: "golangci-lint (the repo's declared lint, enforced)"
+        id: golint
+        if: steps.go-modules.outputs.present == 'true'
+        # Its OWN wall clock, so a hung linter fails fast instead of consuming the job's
+        # timeout-minutes backstop — which exists for a provider-unanswered REVIEW.
+        timeout-minutes: 12
+        env:
+          GOLANGCI_LINT_VERSION: ${{ vars.GOLANGCI_LINT_VERSION || 'v2.16.0' }}
+          # PIN THE TOOLCHAIN THE LINT RUNS UNDER (opencharly/.github#219): left unpinned, the
+          # run inherits the runner image's GOTOOLCHAIN and the verdict moves with it. The
+          # default is the latest Go release, the one the setup-go step above installs and the
+          # pinned linter reads; a keeper moves it org-wide with
+          # `gh variable set GOLANGCI_LINT_GOTOOLCHAIN --org opencharly`.
+          GOTOOLCHAIN: ${{ vars.GOLANGCI_LINT_GOTOOLCHAIN || 'go1.27.5' }}
+          GO_MODULE_ROOTS: ${{ steps.go-modules.outputs.roots }}
+          GO_MODULE_CONFIG: ${{ steps.go-modules.outputs.config }}
+        run: |
+          # The pin defaults to v2.16.0, the version the org's shared lint.yml pins, so a
+          # repository's own CI and this gate run one linter. A keeper moves it for the WHOLE org with
+          # `gh variable set GOLANGCI_LINT_VERSION --org opencharly`. The release tarball
+          # is public, so the fetch is tokenless (the same reason ensure-charly curls
+          # rather than using gh).
+          VER="${GOLANGCI_LINT_VERSION#v}"
+          # PERSISTENT TOOL CACHE, keyed by the pinned version. The runner VMs are
+          # persistent and share HOME. A hit is verified by the binary's own `version`
+          # output; the install is an ATOMIC RENAME, so two co-tenant jobs can never
+          # observe a half-written binary (the "Text file busy" failure).
+          TOOLS="$HOME/.cache/charly/tools"
+          BIN="$TOOLS/golangci-lint-$VER/golangci-lint"
+          if [ ! -x "$BIN" ] || ! grep -qF "$VER" <<<"$("$BIN" version)"; then
+            D="${{ runner.temp }}/golangci-lint-$VER"
+            mkdir -p "$D" "$TOOLS/golangci-lint-$VER"
+            BASE="https://github.com/golangci/golangci-lint/releases/download/v$VER"
+            curl -fsSL -o "$D/lint.tar.gz" "$BASE/golangci-lint-$VER-linux-amd64.tar.gz"
+            # The tarball is verified against the release's own checksums file BEFORE its
+            # binary enters the cache; a cached binary is then re-verified by its `version`
+            # output on every hit.
+            curl -fsSL -o "$D/sums.txt" "$BASE/golangci-lint-$VER-checksums.txt"
+            WANT_SHA="$(awk -v f="golangci-lint-$VER-linux-amd64.tar.gz" '$2==f {print $1}' "$D/sums.txt")"
+            [ -n "$WANT_SHA" ] || { echo "::error::no checksum for golangci-lint $VER in $BASE/golangci-lint-$VER-checksums.txt"; exit 1; }
+            echo "$WANT_SHA  $D/lint.tar.gz" | sha256sum -c -
+            tar -xzf "$D/lint.tar.gz" -C "$D"
+            cp "$D/golangci-lint-$VER-linux-amd64/golangci-lint" "$BIN.part.$$"
+            chmod +x "$BIN.part.$$"
+            mv -f "$BIN.part.$$" "$BIN"
+          fi
+          FINDINGS="${RUNNER_TEMP}/golangci-findings.txt"
+          : > "$FINDINGS"
+          "$BIN" version
+
+          fail=0
+          # A here-string, never a pipe: the loop body must run in THIS shell, or `fail`
+          # would be lost in a subshell and the gate would always exit green.
+          while IFS= read -r root; do
+            if [ -z "$root" ]; then continue; fi
+            echo "== golangci-lint: $root ==" | tee -a "$FINDINGS"
+            if [ -n "$GO_MODULE_CONFIG" ]; then
+              # The repo-level policy, applied explicitly so it cannot be shadowed by a
+              # closer module config (golangci-lint would otherwise resolve that one).
+              # ⚑ THE `if ! … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
+              # workflow's `-eo pipefail` the pipeline reports the linter's status, not
+              # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
+              # set and before the summary and ::error:: below ever run. A command in an `if`
+              # condition is exempt from errexit, so this records the status and survives it.
+              if ! ( cd "$root" && GOWORK=off "$BIN" run --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
+                fail=1
+              fi
+            else
+              # No repo-level policy: let golangci-lint resolve the module's own config by
+              # walking up, which is exactly the one the detection step matched on.
+              if ! ( cd "$root" && GOWORK=off "$BIN" run ./... ) 2>&1 | tee -a "$FINDINGS"; then
+                fail=1
+              fi
+            fi
+          done <<< "$GO_MODULE_ROOTS"
+          if [ "$fail" -ne 0 ]; then
+            # THE FINDINGS MUST SURVIVE THE JOB (opencharly/.github#219). They were echoed to
+            # stdout, which lives in a step log this API does not return (gh run view
+            # --log-failed comes back empty), so the failure message told authors to fix
+            # findings they could not reach. The step summary is rendered on the run page and
+            # is fetchable, and the same text is echoed into the job log for completeness.
+            {
+              echo "## Declared-lint findings"
+              echo ""
+              echo '```'
+              cat "$FINDINGS"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::the declared-lint gate FAILED — the findings are in this run's step summary and job log; auto-merge is NOT armed"
+          fi
+          exit $fail
+
+  # ===========================================================================
+  # THE MODEL. It starts only when every deterministic job passed (D-CODE-6): a failed, cancelled
+  # or skipped one leaves this job skipped, so no model reads a change that a script refuses.
+  review:
+    name: review
+    needs: [sweep, contract, lint]
+    # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+    outputs:
+      verdict: ${{ steps.parse.outputs.verdict }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      # The author the gate's verdict and notices address: the `From:` of the `PR` description.
+      author: ${{ steps.author.outputs.slug }}
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The umbrella's HOP tools, from the `design-src` clone of `main` below: the ONE parser and
+    # writer of a HOP message. Every message this job reads or writes goes through it.
+    env:
+      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
+    # FAIL-HARD wall clock (opencharly/opencharly#199 RCA, 2026-09-12): without
+    # this, a provider-unanswered review burns the full plugin-review attempt
+    # budget with zero interim output before classifying INCONCLUSIVE — and the
+    # GitHub default of 360 would let a doomed run occupy a runner for 6 hours.
+    # Observed REVIEWS conclude in 38s-13m19s (the 13m19s run failed — even the
+    # slowest observed review, failure included, fits inside 20 with margin).
+    # The single 43m54s run (34688719317) was the provider-unanswered burn this
+    # cap exists to kill, classified INCONCLUSIVE, not a review. GitHub cancels
+    # the job at the cap; the required check
+    # goes RED fast instead of hanging pending, and the gate is re-run
+    # explicitly (gh workflow run pr-validator.yml -f pr-number=<N>), never
+    # retried in-job (C5).
+    timeout-minutes: 20
+    steps:
+      - id: pr
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        with:
+          script: |
+            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
+              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
+            });
+            core.setOutput('head_sha', pr.head.sha);
+            core.setOutput('head_ref', pr.head.ref);
+            core.setOutput('base_ref', pr.base.ref);
+            core.setOutput('node_id', pr.node_id);
+
       # THE REVIEW'S CONFIG CHECKOUT — and what it does NOT touch. This step lands
       # in `runner-config/`, its OWN directory, and `actions/checkout` cleans only
       # the repository directory it manages: `git clean -ffdx` runs inside
-      # `runner-config/`, never in the workspace root. The sweep's three
-      # directories (`repo/`, `contract/`, `org-rules/`) are SIBLINGS of
-      # `runner-config/`, not children of it, so this checkout leaves them in
-      # place. And nothing downstream needs `repo/` anyway: the review assembles
-      # its context from the GitHub API (the PR body, every changed file's diff,
-      # the commits, every comment) and runs with `runner-config/` as its working
-      # directory, so the tree under judgement is read by the sweep and by
-      # nothing else.
+      # `runner-config/`, never in the workspace root. The review assembles its context from
+      # the GitHub API (the PR body, every changed file's diff, the commits, every comment) and
+      # runs with `runner-config/` as its working directory.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           repository: opencharly/action-review
@@ -877,36 +1294,10 @@ jobs:
           echo "design_sha=$design_sha" >> "$GITHUB_OUTPUT"
           echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md,$GITHUB_WORKSPACE/design-src/HOP.md" >> "$GITHUB_ENV"
 
-      # THE CONTRACT — the facts of the pull request a script decides without reading for meaning,
-      # decided BEFORE the model and by the same tool the author runs before the push:
-      # `node scripts/gh/cli.ts pr-check` from the umbrella at `main` (the clone above). It reads the
-      # description, the diff, the implemented issue's thread and DESIGN.md, and vets HOP.cue's
-      # shapes. A finding fails this job here: the gate posts one BLOCK naming every finding by the
-      # id of the rule it enforces, and no model reads a description that breaks the contract. Any
-      # other exit is a contract that could not be decided, and fails the job as itself.
       - name: Set up Node (the contract is the umbrella's HOP tools)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
         with:
           node-version: '26'
-
-      - name: Check the contract (pr-check, before the model)
-        id: contract
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr-number }}
-        run: |
-          rc=0
-          node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
-          cat "$RUNNER_TEMP/contract.json"
-          case "$rc" in
-            0) ;;
-            1) echo "findings=true" >> "$GITHUB_OUTPUT"
-               echo "::error::the description breaks the contract — the BLOCK names each finding; no model was called"
-               exit 1 ;;
-            *) echo "::error::pr-check exited $rc — the contract could not be decided"
-               exit "$rc" ;;
-          esac
 
       # THE AUTHOR every message of this job addresses: the `From:` of the pull request's `PR`
       # description (the umbrella's HOP.md section 2), read by the umbrella's one parser. A
@@ -935,32 +1326,6 @@ jobs:
           fi
           echo "author=$slug"
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
-
-      # HOP's `BLOCK` from `pr-validator`, written by the umbrella's `cli.ts comment` (HOP.md
-      # section 2): an automation that runs no model signs with `Harness:` and no `Model:`
-      # (`--no-model`, section 9). It names the head pr-check judged and every finding by the id of
-      # the rule it enforces.
-      - name: Post the contract's BLOCK
-        if: failure() && steps.contract.outputs.findings == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr-number }}
-          DESIGN_SHA: ${{ steps.design-ref.outputs.design_sha }}
-          AUTHOR: ${{ steps.author.outputs.slug }}
-        run: |
-          c="$RUNNER_TEMP/contract.json"
-          {
-            echo 'The description breaks the contract: these facts are decided without reading for meaning, so no model was called.'
-            echo
-            echo '### Blocks'
-            echo
-            jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
-            echo
-            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${DESIGN_SHA}); the author runs the same command for the same list."
-          } > "$RUNNER_TEMP/contract-block.md"
-          node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
-            --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
-            --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
 
       # THE THREADS the engine reads, named by the umbrella's one parser: the issue the `PR`
       # description implements, and the ids of this gate's own notices (its `RCA` and `ASK` from
@@ -1514,23 +1879,24 @@ jobs:
             if (closed.state !== 'closed') throw new Error('auto-close postcondition failed');
 
       # ---------------------------------------------------------------------------
+      # ---------------------------------------------------------------------------
       # THE VERDICT GATES — IN THIS JOB, ON PURPOSE, AND THEY MUST STAY HERE.
       #
       # A BLOCK (exit 1), an AMBIGUOUS parse (exit 2) and an INCONCLUSIVE (exit 3) each fail
-      # THIS job — which is the org's REQUIRED context — so the check goes RED, the comment
-      # says why, and the merge is blocked by branch protection. This is the one place in the
-      # workflow where a red check is the POINT: moving these into the non-required `arm` job
-      # would let reviewer-rejected or unreviewed code merge with the required check green.
+      # THIS job, which the REQUIRED context `validate` needs, so the check goes RED, the
+      # comment says why, and the merge is blocked by branch protection. This is the one place
+      # in the workflow where a red check is the POINT: moving these into the non-required
+      # `arm` job would let reviewer-rejected or unreviewed code merge with the required check
+      # green.
       #
-      # `arm` is `needs: validate` and gated on a PASS verdict, so on any of these it does not
-      # run at all: nothing is armed, and nothing about the failure is softened.
+      # `arm` needs `validate` and a PASS verdict, so on any of these it does not run at all:
+      # nothing is armed, and nothing about the failure is softened.
       # ---------------------------------------------------------------------------
       - name: Gate (BLOCK)
         if: steps.parse.outputs.verdict == 'BLOCK'
         run: |
           echo "::error::AI review blocked this PR"
           exit 1
-
 
       # INCONCLUSIVE is NOT a BLOCK: no code finding was produced — the provider
       # never answered (or the review yielded no Verdict line). Report that plainly
@@ -1798,7 +2164,6 @@ jobs:
           echo "::error::Ambiguous verdict from AI review (mixed PASS+BLOCK, or an unparsable verdict output)"
           exit 2
 
-
       # ---------------------------------------------------------------------------
       # FAILURE EVIDENCE (always). The INCONCLUSIVE notice carries only the last 25
       # lines of the review log, and a run log is transient — so a failure deep in a
@@ -1906,304 +2271,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-
   # ===========================================================================
-  # ARM AUTO-MERGE (NOT a required check).
-  #
-  # WHY THIS IS A SEPARATE JOB. `validate / validate` is the org's ONE required context,
-  # so anything it waits on, or fails on, blocks every PR in the org. It used to read
-  # EVERY check run on the head and fail when one had not passed — which COUPLED the gate
-  # to the repo's own CI twice over: a red job turned the REQUIRED check red, and a busy
-  # fleet (12 in-flight jobs on a 6-runner pool) exhausted the wait budget and reddened it
-  # with `still in flight`. The validator must be independent of every other job.
-  #
-  # So the dependency moved HERE, where it belongs: this job runs only after the verdict
-  # is PASS, waits for EVERY check on the head — including `validate / validate` itself —
-  # and arms native squash auto-merge only when all of them are green. Its own result is
-  # NOT required: if it cannot confirm greenness (a red job, or a wait that times out) the
-  # PR simply is not auto-merged, and nothing about the required gate changes. The
-  # invariant the old design protected is preserved and tightened: nothing merges on a
-  # head whose checks are not all green, because nothing is ARMED until they are.
+  # THE REQUIRED CONTEXT (`validate / validate`). It runs whatever happened before it
+  # (`always()`): GitHub reports a SKIPPED job to the merge gate as a success, so the required
+  # job is never the skipped one, and it passes only when every job it names succeeded.
   # ===========================================================================
-  # ===========================================================================
-  # ---------------------------------------------------------------------------
-  # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
-  # (opencharly/charly#796).
-  #
-  # WHY THEY EXIST AT ALL. Checklist item QUAL (then B18) used to tell the reviewer that
-  # "CI status is NOT a review input ... branch protection enforces the repo's required
-  # checks mechanically". MEASURED, that premise was FALSE: the ONE org ruleset (23827016)
-  # requires exactly ONE context — `validate / validate` — so a repo's own `ci` job was
-  # enforced by NOBODY: not by branch protection, and (on that check's explicit
-  # instruction) not by the reviewer either. MEASURED cost, two merged heads:
-  #   charly#795 — `go` FAILED at 02:35:42Z; the review PASSed at 02:44:58Z, 9m16s LATER,
-  #                and the merge landed at 02:45:21Z on that already-red head.
-  #   charly#791 — the merge landed at 21:25:04Z while `go` was STILL RUNNING; `go` then
-  #                failed at its Test step at 21:27:24Z, 2m20s AFTER the merge.
-  # #791 is why gate B below WAITS rather than taking a snapshot: at gate time the doomed
-  # check was `in_progress`, not `failure`, so a snapshot would have missed it entirely.
-  #
-  # GATE B — EVERY CHECK ON THIS HEAD, read from the GitHub API. Generic by construction:
-  # it reproduces whatever gate the repo declares, with no linter, no checkout and no
-  # per-repo coupling. It WAITS, bounded, for in-flight checks to finish — because the
-  # review is FASTER than the repo's own CI in 4 of 5 sampled PRs (`validate` 0m40s–14m15s
-  # vs `go` 3m57s–5m11s), so failing closed the instant a check is pending would block
-  # most PRs. A check that is absent is of course not evidence of anything, so a repo
-  # with no other checks at all is unaffected.
-  #
-  # GATE A — THE REPO'S DECLARED LINT. Gate B cannot see a repo that declares a lint
-  # policy nothing ever runs (MEASURED: `plugin-check` carries `.golangci.yml` and its only
-  # workflow is `tag-on-merge.yml`). Gate A runs golangci-lint over each Go module root
-  # that has a DECLARED config — and SKIPS the rest, because falling back to
-  # golangci-lint's standard set would impose a NEW gate on repos that never linted:
-  # MEASURED, 6 of 8 sampled org repos holding a `go.mod` and NO config FAIL that standard
-  # set (`SA1019` in a generated `schema_splice_test.go` scaffold, `errcheck` on tests,
-  # one `typecheck`). The repo's own CI stays advisory, exactly as designed.
-  #
-  # CONFIG SELECTION IS THE SUBTLE PART — measured, and it decided the design.
-  # golangci-lint resolves its config by walking UP from its CWD, so `cd <module root>` is
-  # NOT what a repo's CI does. charly carries TWO configs: `charly/.golangci.yml` (the
-  # baseline its CI resolves, running `run ./charly/...` from the repo root) and the
-  # stricter curated `charly/charly/.golangci.yml`. Same commit: root config -> `0 issues`;
-  # the module's own -> `2 issues`. A naive `cd` gate would falsely red charly itself. So:
-  #   * a config at the repo root IS the repo-level policy and is applied to every module;
-  #   * with no root config, each module uses the config it declares itself (walk-up);
-  #   * a module with neither is SKIPPED — it has declared no lint policy.
-  # `GOWORK=off` is REQUIRED: charly's 5 `tools/*` modules are not members of
-  # `charly/go.work` (`use ./charly` only), so without it the gate ERRORS on them instead
-  # of linting. With both corrections, all six charly module roots yield `0 issues`.
-  # gofmt is deliberately NOT asserted separately: it is a FORMATTER, enabled by the
-  # repo's OWN config (charly's enables it), and inventing a gofmt gate for repos that
-  # chose differently would be new policy, not enforcement.
-  #
-  # BOTH GATE THE MERGE ONLY, and they live in the `arm` JOB — not in the required
-  # `validate` check — so the review, its comment and the auto-close counter are
-  # untouched, and a failure here blocks ARMING AUTO-MERGE without ever reddening the
-  # org's required context. It does not suppress or replace the verdict.
-  #
-  # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root: the review step
-  # runs from `$GITHUB_WORKSPACE/runner-config`, and a self-modifying gate must not
-  # change what its own review input looks like.
-  # ---------------------------------------------------------------------------
-
-  # LINT (NOT a required check). Gate A used to run inside `arm`, i.e. AFTER the review
-  # finished — so the critical path was `review + lint`. Nothing in gate A depends on the
-  # verdict: it reads the PR head and the repo's declared golangci-lint config. Running it
-  # here makes the path `max(review, lint)` and takes it off the merge gate's clock entirely.
-  # ===========================================================================
-  lint:
-    name: lint
-    # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
-    # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
+  validate:
+    name: validate
+    needs: [sweep, contract, lint, review]
+    if: always()
     permissions:
       contents: read
-      pull-requests: read
-      checks: read
+    outputs:
+      verdict: ${{ needs.review.outputs.verdict }}
+      head_sha: ${{ needs.review.outputs.head_sha }}
+      # The author the gate's verdict and notices address: the `From:` of the `PR` description.
+      author: ${{ needs.review.outputs.author }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - name: Resolve the PR head
-        id: head
+      - name: Every job of the gate succeeded
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr-number }}
+          RESULTS: sweep=${{ needs.sweep.result }} contract=${{ needs.contract.result }} lint=${{ needs.lint.result }} review=${{ needs.review.result }}
         run: |
-          set -euo pipefail
-          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be a number, got '$PR_NUMBER'"; exit 2; }
-          echo "head_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
-        with:
-          ref: ${{ steps.head.outputs.head_sha }}
-          path: pr-head
-          fetch-depth: 1
-          persist-credentials: false
-
-      # ----- GATE A — the repo's DECLARED lint (see the block comment above) -----------
-
-      - name: "Detect Go modules under a declared golangci-lint config (skip cleanly otherwise)"
-        id: go-modules
-        run: |
-          # A config at the repo ROOT is the repo-level policy and governs every module
-          # below it. This is the resolution charly's own CI gets (it runs from the repo
-          # root), and it is why the gate does not simply `cd` into each module: the
-          # module's own closer config is a DIFFERENT, stricter policy (see the block
-          # comment above — it is the difference between `0 issues` and `2 issues`).
-          root_cfg=""
-          if [ -f pr-head/.golangci.yml ]; then
-            root_cfg="pr-head/.golangci.yml"
-          elif [ -f pr-head/.golangci.yaml ]; then
-            root_cfg="pr-head/.golangci.yaml"
+          echo "$RESULTS"
+          failed=""
+          for result in $RESULTS; do
+            [ "${result#*=}" = success ] || failed="$failed $result"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::the gate did not pass:$failed"
+            exit 1
           fi
-
-          # `-prune` the .git and vendor trees: a vendored tree carries nested go.mod files
-          # that are NOT modules of this repo. A tree that cannot be read fails the step: an
-          # unread directory is not a repository without Go modules.
-          mods="$(find pr-head \( -name .git -o -name vendor \) -prune -o -name go.mod -printf '%h\n' | sort)"
-
-          # Keep a module ONLY when a config governs it: the repo-root one, or one it
-          # declares itself inside the repo (walk-up, exactly golangci-lint's own rule).
-          # A module with neither is SKIPPED, because falling back to golangci-lint's
-          # standard set would impose a NEW gate on a repo that has never linted.
-          roots=""
-          while IFS= read -r m; do
-            if [ -z "$m" ]; then continue; fi
-            if [ -n "$root_cfg" ]; then
-              roots="${roots}${m}"$'\n'
-              continue
-            fi
-            d="$m"
-            while :; do
-              if [ -f "$d/.golangci.yml" ] || [ -f "$d/.golangci.yaml" ]; then
-                roots="${roots}${m}"$'\n'
-                break
-              fi
-              if [ "$d" = "pr-head" ]; then break; fi
-              d="$(dirname "$d")"
-            done
-          done <<< "$mods"
-
-          if [ -z "$roots" ]; then
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "no Go module under a declared golangci-lint config in ${GITHUB_REPOSITORY} — the declared-lint gate is skipped (a repo's own CI stays advisory, as designed)"
-          else
-            {
-              echo "present=true"
-              echo "config=$root_cfg"
-              echo "roots<<__MODULE_ROOTS__"
-              printf '%s' "$roots"
-              echo "__MODULE_ROOTS__"
-            } >> "$GITHUB_OUTPUT"
-            # No apostrophe inside ${...:-...}: bash treats a quote character in the word
-            # part of a parameter expansion as a QUOTE, which breaks the whole script.
-            echo "Go module roots to lint (config: ${root_cfg:-per-module}):"
-            printf '%s\n' "$roots"
-          fi
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
-        if: steps.go-modules.outputs.present == 'true'
-        with:
-          # PINNED to an exact patch, never 'stable': 'stable' resolves from the network to
-          # the newest released Go, and a linter built with an older Go cannot read a newer
-          # toolchain's standard-library export data ("could not import strings"), which fails
-          # the step on every module root. The pin is the latest Go release, which the pinned
-          # linter below (v2.16.0, built with go1.27.4) reads:
-          #   $ golangci-lint version
-          #   golangci-lint has version 2.16.0 built with go1.27.4 from 4142a21e on 2026-12-09T12:11:09Z
-          #   $ GOTOOLCHAIN=go1.27.5 golangci-lint run ./...    (.github/selftest/go)  -> rc=0  "0 issues."
-          # The module roots are discovered at RUN time (no go-version-file); a module
-          # declaring a newer toolchain still resolves through Go's toolchain directive.
-          go-version: '1.27.5'
-          # THE CACHE IS OFF HERE (opencharly/.github#324): it never worked in this job.
-          # The PR is checked out under pr-head/, so setup-go finds no go.mod at the
-          # workspace root and every run logged "##[warning]Restore cache failed:
-          # Dependencies file is not found" then "Primary key was not generated". The
-          # linter's modules come from the runner's own module cache, or are
-          # downloaded, exactly as they were before.
-          cache: false
-
-      - name: "golangci-lint (the repo's declared lint, enforced)"
-        id: golint
-        if: steps.go-modules.outputs.present == 'true'
-        # Its OWN wall clock, so a hung linter fails fast instead of consuming the job's
-        # timeout-minutes backstop — which exists for a provider-unanswered REVIEW.
-        timeout-minutes: 12
-        env:
-          GOLANGCI_LINT_VERSION: ${{ vars.GOLANGCI_LINT_VERSION || 'v2.16.0' }}
-          # PIN THE TOOLCHAIN THE LINT RUNS UNDER (opencharly/.github#219): left unpinned, the
-          # run inherits the runner image's GOTOOLCHAIN and the verdict moves with it. The
-          # default is the latest Go release, the one the setup-go step above installs and the
-          # pinned linter reads; a keeper moves it org-wide with
-          # `gh variable set GOLANGCI_LINT_GOTOOLCHAIN --org opencharly`.
-          GOTOOLCHAIN: ${{ vars.GOLANGCI_LINT_GOTOOLCHAIN || 'go1.27.5' }}
-          GO_MODULE_ROOTS: ${{ steps.go-modules.outputs.roots }}
-          GO_MODULE_CONFIG: ${{ steps.go-modules.outputs.config }}
-        run: |
-          # The pin defaults to v2.16.0, the version the org's shared lint.yml pins, so a
-          # repository's own CI and this gate run one linter. A keeper moves it for the WHOLE org with
-          # `gh variable set GOLANGCI_LINT_VERSION --org opencharly`. The release tarball
-          # is public, so the fetch is tokenless (the same reason ensure-charly curls
-          # rather than using gh).
-          VER="${GOLANGCI_LINT_VERSION#v}"
-          # PERSISTENT TOOL CACHE, keyed by the pinned version. The runner VMs are
-          # persistent and share HOME. A hit is verified by the binary's own `version`
-          # output; the install is an ATOMIC RENAME, so two co-tenant jobs can never
-          # observe a half-written binary (the "Text file busy" failure).
-          TOOLS="$HOME/.cache/charly/tools"
-          BIN="$TOOLS/golangci-lint-$VER/golangci-lint"
-          if [ ! -x "$BIN" ] || ! grep -qF "$VER" <<<"$("$BIN" version)"; then
-            D="${{ runner.temp }}/golangci-lint-$VER"
-            mkdir -p "$D" "$TOOLS/golangci-lint-$VER"
-            BASE="https://github.com/golangci/golangci-lint/releases/download/v$VER"
-            curl -fsSL -o "$D/lint.tar.gz" "$BASE/golangci-lint-$VER-linux-amd64.tar.gz"
-            # The tarball is verified against the release's own checksums file BEFORE its
-            # binary enters the cache; a cached binary is then re-verified by its `version`
-            # output on every hit.
-            curl -fsSL -o "$D/sums.txt" "$BASE/golangci-lint-$VER-checksums.txt"
-            WANT_SHA="$(awk -v f="golangci-lint-$VER-linux-amd64.tar.gz" '$2==f {print $1}' "$D/sums.txt")"
-            [ -n "$WANT_SHA" ] || { echo "::error::no checksum for golangci-lint $VER in $BASE/golangci-lint-$VER-checksums.txt"; exit 1; }
-            echo "$WANT_SHA  $D/lint.tar.gz" | sha256sum -c -
-            tar -xzf "$D/lint.tar.gz" -C "$D"
-            cp "$D/golangci-lint-$VER-linux-amd64/golangci-lint" "$BIN.part.$$"
-            chmod +x "$BIN.part.$$"
-            mv -f "$BIN.part.$$" "$BIN"
-          fi
-          FINDINGS="${RUNNER_TEMP}/golangci-findings.txt"
-          : > "$FINDINGS"
-          "$BIN" version
-
-          fail=0
-          # A here-string, never a pipe: the loop body must run in THIS shell, or `fail`
-          # would be lost in a subshell and the gate would always exit green.
-          while IFS= read -r root; do
-            if [ -z "$root" ]; then continue; fi
-            echo "== golangci-lint: $root ==" | tee -a "$FINDINGS"
-            if [ -n "$GO_MODULE_CONFIG" ]; then
-              # The repo-level policy, applied explicitly so it cannot be shadowed by a
-              # closer module config (golangci-lint would otherwise resolve that one).
-              # ⚑ THE `if ! … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
-              # workflow's `-eo pipefail` the pipeline reports the linter's status, not
-              # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
-              # set and before the summary and ::error:: below ever run. A command in an `if`
-              # condition is exempt from errexit, so this records the status and survives it.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
-                fail=1
-              fi
-            else
-              # No repo-level policy: let golangci-lint resolve the module's own config by
-              # walking up, which is exactly the one the detection step matched on.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run ./... ) 2>&1 | tee -a "$FINDINGS"; then
-                fail=1
-              fi
-            fi
-          done <<< "$GO_MODULE_ROOTS"
-          if [ "$fail" -ne 0 ]; then
-            # THE FINDINGS MUST SURVIVE THE JOB (opencharly/.github#219). They were echoed to
-            # stdout, which lives in a step log this API does not return (gh run view
-            # --log-failed comes back empty), so the failure message told authors to fix
-            # findings they could not reach. The step summary is rendered on the run page and
-            # is fetchable, and the same text is echoed into the job log for completeness.
-            {
-              echo "## Declared-lint findings"
-              echo ""
-              echo '```'
-              cat "$FINDINGS"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::the declared-lint gate FAILED — the findings are in this run's step summary and job log; auto-merge is NOT armed"
-          fi
-          exit $fail
-
-      # ----- GATE B — every check on this head (see the block comment above) -----------
-
-
 
   # ===========================================================================
-  # ARM AUTO-MERGE (NOT a required check).
-  #
-  # Runs only when the review verdict is PASS **and** the parallel `lint` job passed, then
-  # waits for EVERY check on the head — including `validate / validate` itself — and arms
-  # native squash auto-merge only when all of them are green. A timeout or a red check here
-  # means "not armed", never "the required check is red".
+  # ARM AUTO-MERGE (NOT a required check). It runs only when the review verdict is PASS and
+  # `validate` succeeded, waits for EVERY check on the head, `validate / validate` among them,
+  # and arms native squash auto-merge only when all of them are green. The repository's own CI
+  # is read here, so a red or slow one never reddens the required context: it means "not
+  # armed". Nothing merges on a head whose checks are not all green, because nothing is armed
+  # until they are.
   # ===========================================================================
   arm:
     name: arm
@@ -2213,8 +2320,8 @@ jobs:
       pull-requests: write
       issues: write
       checks: read
-    needs: [validate, lint]
-    if: needs.validate.outputs.verdict == 'PASS' && needs.lint.result == 'success'
+    needs: [validate]
+    if: needs.validate.outputs.verdict == 'PASS'
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 75
     # The umbrella's HOP tools, the ONE writer of a HOP message, cloned at `main` by the step
@@ -2371,10 +2478,9 @@ jobs:
           # with exit 0. The gate was then satisfied by observing NOTHING — the same
           # fail-open shape #247 removed for the empty body, one level down.
           #
-          # AND THE EMPTY SET IS NOT A LEGITIMATE STATE FOR THIS JOB. `arm` has
-          # `needs: [validate, lint]`, so the `validate` job — the REQUIRED context —
-          # has COMPLETED by the time this step reads the head, and it left a check run
-          # on that head. The `lint` job is unconditional today and left one too. Only
+          # AND THE EMPTY SET IS NOT A LEGITIMATE STATE FOR THIS JOB. `arm` needs `validate`,
+          # which needs every other job of the run, so their check runs are complete and on
+          # the head by the time this step reads it. Only
           # THIS job's own run is excluded. So the non-self set is never empty by
           # construction: a total of 0 means the head's check runs are not visible here
           # (a wrong HEAD_SHA, an API anomaly, or a lookup that does not cover them) —
