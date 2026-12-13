@@ -373,8 +373,9 @@ run_settle() {
     # The pre-#229 shape read its budget from this variable; the shipped shape must
     # NOT read it, and the invariant below asserts that.
     export WAIT_BUDGET_SECONDS="$LEGACY_BUDGET_SECONDS"
-    # The workflow's own shell for a `run:` with no `shell:` key is `bash -e`.
-    bash -e "$step"
+    # The shell the step runs under: the workflow's `defaults.run.shell: bash`, and for the
+    # reconstructed legacy step (step-legacy.sh) the plain `bash -e` its hole depends on.
+    if [[ "$step" == "$STATE/step-legacy.sh" ]]; then bash -e "$step"; else bash -eo pipefail "$step"; fi
   ) >"$out" 2>&1 || rc=$?
   return $rc
 }

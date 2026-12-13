@@ -202,6 +202,14 @@ permissions:
   # what its caller also grants, so the org-wide caller declares it too. Read-only.
   checks: read
 
+# EVERY `run:` step of this workflow runs `bash --noprofile --norc -eo pipefail`. A step with
+# no shell runs `bash -e`, where a pipeline reports its LAST command: a failing linter piped
+# into `tee` then passes the lint gate, and a failing `find` piped into `sort` reads as a tree
+# with no Go module. scripts/gate-fail-hard_test.sh holds this.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validate:
     name: validate
@@ -811,9 +819,10 @@ jobs:
           fi
           # Bound the cache: drop entries older than 24 h that are not this tag. A job
           # extracts into its own runner.temp immediately and never reads the cache
-          # again, so a prune cannot break a running job; a prune racing another prune
-          # is harmless, which is why its failure is not a gate failure.
-          find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +0 ! -path "$CACHE" -exec rm -rf {} + 2>/dev/null || true
+          # again, so a prune cannot break a running job. Runners sharing HOME prune the
+          # same entries at once: `-ignore_readdir_race` accepts an entry another prune
+          # already removed, and every other failure fails the step.
+          find "$CACHE_ROOT" -ignore_readdir_race -mindepth 1 -maxdepth 1 -type d -mtime +0 ! -path "$CACHE" -exec rm -rf {} +
           # THE SELF-TEST DECIDES. The verified engine and its bundle must answer their own
           # self-test before the review runs; an engine that fails it is an INFRASTRUCTURE
           # failure (no review ran), reported with the self-test's output, never a warning.
@@ -1223,9 +1232,11 @@ jobs:
             else
               inconclusive_class="context-not-loaded"
             fi
-            if [ -n "$verdict" ] || [ -f "$RUNNER_TEMP/review.txt" ]; then
+            # A verdict exists only as review.txt's line, and Parse verdict reads that file:
+            # moving it IS the discard, so a move that fails fails the step.
+            if [ -f "$RUNNER_TEMP/review.txt" ]; then
               discarded=true
-              mv -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt" 2>/dev/null || true
+              mv -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt"
               verdict=""
             fi
           fi
@@ -2024,11 +2035,10 @@ jobs:
             root_cfg="pr-head/.golangci.yaml"
           fi
 
-          # GNU find on every GitHub-hosted runner. `-prune` the .git and vendor trees: a
-          # vendored tree carries nested go.mod files that are NOT modules of this repo.
-          # `|| true` is load-bearing — an absent or unreadable tree must yield an EMPTY
-          # list and a clean skip, never abort the step under the job shell's -e.
-          mods="$(find pr-head \( -name .git -o -name vendor \) -prune -o -name go.mod -printf '%h\n' 2>/dev/null | sort || true)"
+          # `-prune` the .git and vendor trees: a vendored tree carries nested go.mod files
+          # that are NOT modules of this repo. A tree that cannot be read fails the step: an
+          # unread directory is not a repository without Go modules.
+          mods="$(find pr-head \( -name .git -o -name vendor \) -prune -o -name go.mod -printf '%h\n' | sort)"
 
           # Keep a module ONLY when a config governs it: the repo-root one, or one it
           # declares itself inside the repo (walk-up, exactly golangci-lint's own rule).
@@ -2150,12 +2160,11 @@ jobs:
             if [ -n "$GO_MODULE_CONFIG" ]; then
               # The repo-level policy, applied explicitly so it cannot be shadowed by a
               # closer module config (golangci-lint would otherwise resolve that one).
-              # ⚑ THE `if ! … ; then` IS LOAD-BEARING (opencharly/.github#221 review). This step
-              # declares no `shell:`, so it inherits GitHub's default `bash -eo pipefail`: an
-              # unguarded `… | tee` pipeline that fails would exit the shell AT THE PIPELINE,
-              # before fail=1 is set and before the summary and ::error:: below ever run — the
-              # findings would vanish exactly when they matter. A command in an `if` condition
-              # is exempt from errexit, so this both records the status and survives it.
+              # ⚑ THE `if ! … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
+              # workflow's `-eo pipefail` the pipeline reports the linter's status, not
+              # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
+              # set and before the summary and ::error:: below ever run. A command in an `if`
+              # condition is exempt from errexit, so this records the status and survives it.
               if ! ( cd "$root" && GOWORK=off "$BIN" run --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
                 fail=1
               fi
