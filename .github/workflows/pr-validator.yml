@@ -220,9 +220,13 @@ jobs:
     outputs:
       verdict: ${{ steps.parse.outputs.verdict }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
-      # The slug the engine's verdict is addressed `To:` — the author the gate's notices address.
+      # The author the gate's verdict and notices address: the `From:` of the `PR` description.
       author: ${{ steps.author.outputs.slug }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The umbrella's HOP tools, from the `design-src` clone of `main` below: the ONE parser and
+    # writer of a HOP message. Every message this job reads or writes goes through it.
+    env:
+      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     # FAIL-HARD wall clock (opencharly/opencharly#199 RCA, 2026-09-12): without
     # this, a provider-unanswered review burns the full plugin-review attempt
     # budget with zero interim output before classifying INCONCLUSIVE — and the
@@ -855,6 +859,7 @@ jobs:
           git -C design-src show HEAD:HOP.md > design-src/HOP.md
           test -s design-src/HOP.md
           grep -q '^# HOP: The Hive Optimization Protocol' <<<"$(head -1 design-src/HOP.md)"
+          git -C design-src checkout -q HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
           # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
           # merged design — a PR head is a branch commit, never `main`. No head
           # comparison is needed (and a cross-repository commit comparison would be
@@ -882,9 +887,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
         run: |
-          git -C design-src checkout -q HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
           rc=0
-          node design-src/scripts/gh/cli.ts pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
+          node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
           cat "$RUNNER_TEMP/contract.json"
           case "$rc" in
             0) ;;
@@ -895,38 +899,94 @@ jobs:
                exit "$rc" ;;
           esac
 
-      # HOP's `BLOCK` from `pr-validator` (the umbrella's HOP.md): an automation that runs no model
-      # writes `From:` with its slug and `Harness:` with what runs it, and no `Model:`. It is
-      # addressed `To:` the author the description's trailer block names; a description with no
-      # `From:` carries that as a finding of its own, and the BLOCK then addresses no one.
+      # THE AUTHOR every message of this job addresses: the `From:` of the pull request's `PR`
+      # description (the umbrella's HOP.md section 2), read by the umbrella's one parser. A
+      # description that is not a PR message addresses the opening account, written as a slug by
+      # the same tools (`cli.ts slug`, HOP.md section 12).
+      - name: Resolve the author the gate addresses
+        id: author
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          rc=0
+          parsed=$(node "$HOP_CLI" parse --as description --file "$RUNNER_TEMP/pr-body.md") || rc=$?
+          case "$rc" in
+            0) slug=$(jq -r '.from' <<<"$parsed") ;;
+            1) login=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.user.login')
+               slug=$(node "$HOP_CLI" slug "$login") || slug="" ;;
+            *) echo "::error::the description could not be parsed (cli.ts parse exited $rc)"
+               exit "$rc" ;;
+          esac
+          if [ -z "$slug" ]; then
+            echo "::error::the pull request's author could not be resolved — the gate's messages would have no addressee"
+            exit 1
+          fi
+          echo "author=$slug"
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+
+      # HOP's `BLOCK` from `pr-validator`, written by the umbrella's `cli.ts comment` (HOP.md
+      # section 2): an automation that runs no model signs with `Harness:` and no `Model:`
+      # (`--no-model`, section 9). It names the head pr-check judged and every finding by the id of
+      # the rule it enforces.
       - name: Post the contract's BLOCK
         if: failure() && steps.contract.outputs.findings == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
           DESIGN_SHA: ${{ steps.design-ref.outputs.design_sha }}
-        with:
-          script: |
-            const fs = require('fs');
-            const r = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/contract.json`, 'utf8'));
-            const header = [
-              '## BLOCK', '',
-              'From: pr-validator',
-              ...(r.author ? [`To: ${r.author}`] : []),
-              `Head: ${r.head}`,
-              'Harness: node scripts/gh/cli.ts pr-check',
-              `Session: ${process.env.GITHUB_RUN_ID}`,
-              'Confidence: analysed on a live system',
-            ];
-            const body = [
-              ...header, '',
-              'The description breaks the contract: these facts are decided without reading for meaning, so no model was called.',
-              '', '### Blocks', '',
-              ...r.findings.map((f, i) => `${i + 1}. **${f.id} — ${f.what}**`),
-              '',
-              `Decided by \`node scripts/gh/cli.ts pr-check ${r.item}\` from the umbrella at \`main\` (${process.env.DESIGN_SHA}); the author runs the same command for the same list.`,
-            ].join('\n');
-            await github.rest.issues.createComment({ ...context.repo, issue_number: Number(process.env.PR_NUMBER), body });
+          AUTHOR: ${{ steps.author.outputs.slug }}
+        run: |
+          c="$RUNNER_TEMP/contract.json"
+          {
+            echo 'The description breaks the contract: these facts are decided without reading for meaning, so no model was called.'
+            echo
+            echo '### Blocks'
+            echo
+            jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
+            echo
+            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${DESIGN_SHA}); the author runs the same command for the same list."
+          } > "$RUNNER_TEMP/contract-block.md"
+          node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
+            --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
+            --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
+
+      # THE THREADS the engine reads, named by the umbrella's one parser: the issue the `PR`
+      # description implements, and the ids of this gate's own notices (its `RCA` and `ASK` from
+      # `pr-validator`), which carry no review finding and stay out of the engine's context.
+      - name: Name the threads the engine reads
+        id: threads
+        if: steps.ensure-charly.outputs.engine_unresolved != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          rc=0
+          parsed=$(node "$HOP_CLI" parse --as description --file "$RUNNER_TEMP/pr-body.md") || rc=$?
+          case "$rc" in
+            0) issues=$(jq -r '.implements | join(",")' <<<"$parsed") ;;
+            1) issues="" ;;
+            *) echo "::error::the description could not be parsed (cli.ts parse exited $rc)"; exit "$rc" ;;
+          esac
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | {id, body}' > "$RUNNER_TEMP/gate-comments.jsonl"
+          exclude=""
+          while IFS= read -r line; do
+            id=$(jq -r .id <<<"$line")
+            jq -r .body <<<"$line" > "$RUNNER_TEMP/gate-comment.md"
+            rc=0
+            msg=$(node "$HOP_CLI" parse --as comment --on pr --file "$RUNNER_TEMP/gate-comment.md") || rc=$?
+            case "$rc" in
+              0) if jq -e '.from == "pr-validator" and (.verb == "RCA" or .verb == "ASK")' <<<"$msg" > /dev/null; then exclude="${exclude:+$exclude,}$id"; fi ;;
+              1) ;;
+              *) echo "::error::a gate comment could not be parsed (cli.ts parse exited $rc)"; exit "$rc" ;;
+            esac
+          done < "$RUNNER_TEMP/gate-comments.jsonl"
+          echo "issues=$issues exclude=$exclude"
+          echo "issues=$issues" >> "$GITHUB_OUTPUT"
+          echo "exclude=$exclude" >> "$GITHUB_OUTPUT"
 
       - name: Run the review engine (assemble context, verdict)
         id: review
@@ -980,7 +1040,12 @@ jobs:
           # engine's getenvAny resolves an empty forward to "", so `|| ''` means
           # "no override", never "empty set".
           AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
-          AI_REVIEW_POST_COMMENT: ${{ vars.AI_REVIEW_POST_COMMENT || '' }}
+          # The gate posts the verdict itself (`Post the verdict`, through the umbrella's
+          # `cli.ts comment`), so the engine posts nothing.
+          AI_REVIEW_POST_COMMENT: ''
+          # The threads the engine reads, named by `Name the threads the engine reads`.
+          AI_REVIEW_ISSUES: ${{ steps.threads.outputs.issues }}
+          AI_REVIEW_EXCLUDE_COMMENTS: ${{ steps.threads.outputs.exclude }}
           # The GENERATION bounds (owned by the engine). An empty MAX_TOKENS is the
           # engine default (262144). An empty REASONING_EFFORT is NOT, on the
           # engine: it sends no reasoning_effort at all — which is why the
@@ -1224,30 +1289,6 @@ jobs:
             fi
           fi
 
-      # THE AUTHOR the gate's own messages address. The engine's verdict is addressed `To:` the
-      # author it derived from the description, and it writes that slug as its `author` output;
-      # a run where the engine did not run addresses the opening account, as a slug. One step
-      # resolves it, so every notice this workflow writes addresses the same author.
-      - name: Resolve the author the gate addresses
-        id: author
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr-number }}
-          ENGINE_AUTHOR: ${{ steps.review.outputs.author }}
-        run: |
-          slug="${ENGINE_AUTHOR:-}"
-          if [ -z "$slug" ]; then
-            login=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.user.login')
-            slug=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
-          fi
-          if [ -z "$slug" ]; then
-            echo "::error::the pull request's author could not be resolved — the gate's messages would have no addressee"
-            exit 1
-          fi
-          echo "author=$slug"
-          echo "slug=$slug" >> "$GITHUB_OUTPUT"
-
       # Second fail-closed layer (T3/T4): even if a verdict survived in
       # review.txt, a non-zero review exit may only yield BLOCK — anything else
       # this step finds is classified INCONCLUSIVE, never PASS.
@@ -1312,6 +1353,34 @@ jobs:
           fi
           echo "verdict=$distinct" >> "$GITHUB_OUTPUT"
 
+      # HOP's `PASS` or `BLOCK` from `pr-validator` on the head the run judged, written by the
+      # umbrella's `cli.ts comment`: the review is its body without its `Verdict:` line (the verb
+      # line names the verdict), signed with the model the review ran on. It is posted before
+      # the auto-close count, which counts it.
+      - name: Post the verdict
+        if: steps.parse.outputs.verdict == 'PASS' || steps.parse.outputs.verdict == 'BLOCK'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          VERDICT: ${{ steps.parse.outputs.verdict }}
+          AUTHOR: ${{ steps.author.outputs.slug }}
+          REVIEWED_HEAD: ${{ steps.pr.outputs.head_sha }}
+          PROVIDER: ${{ inputs.ai_review_provider || vars.AI_REVIEW_PROVIDER }}
+          MODEL: ${{ inputs.ai_review_model || vars.AI_REVIEW_MODEL }}
+        run: |
+          if [ -z "$PROVIDER" ] || [ -z "$MODEL" ]; then
+            echo "::error::the gate cannot name the model the verdict ran on: AI_REVIEW_PROVIDER and AI_REVIEW_MODEL must both be set"
+            exit 1
+          fi
+          {
+            sed -E '/^Verdict: (BLOCK|PASS)[[:space:]]*$/d' "$RUNNER_TEMP/review.txt"
+            echo
+            echo "[View action run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          } > "$RUNNER_TEMP/verdict.md"
+          node "$HOP_CLI" comment "$VERDICT" "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$REVIEWED_HEAD" \
+            --body-file "$RUNNER_TEMP/verdict.md" --agent pr-validator --harness "charly review" \
+            --session "$GITHUB_RUN_ID" --model "$PROVIDER $MODEL" --confidence "documentation reviewed"
+
       # AUTO-CLOSE — restore the COUNT-based thread terminator (opencharly/.github#170).
       # TWO numbers bound the loop:
       #   * `AI_REVIEW_AUTO_CLOSE_AFTER` (default 5) — the thread's `BLOCK` comments PLUS
@@ -1371,22 +1440,21 @@ jobs:
               ...context.repo, issue_number, per_page: 100,
             });
             const gate = comments.filter(c => c.user.login === 'github-actions[bot]');
-            // A gate comment's class: HOP's `## BLOCK` or `## RCA` from `pr-validator`. Any
-            // other comment, the gate's `## ASK` notices included, counts as neither.
+            // A gate comment's class, read by the umbrella's one parser (`cli.ts parse`, which exits
+            // 1 for a comment that is not a HOP message): HOP's `BLOCK` or `RCA` from
+            // `pr-validator`. Any other comment, the gate's `ASK` notices included, counts as neither.
+            const { execFileSync } = require('child_process');
             const hopOf = (b) => {
-              const lines = String(b ?? '').replace(/^\s+/, '').split('\n').map(l => l.trimEnd());
-              const at = lines.findIndex((l, i) => i > 0 && l !== '');
-              const fields = {};
-              for (const l of at < 0 ? [] : lines.slice(at)) {
-                if (l === '') break;
-                const m = /^(From): (.+)$/.exec(l);
-                if (m && !(m[1] in fields)) fields[m[1]] = m[2].trim();
+              try {
+                return JSON.parse(execFileSync('node', [process.env.HOP_CLI, 'parse', '--as', 'comment', '--on', 'pr'], { input: String(b ?? ''), encoding: 'utf8' }));
+              } catch (e) {
+                if (e.status === 1) return null;
+                throw e;
               }
-              return fields.From === 'pr-validator' ? { verb: lines[0].replace(/^## /, '') } : null;
             };
             const classOf = (b) => {
               const hop = hopOf(b);
-              if (!hop) return '';
+              if (!hop || hop.from !== 'pr-validator') return '';
               return hop.verb === 'BLOCK' ? 'BLOCK' : hop.verb === 'RCA' ? 'INCONCLUSIVE' : '';
             };
             const bodies = gate.map(c => c.body ?? '');
@@ -1409,14 +1477,10 @@ jobs:
             // Addressed to the author the `Resolve the author the gate addresses` step names.
             const to = process.env.AUTHOR;
             if (!to) throw new Error('no author to address — the author step did not run');
+            // HOP's `ASK` from `pr-validator`, written by the umbrella's `cli.ts build` (HOP.md
+            // section 2); an automation that runs no model signs with `Harness:` and no `Model:`
+            // (`--no-model`).
             const body = [
-              '## ASK',
-              '',
-              'From: pr-validator',
-              `To: ${to}`,
-              'Harness: GitHub Actions',
-              `Session: ${process.env.GITHUB_RUN_ID}`,
-              '',
               `**Auto-closed:** ${counted} counting verdict(s) on this thread — open a clean PR from scratch.`,
               '',
               `**Closed after** ${bound}.`,
@@ -1427,7 +1491,12 @@ jobs:
               '',
               'This is a policy action, not a code finding; the validator verdict on this run stands. Answer with an `ANSWER` that names the successor pull request.',
             ].join('\n');
-            await github.rest.issues.createComment({ ...context.repo, issue_number, body });
+            const file = `${process.env.RUNNER_TEMP}/auto-close-ask.md`;
+            require('fs').writeFileSync(file, body);
+            const ask = execFileSync('node', [process.env.HOP_CLI, 'build', 'ASK', '--to', to, '--body-file', file,
+              '--agent', 'pr-validator', '--harness', 'GitHub Actions', '--session', String(process.env.GITHUB_RUN_ID),
+              '--confidence', 'analysed on a live system', '--no-model'], { encoding: 'utf8' });
+            await github.rest.issues.createComment({ ...context.repo, issue_number, body: ask });
             const { data: closed } = await github.rest.pulls.update({
               ...context.repo, pull_number: issue_number, state: 'closed',
             });
@@ -1650,15 +1719,9 @@ jobs:
             thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
           fi
           # The notice is HOP's `RCA` from `pr-validator` (the umbrella's HOP.md): no verdict was
-          # produced, and the body is the analysis. Its header names the head the run judged.
+          # produced, and the body is the analysis. `Post INCONCLUSIVE evidence` writes it, naming the
+          # head the run judged, through the umbrella's `cli.ts comment`.
           {
-            echo '## RCA'
-            echo
-            echo 'From: pr-validator'
-            if [ -n "${REVIEWED_HEAD:-}" ]; then echo "Head: $REVIEWED_HEAD"; fi
-            echo 'Harness: GitHub Actions'
-            echo "Session: $GITHUB_RUN_ID"
-            echo
             echo '**validator INCONCLUSIVE** — no review verdict was produced (not a BLOCK; no code finding)'
             echo
             echo 'The gate could **not** obtain a review verdict on this run, so it produced **no code finding**. This is **not a BLOCK** and the PR is **not** being rejected — but the required check stays **RED on purpose**: unreviewed code must never merge.'
@@ -1707,17 +1770,16 @@ jobs:
 
       - name: Post INCONCLUSIVE evidence
         if: always() && steps.parse.outputs.verdict == 'INCONCLUSIVE'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
-        with:
-          script: |
-            const fs = require('fs');
-            await github.rest.issues.createComment({
-              ...context.repo,
-              issue_number: Number(process.env.PR_NUMBER),
-              body: fs.readFileSync(`${process.env.RUNNER_TEMP}/inconclusive-comment.md`, 'utf8'),
-            });
+          REVIEWED_HEAD: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          head=()
+          if [[ "${REVIEWED_HEAD:-}" =~ ^[0-9a-f]{40}$ ]]; then head=(--head "$REVIEWED_HEAD"); fi
+          node "$HOP_CLI" comment RCA "${GITHUB_REPOSITORY}#${PR_NUMBER}" "${head[@]}" \
+            --body-file "$RUNNER_TEMP/inconclusive-comment.md" --agent pr-validator --harness "GitHub Actions" \
+            --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
 
       - name: Gate (ambiguous)
         if: steps.parse.outputs.verdict != 'PASS' && steps.parse.outputs.verdict != 'BLOCK' && steps.parse.outputs.verdict != 'INCONCLUSIVE'
@@ -2146,6 +2208,10 @@ jobs:
     if: needs.validate.outputs.verdict == 'PASS' && needs.lint.result == 'success'
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 75
+    # The umbrella's HOP tools, the ONE writer of a HOP message, cloned at `main` by the step
+    # before the report that needs them.
+    env:
+      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     steps:
       - name: "Head check-runs (wait for the head to settle, then REPORT any check that did not pass)"
         id: head-checks
@@ -2501,6 +2567,21 @@ jobs:
       # forever), but it also means the check run can no longer be the alarm. This comment is.
       # It updates ONE marker comment instead of appending a new one per attempt, so a retried
       # job does not spam the PR, and it names the class and the remedy the annotations carry.
+      - name: Set up Node (the report is written by the umbrella's HOP tools)
+        if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
+        with:
+          node-version: '26'
+
+      - name: Fetch the umbrella's HOP tools
+        if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')
+        run: |
+          rm -rf design-src
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+            --branch main https://github.com/opencharly/opencharly.git design-src
+          git -C design-src checkout -q HEAD -- scripts/gh
+          test -s "$HOP_CLI"
+
       - name: Report an unarmed head
         if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
@@ -2530,16 +2611,9 @@ jobs:
               ? '`Enable auto-merge` failed — see that step\'s log.'
               : 'this head was not armed — see the `arm` job log.');
             const keeperToo = cls === '0' || (!remedies[cls] && process.env.ENABLE_OUTCOME === 'failure');
-            const body = [
-              '## ASK',
-              '',
-              'From: pr-validator',
-              `To: ${process.env.AUTHOR}`,
-              ...(keeperToo ? ['To: keeper'] : []),
-              ...(/^[0-9a-f]{40}$/.test(head) ? [`Head: ${head}`] : []),
-              'Harness: GitHub Actions',
-              `Session: ${process.env.GITHUB_RUN_ID}`,
-              '',
+            // The message is written by the umbrella's `cli.ts build` (HOP.md section 2): an
+            // automation that runs no model signs with `Harness:` and no `Model:` (`--no-model`).
+            const text = [
               `**Auto-merge was NOT armed** for head \`${head}\`.`,
               '',
               `Class: \`${cls || 'n/a'}\` — ${why}`,
@@ -2550,6 +2624,13 @@ jobs:
               '',
               marker,
             ].join('\n');
+            const file = `${process.env.RUNNER_TEMP}/unarmed-ask.md`;
+            require('fs').writeFileSync(file, text);
+            const to = [process.env.AUTHOR, ...(keeperToo ? ['keeper'] : [])].flatMap((t) => ['--to', t]);
+            const sha = /^[0-9a-f]{40}$/.test(head) ? ['--head', head] : [];
+            const body = require('child_process').execFileSync('node', [process.env.HOP_CLI, 'build', 'ASK', ...to, ...sha, '--body-file', file,
+              '--agent', 'pr-validator', '--harness', 'GitHub Actions', '--session', String(process.env.GITHUB_RUN_ID),
+              '--confidence', 'analysed on a live system', '--no-model'], { encoding: 'utf8' });
             const { owner, repo } = context.repo;
             const issue_number = Number(process.env.PR_NUMBER);
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });

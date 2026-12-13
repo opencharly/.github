@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# labels-test.sh — offline coverage for scripts/labels.sh with a mock `gh` on PATH.
+# labels-test.sh — coverage for scripts/labels.sh with a mock `gh` on PATH.
 # The RED arms are the point: a taxonomy tool that cannot fail is not a tool.
+# The form rewrite writes an `ISSUE` message with the umbrella's HOP tools (`scripts/gh/cli.ts`),
+# from a fresh clone of the umbrella's `main` — the command the audit workflow runs — or from
+# `HOP_CLI` when it names a checkout already on disk.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="$(mktemp -d)"
 export STATE
 trap 'rm -rf "$STATE"' EXIT
+
+if [ -z "${HOP_CLI:-}" ]; then
+  git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+    --branch main https://github.com/opencharly/opencharly.git "$STATE/design-src"
+  git -C "$STATE/design-src" checkout -q HEAD -- scripts/gh
+  HOP_CLI="$STATE/design-src/scripts/gh/cli.ts"
+fi
+export HOP_CLI GH_STATE_DIR="$STATE/hop-state"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -83,7 +94,7 @@ case "$cmd" in
           [[ -f "$S/retired_axis" ]] && printf '%s\n' '{"number":14,"title":"retired axis value","body":"### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n","labels":["category:runtime","type:design","basis:behavior"]}'
           [[ -f "$S/multi_requires" ]] && printf '%s\n' '{"number":17,"title":"two requires","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior"]}'
           [[ -f "$S/multi_requires_set" ]] && printf '%s\n' '{"number":18,"title":"requires already set","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior","requires:gpu-nvidia","requires:kvm"]}'
-          [[ -f "$S/form_body_19" ]] && jq -cn --arg b "$(cat "$S/form_body_19")" --argjson l "$(cat "$S/form_labels_19" 2>/dev/null || echo '[]')" '{number:19,title:"whole form",body:$b,labels:$l}'
+          [[ -f "$S/form_body_19" ]] && jq -cn --arg b "$(cat "$S/form_body_19")" --argjson l "$(cat "$S/form_labels_19" 2>/dev/null || echo '[]')" '{number:19,title:"whole form",body:$b,user:"Some_Filer",labels:$l}'
         fi ;;
       repos/opencharly/repo1/pulls*)
         if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
@@ -593,11 +604,12 @@ LABELS_REPOS=repo1 capture sync --dry-run
 ! grep -q 'repo2' <<<"$OUT" || fail "LABELS_REPOS must exclude an unlisted repo: $OUT"
 echo "ok   LABELS_REPOS scopes the run to the named repos"
 
-# 15. audit --apply turns a form-filed body into HOP's issue template once its label answers
-# are labels: every axis's answer leaves, HOP's four headings become `## `, an empty section
-# and an untouched prefill line leave, headings inside a ``` fence survive, and HOP's footer
-# is appended once; a second run with the labels present does not PATCH again; a read-only
-# audit and an invalid answer never rewrite.
+# 15. audit --apply turns a form-filed body into an `ISSUE` message in HOP's issue template
+# once its label answers are labels, written by the umbrella's `cli.ts build` from the filer's
+# slug: every axis's answer leaves, HOP's four headings become `## `, an empty section and an
+# untouched prefill line leave, headings inside a ``` fence survive, and HOP's notice is
+# appended once; a second run with the labels present does not PATCH again; a read-only audit
+# and an invalid answer never rewrite.
 cat > "$STATE/form_body_19" <<'BODY'
 ### Problem statement
 
@@ -670,6 +682,8 @@ grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=basis
 grep -q 'labels\[\]=hive:charly' "$STATE/calls" || fail "the form's hive must be applied: $STATE/calls"
 grep -q 'labels\[\]=origin:session' "$STATE/calls" || fail "the form's origin must be applied: $STATE/calls"
 [[ -f "$STATE/patched" ]] || fail "a form-filed body must be rewritten into HOP's template"
+[[ "$(head -n 3 "$STATE/patched_body" | tr '\n' '|')" == "## ISSUE||From: some-filer|" ]] || fail "the body must open as an ISSUE message from the filer's slug: $(head -n 3 "$STATE/patched_body")"
+node "$HOP_CLI" parse --as description --file "$STATE/patched_body" >/dev/null || fail "the rewritten body must parse as an ISSUE message"
 grep -qx '## Problem statement' "$STATE/patched_body" || fail "the problem statement heading must become HOP's: $(cat "$STATE/patched_body")"
 grep -qx '## Spike' "$STATE/patched_body" || fail "a filled spike section must become HOP's ## Spike"
 ! grep -qE '^## (Root cause analysis|Remedies)$' "$STATE/patched_body" || fail "a section left as _No response_ must leave the body"
@@ -683,9 +697,9 @@ for h in Type Basis Requires Hive Rule Design Origin; do
   ! grep -qx "### $h" "$STATE/patched_body" || fail "the $h answer must leave the body"
 done
 ! grep -qxE 'category:runtime|hive:charly|origin:session' "$STATE/patched_body" || fail "an applied answer must leave the body"
-[[ "$(grep -cxF 'All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).' "$STATE/patched_body")" -eq 1 ]] || fail "HOP's footer line must be appended once"
-[[ "$(tail -n 3 "$STATE/patched_body" | head -n 1)" == "---" ]] || fail "the footer must follow a --- rule: $(tail -n 3 "$STATE/patched_body")"
-echo "ok   audit --apply rewrites a form-filed body into HOP's template; fenced headings survive and the footer is appended once"
+[[ "$(grep -cxF 'All comments on this issue should use [HOP](https://github.com/opencharly/opencharly/blob/main/HOP.md).' "$STATE/patched_body")" -eq 1 ]] || fail "HOP's notice must be appended once"
+[[ "$(tail -n 3 "$STATE/patched_body" | head -n 1)" == "---" ]] || fail "the notice must follow a --- rule: $(tail -n 3 "$STATE/patched_body")"
+echo "ok   audit --apply rewrites a form-filed body into an ISSUE message in HOP's template; fenced headings survive and the notice is appended once"
 
 cp "$STATE/patched_body" "$STATE/form_body_19"
 printf '%s\n' '["category:runtime","type:fix","basis:behavior","requires:kvm"]' > "$STATE/form_labels_19"
