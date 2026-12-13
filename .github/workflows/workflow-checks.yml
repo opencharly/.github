@@ -171,6 +171,10 @@ jobs:
       # fixtures, proving both trip paths and both clean paths.
       - name: Run the design-reference guard test (offline, extracted guard text)
         run: bash scripts/context-guard_test.sh
+      # A gate step whose own command fails must fail: a linter or a `find` behind a pipe, the
+      # discard of an untrusted verdict, the release-cache prune.
+      - name: Run the gate fail-hard test (extracted step text under the workflow's shell)
+        run: bash scripts/gate-fail-hard_test.sh
       # The engine-pin ASSET PROBE lives INSIDE the reusable workflow too: it decides
       # whether the pinned release's binary is actually FETCHABLE before a review is
       # attempted, and it names the class when it is not (opencharly/.github#285). Its

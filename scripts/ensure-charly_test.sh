@@ -155,7 +155,7 @@ run_step() { # run_step <name> <script> <plugins-mode> <installed?> [override] [
     export CHARLY_RELEASE_CACHE="$d/cache" INSTALLED_LOG="$d/installed.log" STUB_CHARLY_VERSION="${tag#v}"
     export CURL_LOG="$d/curl.log" FIXTURES="$STATE" PLG_MODE="$plg"
     export LATEST_TAG="$latest" LATEST_MODE="$latest_mode" TAGS_MODE="${TAGS_MODE:-ok}" BIN_MODE="${BIN_MODE:-ok}"
-    bash -e "$script" > "$d/step.log" 2>&1
+    bash -eo pipefail "$script" > "$d/step.log" 2>&1
   )
 }
 
