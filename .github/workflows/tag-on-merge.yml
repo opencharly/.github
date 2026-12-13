@@ -5,7 +5,9 @@
 # squash_merge_commit_message is PR_BODY (scripts/org-ruleset.sh), so the
 # commit the tag names carries the PR title and body. Nothing is written to main.
 #
-# Triggered by pull_request:closed (merged) or scheduled sweep.
+# Runs on the caller's `push` to its default branch: every merge starts one, and a merge-queue
+# batch starts one for all of its merges, which the sweep tags together. A call on any other
+# event skips the job.
 name: tag-on-merge
 
 on:
@@ -20,6 +22,13 @@ on:
 
 jobs:
   tag:
+    if: github.event_name == 'push'
+    # One tagging run per repository at a time: two runs would race the same tag writes, and
+    # each one asserts the whole window. The group's name is this job's alone: a caller that
+    # holds the same group would deadlock the run.
+    concurrency:
+      group: tag-on-merge-run-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly' }}
     # The job's ceiling: a run measured 76 s at most (6 runs on opencharly/opencharly); a
     # hung API call must not hold a runner for the 6 h default (opencharly/.github#338).
@@ -161,15 +170,6 @@ jobs:
                   core.info(`Tagged module ${moduleTag} at ${pr.merge_commit_sha} (PR #${pr.number})`);
                 }
               }
-            }
-
-            // Single-PR mode: triggered by pull_request:closed
-            if (context.eventName === 'pull_request' && context.payload.pull_request) {
-              const pr = context.payload.pull_request;
-              if (pr.merged) {
-                await processMergedPr(pr);
-              }
-              return;
             }
 
             // Sweep mode: scan recently merged PRs. The window is the job's ONE
