@@ -2,7 +2,7 @@
   ".github/workflows/clawsweeper-review.yml": 1,
   ".github/workflows/image-build.yml": 1,
   ".github/workflows/org-wide-pr-validator-required.yml": 3,
-  ".github/workflows/pr-validator.yml": 23,
+  ".github/workflows/pr-validator.yml": 22,
   "scripts/arm-enable_test.sh": 1,
   "scripts/backfill-missing-tags_test.sh": 1,
   "scripts/bootstrap-repo-main.sh": 1,
