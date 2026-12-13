@@ -97,13 +97,18 @@ printf '<html><body><h1>504 Gateway Time-out</h1>\nThe server didn%st respond in
 # A 200 that is NOT the asset: the case a status-only detector cannot catch.
 printf '<html><body>an interception page served with 200</body></html>\n' > "$FX/html200.html"
 : > "$FX/empty"
-printf '{"tag_name":"%s","draft":false,"prerelease":false}\n' "v2099.001.0001" > "$FX/release-published.json"
-printf '{"tag_name":"%s","draft":true,"prerelease":false}\n' "v2099.001.0001" > "$FX/release-draft.json"
+# The release API's answer carries each asset's sha256 digest, as GitHub publishes it: the
+# step runs only bytes that match it, so a published release names the fixtures' digests.
+digest() { printf 'sha256:%s' "$(sha256sum "$1" | cut -d' ' -f1)"; }
+assets="[{\"name\":\"charly-linux-amd64\",\"digest\":\"$(digest "$FX/elf")\"},{\"name\":\"charly-plugins-linux-amd64.tar.gz\",\"digest\":\"$(digest "$FX/plugins.tar.gz")\"}]"
+printf '{"tag_name":"%s","draft":false,"prerelease":false,"assets":%s}\n' "v2099.001.0001" "$assets" > "$FX/release-published.json"
+printf '{"tag_name":"%s","draft":true,"prerelease":false,"assets":%s}\n' "v2099.001.0001" "$assets" > "$FX/release-draft.json"
 
 # ---- the curl stub ----------------------------------------------------------------
 # It answers the three URLs the step uses, from the CASE_* variables the case sets, and
-# mimics the two option shapes the step passes: `-sSL -o <dest> -w <fmt> <url>` for an
-# asset, and `-s -o <dest> -w <fmt> -H <header> <url>` for the release/tag API.
+# mimics the option shapes the step passes: `-sSL -o <dest> -w <fmt> <url>` for an asset,
+# `-s -o <dest> -w <fmt> -H <header> <url>` for the release/tag API, and `-sS -H <header>
+# <url>` with no `-o` for the digest lookup, whose body curl writes to stdout.
 mkdir -p "$STATE/bin"
 cat > "$STATE/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -130,7 +135,8 @@ case "$url" in
   */git/ref/tags/*)  code="$CASE_TAG_CODE"; src="$CASE_STATE/fx/empty" ;;
   *)                 code=404; src="$CASE_STATE/fx/empty" ;;
 esac
-if [[ -n "$dest" && "$dest" != "/dev/null" ]]; then cp "$src" "$dest" 2>/dev/null || :; fi
+if [[ -z "$dest" ]]; then cat "$src"; exit 0; fi
+if [[ "$dest" != "/dev/null" ]]; then cp "$src" "$dest"; fi
 printf '%s' "${fmt//\%\{http_code\}/$code}"
 STUB
 chmod +x "$STATE/bin/curl"
@@ -197,7 +203,7 @@ refute() {  # refute <file> <literal> <what>
 
 # ---- case 1: both assets are what they claim -> the engine is installed ------------
 rc="$(CASE_BIN_HTTP=200 CASE_BIN_BODY=elf CASE_PLG_HTTP=200 CASE_PLG_BODY=plugins.tar.gz \
-      CASE_REL_CODE=404 CASE_TAG_CODE=404 CASE_REL_BODY=empty run_ensure case1)"
+      CASE_REL_CODE=200 CASE_REL_BODY=release-published.json CASE_TAG_CODE=200 run_ensure case1)"
 [[ "$rc" -eq 0 ]] || { cat "$STATE/case1.log"; fail "a good asset pair did not pass the probe (exit $rc)"; }
 refute "$STATE/case1.out" 'engine_unresolved=true' "a good asset pair was reported as an unobtainable engine"
 refute "$STATE/case1.log" '::error::' "a good asset pair emitted an error"
@@ -233,6 +239,10 @@ rc="$(CASE_BIN_HTTP=200 CASE_BIN_BODY=html200.html CASE_PLG_HTTP=200 CASE_PLG_BO
 expect "$STATE/case3.out" 'engine_unresolved=true' \
   "a 200 response carrying an HTML page was accepted as the engine — only a status check is not a check"
 expect "$STATE/case3.out" 'asset_state=wrong-body' "a 200 with the wrong body was not classified as wrong-body"
+# The digest refuses these bytes too; the magic check is what NAMES them, so the posted
+# class tells the reader the body is an HTML page rather than a digest mismatch.
+expect "$STATE/case3.out" 'asset_form=an HTML page, not the asset' \
+  "a 200 HTML body was not named as an HTML page — only a status check is not a check"
 
 # ---- case 4: the published release does not serve the asset (4xx) -----------------
 rc="$(CASE_BIN_HTTP=404 CASE_BIN_BODY=empty CASE_PLG_HTTP=404 CASE_PLG_BODY=empty \
@@ -255,6 +265,9 @@ expect "$STATE/case6.out" 'asset_state=endpoint-failed' "a tarball 504 was not c
 expect "$STATE/case6.out" 'asset_url=' "the failing asset's URL is missing"
 grep -q -- '/charly-plugins-linux-amd64.tar.gz$' "$STATE/case6.out" \
   || fail "the failing asset was not named as the plugins tarball"
+# The digest refuses the gateway page too; the tarball check is what NAMES it.
+expect "$STATE/case6.out" 'asset_form=an HTML page, not the asset' \
+  "the tarball's 504 gateway page was not named — the second asset is not measured"
 
 # ---- the GATE's class table: the comment an author actually reads ------------------
 run_gate case2 "$STATE/case2.out"
@@ -300,8 +313,9 @@ PY
   grep -q 'only a status check is not a check' "$CONTROLS/no-magic.log" \
     || { cat "$CONTROLS/no-magic.log"; fail "the no-magic control failed for the wrong reason"; }
 
-  # control 2: the tarball is no longer measured — a plugins asset that cannot be
-  # downloaded would then be discovered by `tar -xzf` instead of by the class.
+  # control 2: the tarball check removed — a plugins asset that cannot be downloaded is
+  # then refused by its digest alone, and the class does not name the body the download
+  # path served.
   python3 - "$WF" "$CONTROLS/no-tarball-check.yml" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -312,9 +326,9 @@ PY
   if bash "$0" --workflow "$CONTROLS/no-tarball-check.yml" --no-controls >"$CONTROLS/no-tarball.log" 2>&1; then
     fail "NEGATIVE CONTROL: not measuring the second asset must fail this coverage, but it passed"
   fi
-  # Without the tarball check the step aborts at `tar -xzf` instead of naming the
-  # class — the abort IS the failure this control must produce.
-  grep -q 'a tarball 504 aborted the step' "$CONTROLS/no-tarball.log" \
+  # Without the tarball check the digest still refuses the body, but the class names a
+  # digest mismatch instead of the gateway page — that IS the failure this control produces.
+  grep -q 'the second asset is not measured' "$CONTROLS/no-tarball.log" \
     || { cat "$CONTROLS/no-tarball.log"; fail "the no-tarball control failed for the wrong reason"; }
 
   # control 3: the gate's three-way table collapses back to one branch, so a dead tag
