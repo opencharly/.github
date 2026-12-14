@@ -231,6 +231,7 @@ jobs:
       go: ${{ steps.plan.outputs.go }}
       config: ${{ steps.plan.outputs.config }}
       task: ${{ steps.plan.outputs.task }}
+      submodules: ${{ steps.plan.outputs.submodules }}
     steps:
       - name: Resolve the head the checks judge
         id: pr
@@ -847,6 +848,8 @@ jobs:
   review:
     name: review
     needs: [static]
+    # A status function, so a check the plan skipped does not skip the review with it.
+    if: ${{ !cancelled() && needs.static.result == 'success' }}
     # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
     permissions:
       contents: read
@@ -2345,6 +2348,7 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.check_ref }}
       task: ${{ needs.plan.outputs.task == 'true' }}
+      submodules: ${{ needs.plan.outputs.submodules }}
 
   # EVERY DETERMINISTIC CHECK, judged once: each planned one succeeded and each unplanned one was
   # skipped, so a wrongly skipped check cannot reach the model.
@@ -2424,7 +2428,7 @@ jobs:
       issues: write
       checks: read
     needs: [validate]
-    if: needs.validate.outputs.verdict == 'PASS'
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.verdict == 'PASS' }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 75
     # The umbrella's HOP tools, the ONE writer of a HOP message, cloned at `main` by the step

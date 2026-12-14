@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
         with:
-          go-version-file: .github/selftest/linkfail/go.mod
+          go-version-file: .github/testdata/selftest/linkfail/go.mod
           cache: false
       - name: a fork pull request is kept off the fleet
         run: |
@@ -129,9 +129,25 @@ jobs:
             --name go-test-durations--github-selftest-go --dir "$RUNNER_TEMP/uploaded"
           cat "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
           grep -qF 'TestSelftest' "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
+      - name: a repository's go.work cannot decide a module's checks
+        run: |
+          gowork="$(python3 -c 'import yaml; print(yaml.safe_load(open(".github/workflows/plugin-go.yml"))["jobs"]["go"]["env"]["GOWORK"])')"
+          fx="$RUNNER_TEMP/workfix"
+          rm -rf "$fx"
+          mkdir -p "$fx/listed" "$fx/tool"
+          printf 'module example.com/listed\n\ngo 1.25\n' >"$fx/listed/go.mod"
+          printf 'module example.com/unlisted\n\ngo 1.25\n' >"$fx/tool/go.mod"
+          printf 'package main\n\nfunc main() {}\n' >"$fx/tool/main.go"
+          printf 'go 1.25\n\nuse ./listed\n' >"$fx/go.work"
+          cd "$fx/tool"
+          if go vet ./...; then
+            echo "the fixture no longer shows the fault: go accepted a module go.work does not list" >&2
+            exit 1
+          fi
+          GOWORK="$gowork" go vet ./...
       - name: a link-only failure is caught by go build
         run: |
-          cd .github/selftest/linkfail
+          cd .github/testdata/selftest/linkfail
           gofmt -l . | (! grep .)
           go vet ./...
           go test ./...
@@ -141,7 +157,7 @@ jobs:
           fi
       - name: a stale cached PASS is caught by -count=1
         run: |
-          cd .github/selftest/cache
+          cd .github/testdata/selftest/cache
           go test ./... >/dev/null
           echo bad > ../cache-input.txt
           go test ./... >/dev/null || { echo "the second run was not served from the test cache" >&2; exit 1; }

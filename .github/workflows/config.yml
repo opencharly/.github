@@ -13,6 +13,10 @@ on:
         description: charly.yml declares a `ci` task.
         type: boolean
         default: false
+      submodules:
+        description: The submodules charly.yml names by a local path, space separated.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +29,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           ref: ${{ inputs.ref }}
+
+      # charly.yml may name a submodule by its local path; validation reads those, and only those.
+      - name: Fetch the named submodules
+        if: inputs.submodules != ''
+        env:
+          SUBMODULES: ${{ inputs.submodules }}
+        run: |
+          set -euo pipefail
+          read -r -a paths <<<"$SUBMODULES"
+          git submodule update --init --depth 1 -- "${paths[@]}"
 
       - name: Install the charly release, digest-verified
         env:
