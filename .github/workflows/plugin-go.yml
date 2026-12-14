@@ -18,6 +18,10 @@ on:
         description: Module directory the gate runs in, relative to the repo root.
         type: string
         default: "."
+      ref:
+        description: The commit to check; empty is the event's own ref.
+        type: string
+        default: ""
       run-race:
         description: Run the unit tests under the race detector as well.
         type: boolean
@@ -41,6 +45,8 @@ jobs:
       GOPROXY: https://proxy.golang.org|direct
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
         with:

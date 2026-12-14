@@ -151,6 +151,8 @@ jobs:
           cache: false
       - name: "Run the retired-sweep arm test (network: the pinned contract is cloned; the step text is extracted)"
         run: bash scripts/retired-sweep-arm_test.sh
+      - name: every class plans its checks, and an unknown repository fails
+        run: bash scripts/ci-plan_test.sh
       # The org-rulebook assert lives INSIDE the reusable workflow too, so its
       # coverage extracts the shipped step's text and runs THAT, the same way.
       # This one is genuinely offline: the step reads the prompt it is HANDED, and

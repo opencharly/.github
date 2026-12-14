@@ -3,17 +3,20 @@
 # THE JOBS, and their order is the design: every deterministic check first, in parallel, then
 # the model, then the one required context (D-CODE-6).
 #
-#   sweep, contract, lint — the DETERMINISTIC jobs. None needs another, so they run at once.
-#     `sweep` reads the tree for withdrawn identifiers; `contract` decides the pull request's
-#     facts with `pr-check` and posts its BLOCK; `lint` runs the repo's declared golangci-lint.
+#   plan, sweep, contract, lint, go, config — the DETERMINISTIC jobs, in parallel once `plan`
+#     has read the repository's class from ci/classes.yml. `sweep` reads the tree for withdrawn
+#     identifiers; `contract` decides the pull request's facts with `pr-check` and posts its
+#     BLOCK; `lint` runs the repository's declared golangci-lint; `go` and `config` run only
+#     where the class plans them.
 #
-#   review — the MODEL. It needs all three: a failed, cancelled or skipped one leaves it
-#     skipped, so no model reads a change that a script refuses.
+#   static — every planned check succeeded and no unplanned one ran.
+#
+#   review — the MODEL. It needs `static`, so no model reads a change that a script refuses.
 #
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
-#     to the merge gate as a SUCCESS, and it fails unless every job above succeeded. A BLOCK,
-#     an ambiguous parse or an INCONCLUSIVE fails `review`, and so fails it.
+#     to the merge gate as a SUCCESS, and it fails unless `static` and `review` succeeded. A
+#     BLOCK, an ambiguous parse or an INCONCLUSIVE fails `review`, and so fails it.
 #
 #   arm — AUTO-MERGE, and the price of it. NOT a required check. Runs only when the verdict is
 #     PASS and `validate` succeeded, then gate B: it waits for EVERY check on the head — INCLUDING
@@ -210,10 +213,60 @@ defaults:
 
 jobs:
   # ===========================================================================
-  # THE DETERMINISTIC JOBS — `sweep`, `contract` and `lint`. They need nothing from one another
-  # and run in parallel; `review` needs all of them, and `validate`, the required context, fails
-  # unless all of them and `review` succeeded (D-CODE-6).
+  # THE DETERMINISTIC JOBS. They run in parallel; `static` judges them and `review` needs
+  # `static` (D-CODE-6).
   # ===========================================================================
+  # THE CLASS PLAN — which checks this repository runs, from ci/classes.yml on opencharly/.github
+  # `main`, never from the pull request.
+  plan:
+    name: plan
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      check_ref: ${{ steps.pr.outputs.check_ref }}
+      go: ${{ steps.plan.outputs.go }}
+      config: ${{ steps.plan.outputs.config }}
+      task: ${{ steps.plan.outputs.task }}
+    steps:
+      - name: Resolve the head the checks judge
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)
+          echo "head_sha=$head" >> "$GITHUB_OUTPUT"
+          # A manual dispatch runs on the default branch, so it names the head; a pull request
+          # and a merge group check the event's own commit.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          repository: opencharly/.github
+          ref: main
+          path: org-ci
+          sparse-checkout: ci
+          persist-credentials: false
+      - name: Plan the checks of this repository's class
+        id: plan
+        env:
+          FORK: ${{ github.event.repository.fork }}
+        run: |
+          set -euo pipefail
+          fork=""
+          [ "$FORK" = true ] && fork=--fork
+          python3 -I org-ci/ci/plan.py --classes org-ci/ci/classes.yml --tree repo \
+            --repo "${GITHUB_REPOSITORY#*/}" $fork | tee -a "$GITHUB_OUTPUT"
+
   sweep:
     name: sweep
     # Reads the pull request (its head) and the tree; writes nothing. The pulls read needs
@@ -245,9 +298,9 @@ jobs:
       # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.
       #
       # WHY IT IS A JOB OF ITS OWN. It is deterministic and needs nothing from the other checks,
-      # so it runs beside them. `review` needs it, and `validate`, the required context, needs
-      # it and fails unless it succeeded, so its failure stops the merge and no model reads a
-      # tree that still carries a withdrawn name.
+      # so it runs beside them. `static` judges it, `review` needs `static` and the required
+      # `validate` fails unless `static` succeeded, so its failure stops the merge and no model
+      # reads a tree that still carries a withdrawn name.
       #
       # THE SAME-REPO GUARD. The tree under judgement is checked out from the
       # BASE repository at the head's SHA, and that SHA only exists there for a
@@ -525,8 +578,8 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
-  # (opencharly/charly#796). GATE A is the `lint` job, which `review` and the required
-  # `validate` need; GATE B is the head-settle step of the `arm` job.
+  # (opencharly/charly#796). GATE A is the `lint` job, one of the deterministic jobs; GATE B
+  # is the head-settle step of the `arm` job.
   #
   # WHY THEY EXIST AT ALL. Checklist item QUAL (then B18) used to tell the reviewer that
   # "CI status is NOT a review input ... branch protection enforces the repo's required
@@ -574,7 +627,7 @@ jobs:
   # repo's OWN config (charly's enables it), and inventing a gofmt gate for repos that
   # chose differently would be new policy, not enforcement.
   #
-  # GATE A GATES THE REVIEW AND THE REQUIRED CHECK: `review` needs `lint`, so no model reads a
+  # GATE A GATES THE REVIEW AND THE REQUIRED CHECK: `static` judges `lint`, so no model reads a
   # head that fails its declared lint, and `validate` fails with it. It is not a finding: no
   # verdict is written and the auto-close counter is untouched. GATE B gates arming only.
   #
@@ -789,11 +842,11 @@ jobs:
           exit $fail
 
   # ===========================================================================
-  # THE MODEL. It starts only when every deterministic job passed (D-CODE-6): a failed, cancelled
-  # or skipped one leaves this job skipped, so no model reads a change that a script refuses.
+  # THE MODEL. It starts only when `static` passed, that is every deterministic check (D-CODE-6):
+  # no model reads a change that a script refuses.
   review:
     name: review
-    needs: [sweep, contract, lint]
+    needs: [static]
     # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
     permissions:
       contents: read
@@ -2271,6 +2324,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  go:
+    name: go
+    needs: [plan]
+    if: needs.plan.outputs.go != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.plan.outputs.go) }}
+    uses: ./.github/workflows/plugin-go.yml
+    with:
+      working-directory: ${{ matrix.module }}
+      ref: ${{ needs.plan.outputs.check_ref }}
+
+  config:
+    name: config
+    needs: [plan]
+    if: needs.plan.outputs.config == 'true'
+    uses: ./.github/workflows/config.yml
+    with:
+      ref: ${{ needs.plan.outputs.check_ref }}
+      task: ${{ needs.plan.outputs.task == 'true' }}
+
+  # EVERY DETERMINISTIC CHECK, judged once: each planned one succeeded and each unplanned one was
+  # skipped, so a wrongly skipped check cannot reach the model.
+  static:
+    name: static
+    needs: [plan, sweep, contract, lint, go, config]
+    if: always()
+    permissions: {}
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every planned check succeeded and no other ran
+        env:
+          GO: ${{ needs.plan.outputs.go }}
+          CONFIG: ${{ needs.plan.outputs.config }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys
+          results = {job: need["result"] for job, need in json.loads(os.environ["NEEDS"]).items()}
+          planned = {"go": os.environ["GO"] not in ("", "[]"), "config": os.environ["CONFIG"] == "true"}
+          wrong = [f"{job}={result}" for job, result in results.items()
+                   if result != ("success" if planned.get(job, True) else "skipped")]
+          print("planned", planned, "results", results)
+          if wrong:
+              print("::error::a deterministic check did not pass: " + " ".join(wrong))
+              sys.exit(1)
+          PY
+
   # ===========================================================================
   # THE REQUIRED CONTEXT (`validate / validate`). It runs whatever happened before it
   # (`always()`): GitHub reports a SKIPPED job to the merge gate as a success, so the required
@@ -2278,7 +2381,7 @@ jobs:
   # ===========================================================================
   validate:
     name: validate
-    needs: [sweep, contract, lint, review]
+    needs: [static, review]
     if: always()
     permissions:
       contents: read
@@ -2292,7 +2395,7 @@ jobs:
     steps:
       - name: Every job of the gate succeeded
         env:
-          RESULTS: sweep=${{ needs.sweep.result }} contract=${{ needs.contract.result }} lint=${{ needs.lint.result }} review=${{ needs.review.result }}
+          RESULTS: static=${{ needs.static.result }} review=${{ needs.review.result }}
         run: |
           echo "$RESULTS"
           failed=""

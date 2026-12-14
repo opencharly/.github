@@ -1,0 +1,33 @@
+# The org's one CI config: which checks every pull request of a repository runs before the model
+# (opencharly/.github pr-validator.yml reads it from main, never from the pull request).
+#
+# A repository belongs to exactly one class: a fork by GitHub's fork flag, a core or product
+# repository by its name (the lists of ORG.md, checked first), every other by its name's prefix.
+# A name that matches no class fails the gate.
+#
+# Checks:
+#   go      build, vet, gofmt and test of every Go module outside testdata/
+#   config  `charly box validate`, then `charly task ci` where charly.yml declares a `ci` task,
+#           the one place a repository adds a check of its own
+# A check applies only where its subject exists (a go.mod, a charly.yml). Every repository also
+# runs the checks of the gate itself: sweep, contract and its declared golangci-lint.
+classes:
+  - name: plugin
+    prefixes: [plugin-]
+    checks: [go, config]
+  - name: config-only
+    prefixes: [layer-, pod-, distro-, vm-, box-, cloud-]
+    checks: [config]
+  - name: package
+    prefixes: [charly-, pkg-]
+    checks: [go, config]
+named:
+  - name: core
+    repositories: [charly, sdk, spec, marketplace, docs, .github, opencharly, action-review, dsh-opencharly]
+    checks: [go, config]
+  - name: product
+    repositories: [Qwen3-TTS, charly-streamer, gst-wayland-display, news-podcast, pixelflux]
+    checks: [go, config]
+# A fork runs its upstream's own workflows.
+fork:
+  checks: []
