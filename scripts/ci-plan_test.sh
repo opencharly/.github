@@ -33,9 +33,9 @@ printf 'import:\n  a: ./a\n  b:\n    path: ./b/sub\n  x: ./plain\n  c: "@github.
 printf 'import:\n  - a: ./a\n  - ./b/sub\n' >"$umbrella/charly.yml"
 [[ "$(plan "$umbrella" opencharly | grep '^submodules=')" == 'submodules=a b' ]] || fail "the list the release loads names the same submodules"
 
-# This repository plans its passing self-test module and its ci task; the fixtures built to fail
+# This repository plans its passing self-test module and its document; the fixtures built to fail
 # are testdata.
-[[ "$(plan "$root" .github)" == $'class=core\ngo=[".github/selftest/go"]\nconfig=true\ntask=true\nsubmodules=' ]] \
+[[ "$(plan "$root" .github)" == $'class=core\ngo=[".github/selftest/go"]\nconfig=true\ntask=false\nsubmodules=' ]] \
   || fail "this repository's own plan: $(plan "$root" .github)"
 
 # control: a config that drops the plugin class must turn the unknown-name arm on a plugin

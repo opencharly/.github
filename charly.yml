@@ -1,11 +1,2 @@
-# This repository's own document: the `ci` task is its check in the org's class config
-# (ci/classes.yml), run by the gate's `config` job.
+# This repository's own document: the org gate's `config` check validates it.
 repo: github.com/opencharly/.github
-ci:
-  task:
-    description: the class plan of ci/classes.yml holds
-    dir: .
-    plan:
-      - run: every class plans its checks and an unknown name fails
-        command: bash scripts/ci-plan_test.sh
-        context: [runtime]
