@@ -13,7 +13,7 @@ on:
       - stable
 
 
-# Granted per job, never workflow-wide (opencharly/.github#340).
+# Granted per job, never workflow-wide.
 permissions: {}
 
 # A queued duplicate is harmless to drop: every run sweeps the whole window. The tagger holds
@@ -30,6 +30,8 @@ jobs:
       # writes with the App token, so its GITHUB_TOKEN only reads.
       contents: read
     # Callers track the main branch ON PURPOSE: a merge to the tagger is every repo's tagger.
+    # D-REF-10 allows a reusable workflow to name its producer's default branch, where the
+    # unpinned-uses rule asks for a commit.
     # jactionlint ignore=unpinned-uses
     uses: opencharly/.github/.github/workflows/tag-on-merge.yml@main
     # The two secrets the tagger mints its App token from, by name.
