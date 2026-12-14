@@ -1471,9 +1471,6 @@ jobs:
           # engine's getenvAny resolves an empty forward to "", so `|| ''` means
           # "no override", never "empty set".
           AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
-          # The gate posts the verdict itself (`Post the verdict`, through the umbrella's
-          # `cli.ts comment`), so the engine posts nothing.
-          AI_REVIEW_POST_COMMENT: ''
           # The threads the engine reads, named by `Name the threads the engine reads`.
           AI_REVIEW_ISSUES: ${{ steps.threads.outputs.issues }}
           AI_REVIEW_EXCLUDE_COMMENTS: ${{ steps.threads.outputs.exclude }}
