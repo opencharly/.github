@@ -31,6 +31,11 @@ printf 'import:\n  - a: ./a\n  - ./b/sub\n  - x: ./plain\n  - "@github.com/openc
 [[ "$(plan "$umbrella" opencharly | grep '^submodules=')" == 'submodules=a b' ]] \
   || fail "only the submodules imported by local path are fetched: $(plan "$umbrella" opencharly)"
 
+# This repository plans its passing self-test module and its ci task; the fixtures built to fail
+# are testdata.
+[[ "$(plan "$root" .github)" == $'class=core\ngo=[".github/selftest/go"]\nconfig=true\ntask=true\nsubmodules=' ]] \
+  || fail "this repository's own plan: $(plan "$root" .github)"
+
 # control: a config that drops the plugin class must turn the unknown-name arm on a plugin
 sed 's/prefixes: \[plugin-\]/prefixes: [plugins-]/' "$root/ci/classes.yml" >"$STATE/broken.yml"
 if python3 -I "$root/ci/plan.py" --classes "$STATE/broken.yml" --tree "$tree" --repo plugin-x >/dev/null 2>&1; then

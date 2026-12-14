@@ -131,6 +131,22 @@ grep -q '^    if: always()$' "$STATE/validate.job" \
 job_of "$WF" review >"$STATE/review.job"
 grep -q '^    needs: \[static\]$' "$STATE/review.job" \
   || fail "the review does not need static — a model would read a refused tree"
+# GitHub skips a job whose `if` calls no status function as soon as ANY job before it was skipped,
+# however far back. A check the plan leaves out is skipped, so every job after it names one.
+python3 - "$WF" <<'PY' || fail "a job can be skipped with a check the plan leaves out"
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]
+def before(name):
+    needs = jobs[name].get("needs") or []
+    needs = [needs] if isinstance(needs, str) else needs
+    return set(needs).union(*[before(n) for n in needs])
+bad = [name for name in jobs
+       if any("if" in jobs[n] for n in before(name) if n in ("go", "config"))
+       and not any(f in str(jobs[name].get("if", "")) for f in ("always()", "!cancelled()"))]
+if bad:
+    print("skipped with a check the plan leaves out: " + " ".join(bad))
+    sys.exit(1)
+PY
 extract_step_run "$WF" '^ *- name: Every job of the gate succeeded$' "$STATE/aggregate.sh"
 RESULTS='static=success review=success' bash "$STATE/aggregate.sh" >/dev/null \
   || fail "the required job fails although every job succeeded"
@@ -424,6 +440,8 @@ PY
   control_red unreadable $'    permissions:\n      contents: read\n      pull-requests: read\n    runs-on:' $'    permissions:\n      contents: read\n    runs-on:' "without the pull-requests permission"
   control_red skippable $'    if: always()\n    permissions:\n      contents: read\n    outputs:' $'    permissions:\n      contents: read\n    outputs:' "can be skipped"
   control_red unneeded $'  review:\n    name: review\n    needs: [static]' $'  review:\n    name: review\n    needs: []' "review does not need static"
+  control_red skipped-review $'    if: ${{ !cancelled() && needs.static.result == \'success\' }}\n' '' "skipped with a check the plan leaves out: review"
+  control_red skipped-arm "!cancelled() && needs.validate.result == 'success' && " '' "skipped with a check the plan leaves out: arm"
   control_red unjudged 'needs: [plan, sweep, contract, lint, go, config]' 'needs: [plan, contract, lint, go, config]' "does not need the sweep"
 
   # control 2: one of the arm's steps lost the same-repository guard.
