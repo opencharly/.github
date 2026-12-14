@@ -231,6 +231,7 @@ jobs:
       go: ${{ steps.plan.outputs.go }}
       config: ${{ steps.plan.outputs.config }}
       task: ${{ steps.plan.outputs.task }}
+      submodules: ${{ steps.plan.outputs.submodules }}
     steps:
       - name: Resolve the head the checks judge
         id: pr
@@ -2345,6 +2346,7 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.check_ref }}
       task: ${{ needs.plan.outputs.task == 'true' }}
+      submodules: ${{ needs.plan.outputs.submodules }}
 
   # EVERY DETERMINISTIC CHECK, judged once: each planned one succeeded and each unplanned one was
   # skipped, so a wrongly skipped check cannot reach the model.
