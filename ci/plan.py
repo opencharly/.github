@@ -4,8 +4,8 @@
 Usage: plan.py --classes ci/classes.yml --tree DIR --repo NAME [--fork]
 
 Prints GitHub step outputs: go=<JSON list of module directories>, config=<true|false>,
-task=<true|false> (charly.yml declares a `ci` task), submodules=<paths> (the submodules
-charly.yml imports by local path, which the config check fetches), class=<name>. Exits 1
+task=<true|false> (charly.yml declares a `ci` task), submodules=<paths> (the declared
+submodules a value of charly.yml names by a local path, which the config check fetches), class=<name>. Exits 1
 when the repository matches no class.
 """
 import argparse
@@ -46,21 +46,24 @@ def has_ci_task(manifest):
     return False
 
 
-def imported_submodules(tree, manifest):
+def strings(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [found for item in value for found in strings(item)]
+    return [value] if isinstance(value, str) else []
+
+
+def named_submodules(tree, manifest):
     declared = []
     gitmodules = os.path.join(tree, ".gitmodules")
     if os.path.isfile(gitmodules):
         with open(gitmodules, encoding="utf-8") as handle:
             declared = [line.split("=", 1)[1].strip() for line in handle if line.split("=", 1)[0].strip() == "path"]
     with open(manifest, encoding="utf-8") as handle:
-        imports = [entry for document in yaml.safe_load_all(handle) for entry in (document or {}).get("import") or []]
-    wanted = set()
-    for entry in imports:
-        for target in entry.values() if isinstance(entry, dict) else [entry]:
-            if isinstance(target, str) and target.startswith("./"):
-                path = os.path.normpath(target)
-                wanted.update(d for d in declared if path == d or path.startswith(d + "/"))
-    return sorted(wanted)
+        values = strings([document for document in yaml.safe_load_all(handle)])
+    paths = [os.path.normpath(value) for value in values if value.startswith("./")]
+    return sorted(d for d in declared if any(path == d or path.startswith(d + "/") for path in paths))
 
 
 def main():
@@ -79,7 +82,7 @@ def main():
     print("go=" + json.dumps(modules(args.tree) if "go" in checks else []))
     print(f"config={'true' if config else 'false'}")
     print(f"task={'true' if config and has_ci_task(manifest) else 'false'}")
-    print("submodules=" + " ".join(imported_submodules(args.tree, manifest) if config else []))
+    print("submodules=" + " ".join(named_submodules(args.tree, manifest) if config else []))
 
 
 if __name__ == "__main__":

@@ -27,9 +27,11 @@ if plan "$tree" widget >/dev/null 2>&1; then fail "an unknown name matched a cla
 umbrella="$STATE/umbrella"
 mkdir -p "$umbrella"
 printf '[submodule "a"]\n\tpath = a\n[submodule "b"]\n\tpath = b\n[submodule "c"]\n\tpath = c\n' >"$umbrella/.gitmodules"
-printf 'import:\n  - a: ./a\n  - ./b/sub\n  - x: ./plain\n  - "@github.com/opencharly/c:v2026.001.0000"\n' >"$umbrella/charly.yml"
+printf 'import:\n  a: ./a\n  b:\n    path: ./b/sub\n  x: ./plain\n  c: "@github.com/opencharly/c:v2026.001.0000"\n' >"$umbrella/charly.yml"
 [[ "$(plan "$umbrella" opencharly | grep '^submodules=')" == 'submodules=a b' ]] \
-  || fail "only the submodules imported by local path are fetched: $(plan "$umbrella" opencharly)"
+  || fail "only the submodules named by a local path are fetched: $(plan "$umbrella" opencharly)"
+printf 'import:\n  - a: ./a\n  - ./b/sub\n' >"$umbrella/charly.yml"
+[[ "$(plan "$umbrella" opencharly | grep '^submodules=')" == 'submodules=a b' ]] || fail "the list the release loads names the same submodules"
 
 # This repository plans its passing self-test module and its ci task; the fixtures built to fail
 # are testdata.

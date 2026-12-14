@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       submodules:
-        description: The submodules charly.yml imports by local path, space separated.
+        description: The submodules charly.yml names by a local path, space separated.
         type: string
         default: ""
 
@@ -30,8 +30,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      # charly.yml may import a submodule by its local path; validation reads those, and only those.
-      - name: Fetch the imported submodules
+      # charly.yml may name a submodule by its local path; validation reads those, and only those.
+      - name: Fetch the named submodules
         if: inputs.submodules != ''
         env:
           SUBMODULES: ${{ inputs.submodules }}
