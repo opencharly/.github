@@ -11,12 +11,18 @@
 #
 #   static — every planned check succeeded and no unplanned one ran.
 #
-#   review — the MODEL. It needs `static`, so no model reads a change that a script refuses.
+#   review — the MODEL, on a pull request's run. It needs `static`, so no model reads a change that
+#     a script refuses. A `PASS` takes two draws: a first `PASS` is drawn again and the second
+#     draw's result is the verdict.
+#
+#   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
+#     is the gate's `PASS` for its head and its description.
 #
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
-#     to the merge gate as a SUCCESS, and it fails unless `static` and `review` succeeded. A
-#     BLOCK, an ambiguous parse or an INCONCLUSIVE fails `review`, and so fails it.
+#     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
+#     (a pull request's run) or `certify` (a queue run). A BLOCK, an ambiguous parse or an
+#     INCONCLUSIVE fails `review`, and so fails it.
 #
 #   arm — AUTO-MERGE, and the price of it. NOT a required check. Runs only when the verdict is
 #     PASS and `validate` succeeded, then gate B: it waits for EVERY check on the head — INCLUDING
@@ -848,8 +854,9 @@ jobs:
   review:
     name: review
     needs: [static]
-    # A status function, so a check the plan skipped does not skip the review with it.
-    if: ${{ !cancelled() && needs.static.result == 'success' }}
+    # A status function, so a check the plan skipped does not skip the review with it. A merge-queue
+    # entry is certified, never reviewed again (`certify`).
+    if: ${{ !cancelled() && needs.static.result == 'success' && github.event_name != 'merge_group' }}
     # Posts the verdict comment and closes a thread at the round limit (issues, pull-requests).
     permissions:
       contents: read
@@ -866,19 +873,11 @@ jobs:
     # writer of a HOP message. Every message this job reads or writes goes through it.
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
-    # FAIL-HARD wall clock (opencharly/opencharly#199 RCA, 2026-09-12): without
-    # this, a provider-unanswered review burns the full plugin-review attempt
-    # budget with zero interim output before classifying INCONCLUSIVE — and the
-    # GitHub default of 360 would let a doomed run occupy a runner for 6 hours.
-    # Observed REVIEWS conclude in 38s-13m19s (the 13m19s run failed — even the
-    # slowest observed review, failure included, fits inside 20 with margin).
-    # The single 43m54s run (34688719317) was the provider-unanswered burn this
-    # cap exists to kill, classified INCONCLUSIVE, not a review. GitHub cancels
-    # the job at the cap; the required check
-    # goes RED fast instead of hanging pending, and the gate is re-run
-    # explicitly (gh workflow run pr-validator.yml -f pr-number=<N>), never
-    # retried in-job (C5).
-    timeout-minutes: 20
+    # FAIL-HARD wall clock (opencharly/opencharly#199): without it a provider-unanswered review
+    # holds a runner for GitHub's default of 360 minutes. A review takes up to two draws and the
+    # observed draws take 1 to 13 minutes; at the cap the required check goes red and the gate is
+    # re-run explicitly (`gh workflow run pr-validator.yml -f pr-number=<N>`), never in-job (C5).
+    timeout-minutes: 40
     steps:
       - id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
@@ -897,6 +896,8 @@ jobs:
             core.setOutput('head_ref', pr.head.ref);
             core.setOutput('base_ref', pr.base.ref);
             core.setOutput('node_id', pr.node_id);
+            // The description the verdict judges, by digest: the queue certifies this text.
+            core.setOutput('body_sha256', require('crypto').createHash('sha256').update(pr.body ?? '').digest('hex'));
 
       # THE REVIEW'S CONFIG CHECKOUT — and what it does NOT touch. This step lands
       # in `runner-config/`, its OWN directory, and `actions/checkout` cleans only
@@ -1511,18 +1512,33 @@ jobs:
           # $RUNNER_TEMP/review.txt is written ONLY by a fully successful review (the
           # engine writes OutPath on the success path, after a verdict) — so clear
           # it first: a stale file must never be parsed as THIS run's verdict.
-          rm -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.log"
+          rm -f "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.log" "$RUNNER_TEMP/review.first.log"
 
-          # bash -e must NOT abort here: a verdict-less run is a CLASS to report,
-          # not a crash. Capture the exit code instead. NO RETRY: a retry re-runs
-          # the same doomed generation (C5).
-          rc=0
-          charly review --out "$RUNNER_TEMP/review.txt" > "$RUNNER_TEMP/review.log" 2>&1 || rc=$?
-          echo "review rc=$rc"
-          token="$(cat /proc/sys/kernel/random/uuid)"
-          echo "::stop-commands::$token"
-          cat "$RUNNER_TEMP/review.log"
-          echo "::$token::"
+          # draw — one model call over the pull request; its log is printed with workflow
+          # commands stopped, because the engine quotes the pull request's own text. `bash -e`
+          # must not abort on it: a verdict-less draw is a class to report, not a crash, and it is
+          # never retried (C5).
+          draw() {
+            rm -f "$RUNNER_TEMP/review.txt"
+            rc=0
+            charly review --out "$RUNNER_TEMP/review.txt" > "$RUNNER_TEMP/review.log" 2>&1 || rc=$?
+            echo "review rc=$rc"
+            token="$(cat /proc/sys/kernel/random/uuid)"
+            echo "::stop-commands::$token"
+            cat "$RUNNER_TEMP/review.log"
+            echo "::$token::"
+          }
+          # A PASS NEEDS TWO DRAWS. One call is one sample and finds part of what is there, so a
+          # first PASS is drawn again and the second draw's result is the run's. Nothing is posted
+          # between them, so neither draw reads the other. The merge queue draws nothing (the
+          # `certify` job): this is the last model call a head gets before it lands.
+          draw
+          if [ "$rc" -eq 0 ] && [ -f "$RUNNER_TEMP/review.txt" ] &&
+             [ "$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' "$RUNNER_TEMP/review.txt" | sed -E 's/[[:space:]]+$//' | sort -u)" = "Verdict: PASS" ]; then
+            mv "$RUNNER_TEMP/review.log" "$RUNNER_TEMP/review.first.log"
+            echo "first draw: PASS — drawing again"
+            draw
+          fi
 
           # The engine names its terminal class in ONE line (`inconclusive: …`, from
           # plugin-review's classify() / verdictExit() / budgetError()). The class is derived
@@ -1797,6 +1813,7 @@ jobs:
           VERDICT: ${{ steps.parse.outputs.verdict }}
           AUTHOR: ${{ steps.author.outputs.slug }}
           REVIEWED_HEAD: ${{ steps.pr.outputs.head_sha }}
+          BODY_SHA256: ${{ steps.pr.outputs.body_sha256 }}
           PROVIDER: ${{ inputs.ai_review_provider || vars.AI_REVIEW_PROVIDER }}
           MODEL: ${{ inputs.ai_review_model || vars.AI_REVIEW_MODEL }}
         run: |
@@ -1806,6 +1823,8 @@ jobs:
           fi
           {
             sed -E '/^Verdict: (BLOCK|PASS)[[:space:]]*$/d' "$RUNNER_TEMP/review.txt"
+            echo
+            echo "Description: sha256:${BODY_SHA256}"
             echo
             echo "[View action run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
           } > "$RUNNER_TEMP/verdict.md"
@@ -2284,7 +2303,7 @@ jobs:
             echo "runner_name=${RUNNER_NAME:-<unset>}"
             echo "step_outcome_review=${REVIEW_OUTCOME:-<unset>}"
           } > "$D/manifest.txt"
-          for f in "$RUNNER_TEMP/review.log" "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt"; do
+          for f in "$RUNNER_TEMP/review.log" "$RUNNER_TEMP/review.first.log" "$RUNNER_TEMP/review.txt" "$RUNNER_TEMP/review.untrusted.txt"; do
             b=$(basename "$f")
             if [ -f "$f" ]; then cp "$f" "$D/$b"; else echo "(absent)" > "$D/$b.absent"; fi
           done
@@ -2379,13 +2398,81 @@ jobs:
           PY
 
   # ===========================================================================
+  # THE MERGE QUEUE CERTIFIES, IT DOES NOT REVIEW. A queue entry is the head the gate already
+  # judged, so a new model call could only contradict the verdict that armed the landing. The
+  # deterministic checks above have run on the merged tree; this job proves that the latest
+  # verdict on the pull request is the gate's PASS for this head and this description. A later
+  # BLOCK, a new head or an edited description fails it, and a new review is the only way back.
+  # ===========================================================================
+  certify:
+    name: certify
+    needs: [static]
+    if: ${{ !cancelled() && needs.static.result == 'success' && github.event_name == 'merge_group' }}
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
+    steps:
+      - name: Fetch the umbrella's HOP tools
+        run: |
+          rm -rf design-src
+          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
+            --branch main https://github.com/opencharly/opencharly.git design-src
+          git -C design-src checkout -q HEAD -- scripts/gh HOP.cue
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
+        with:
+          node-version: '26'
+      - name: The gate's PASS stands for this head and description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          head=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
+          # The exact bytes the review job digested: the body string, no newline added.
+          body_sha256=$(jq -j '.body // ""' "$RUNNER_TEMP/pr.json" | sha256sum | cut -d' ' -f1)
+          # Only the gate's account speaks for the validator (HOP.md section 11).
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | @base64' > "$RUNNER_TEMP/gate-comments"
+          latest=""
+          while read -r comment; do
+            base64 -d <<<"$comment" | jq -r .body > "$RUNNER_TEMP/comment.md"
+            # A comment that is no HOP message is not a verdict; `parse` exits non-zero on it.
+            if grep -qE '^## (PASS|BLOCK)[[:space:]]*$' <<<"$(head -n 1 "$RUNNER_TEMP/comment.md")"; then
+              node "$HOP_CLI" parse --as comment --on pr --file "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/message.json"
+              if [ "$(jq -r .from "$RUNNER_TEMP/message.json")" = pr-validator ]; then
+                latest=$(jq -r .verb "$RUNNER_TEMP/message.json")
+                judged=$(jq -r .head "$RUNNER_TEMP/message.json")
+                cp "$RUNNER_TEMP/comment.md" "$RUNNER_TEMP/latest.md"
+              fi
+            fi
+          done < "$RUNNER_TEMP/gate-comments"
+          if [ "$latest" != PASS ]; then
+            echo "::error::the latest verdict on #${PR_NUMBER} is '${latest:-none}', not PASS"
+            exit 1
+          fi
+          if [ "$judged" != "$head" ]; then
+            echo "::error::the PASS judged head ${judged}, the pull request is at ${head}"
+            exit 1
+          fi
+          if ! grep -qxF "Description: sha256:${body_sha256}" <(tr -d '\r' < "$RUNNER_TEMP/latest.md"); then
+            echo "::error::the description changed after the PASS (sha256:${body_sha256} is not the digest it judged); run the review again"
+            exit 1
+          fi
+          echo "certified: PASS on ${head}, description sha256:${body_sha256}"
+
+  # ===========================================================================
   # THE REQUIRED CONTEXT (`validate / validate`). It runs whatever happened before it
   # (`always()`): GitHub reports a SKIPPED job to the merge gate as a success, so the required
   # job is never the skipped one, and it passes only when every job it names succeeded.
   # ===========================================================================
   validate:
     name: validate
-    needs: [static, review]
+    needs: [static, review, certify]
     if: always()
     permissions:
       contents: read
@@ -2399,12 +2486,17 @@ jobs:
     steps:
       - name: Every job of the gate succeeded
         env:
-          RESULTS: static=${{ needs.static.result }} review=${{ needs.review.result }}
+          RESULTS: static=${{ needs.static.result }} review=${{ needs.review.result }} certify=${{ needs.certify.result }}
+          QUEUE: ${{ github.event_name == 'merge_group' }}
         run: |
-          echo "$RESULTS"
+          echo "$RESULTS queue=$QUEUE"
+          # A queue entry is certified and not reviewed; every other run is reviewed.
+          if [ "$QUEUE" = true ]; then skipped=review; else skipped=certify; fi
           failed=""
           for result in $RESULTS; do
-            [ "${result#*=}" = success ] || failed="$failed $result"
+            want=success
+            [ "${result%%=*}" = "$skipped" ] && want=skipped
+            [ "${result#*=}" = "$want" ] || failed="$failed $result"
           done
           if [ -n "$failed" ]; then
             echo "::error::the gate did not pass:$failed"

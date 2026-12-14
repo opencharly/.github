@@ -188,6 +188,11 @@ jobs:
       # included, and three negative controls prove it can fail.
       - name: Run the engine-pin asset-probe test (offline, extracted step text)
         run: bash scripts/engine-pin-asset_test.sh
+      # A PASS takes two draws of the model and the merge queue certifies it without a third. The
+      # coverage extracts the shipped steps and runs THAT text with a stub engine and fixture
+      # comments, parsed by the umbrella's own HOP tools.
+      - name: Run the two-draws and queue-certification test (extracted step text)
+        run: bash scripts/two-draws-certify_test.sh
       # The CONFIG-LOAD class: a runner-config the pinned engine cannot load is INFRA, never
       # counted toward auto-close, while a verdict-less run with no such signature stays EVAL.
       # The coverage extracts the shipped classifier text and runs THAT against fixture logs;
