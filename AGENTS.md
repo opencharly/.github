@@ -11,7 +11,8 @@ Canonical files:
   workflow the org ruleset names; it calls the reusable `pr-validator.yml`.
 - `.github/workflows/pr-validator.yml` — the reusable `charly/pr-validator` gate
   (a fresh independent `charly review`; `Verdict: PASS|BLOCK`; the required
-  `validate / validate` check). Every HOP message it reads or writes — the verdict, the
+  `validate / validate` check). A `PASS` takes two draws of the model; the merge queue's run draws
+  none and certifies that `PASS` for the head and the description. Every HOP message it reads or writes — the verdict, the
   contract's `BLOCK`, its `RCA` and `ASK` notices, the author it addresses, the threads the engine
   reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) from its clone of
   the umbrella's `main`; the engine posts nothing. Its coverage is

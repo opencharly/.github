@@ -105,8 +105,8 @@ esac
 # ---- the sweep is a job of its own that the required context cannot miss ---------
 # WHY. The required check is `validate / validate`, and GitHub reports a SKIPPED job to the
 # merge gate as a SUCCESS. So the sweep's failure has to reach a job that is never skipped:
-# `validate` needs it, runs `always()` and fails on every result but success; and `review`
-# needs it, so no model reads a tree the sweep refuses.
+# `validate` needs it, runs `always()` and fails on every result it does not expect; and
+# `review` and `certify` need it, so no model reads, and no queue certifies, a refused tree.
 job_of() { # job_of <workflow> <job>: the job's own lines
   awk -v job="  $2:" '$0 == job { on = 1; print; next } on && /^  [a-zA-Z0-9_-]+: *$/ { exit } on' "$1"
 }
@@ -124,13 +124,16 @@ grep -q -E '^    needs: \[.*\bsweep\b.*\]$' "$STATE/static.job" \
 grep -q '^    if: always()$' "$STATE/static.job" \
   || fail "the static job can be skipped"
 job_of "$WF" validate >"$STATE/validate.job"
-grep -q -E '^    needs: \[static, review\]$' "$STATE/validate.job" \
-  || fail "the required job does not need static and the review"
+grep -q -E '^    needs: \[static, review, certify\]$' "$STATE/validate.job" \
+  || fail "the required job does not need static, the review and the certification"
 grep -q '^    if: always()$' "$STATE/validate.job" \
   || fail "the required job can be skipped — a skipped job counts as a success"
 job_of "$WF" review >"$STATE/review.job"
 grep -q '^    needs: \[static\]$' "$STATE/review.job" \
   || fail "the review does not need static — a model would read a refused tree"
+job_of "$WF" certify >"$STATE/certify.job"
+grep -q '^    needs: \[static\]$' "$STATE/certify.job" \
+  || fail "the certification does not need static — the queue would certify a refused tree"
 # GitHub skips a job whose `if` calls no status function as soon as ANY job before it was skipped,
 # however far back. A check the plan leaves out is skipped, so every job after it names one.
 python3 - "$WF" <<'PY' || fail "a job can be skipped with a check the plan leaves out"
@@ -440,7 +443,8 @@ PY
   control_red unreadable $'    permissions:\n      contents: read\n      pull-requests: read\n    runs-on:' $'    permissions:\n      contents: read\n    runs-on:' "without the pull-requests permission"
   control_red skippable $'    if: always()\n    permissions:\n      contents: read\n    outputs:' $'    permissions:\n      contents: read\n    outputs:' "can be skipped"
   control_red unneeded $'  review:\n    name: review\n    needs: [static]' $'  review:\n    name: review\n    needs: []' "review does not need static"
-  control_red skipped-review $'    if: ${{ !cancelled() && needs.static.result == \'success\' }}\n' '' "skipped with a check the plan leaves out: review"
+  control_red skipped-review $'    if: ${{ !cancelled() && needs.static.result == \'success\' && github.event_name != \'merge_group\' }}\n' '' "skipped with a check the plan leaves out: review"
+  control_red uncertified $'  certify:\n    name: certify\n    needs: [static]' $'  certify:\n    name: certify\n    needs: []' "certification does not need static"
   control_red skipped-arm "!cancelled() && needs.validate.result == 'success' && " '' "skipped with a check the plan leaves out: arm"
   control_red unjudged 'needs: [plan, sweep, contract, lint, go, config]' 'needs: [plan, contract, lint, go, config]' "does not need the sweep"
 

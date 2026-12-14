@@ -48,7 +48,9 @@ copy inherits the files here — so a change lands **once**, not in every repo.
 - **`.github/workflows/pr-validator.yml`** — the org-wide `charly/pr-validator` gate.
   A **reusable workflow** (`on: workflow_call`) that also self-gates this `.github`
   repo (`on: pull_request`). It runs a fresh, independent charly review (the plugin-review plugin, welded
-  into the charly release) as the PR validator, always posts a single PR comment,
+  into the charly release) as the PR validator. A `PASS` takes two draws of the model (a first
+  `PASS` is drawn again); the merge queue's run draws none and certifies that the latest verdict
+  is that `PASS` for the head and the description. It always posts a single PR comment,
   and sets the required
   `charly/pr-validator` check from a deterministic `Verdict: PASS|BLOCK`
   (PASS → exit 0 — **only for a review that exited 0**: a non-zero review exit
