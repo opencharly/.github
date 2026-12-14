@@ -129,6 +129,22 @@ jobs:
             --name go-test-durations--github-selftest-go --dir "$RUNNER_TEMP/uploaded"
           cat "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
           grep -qF 'TestSelftest' "$RUNNER_TEMP/uploaded/go-test-durations.tsv"
+      - name: a repository's go.work cannot decide a module's checks
+        run: |
+          gowork="$(python3 -c 'import yaml; print(yaml.safe_load(open(".github/workflows/plugin-go.yml"))["jobs"]["go"]["env"]["GOWORK"])')"
+          fx="$RUNNER_TEMP/workfix"
+          rm -rf "$fx"
+          mkdir -p "$fx/listed" "$fx/tool"
+          printf 'module example.com/listed\n\ngo 1.25\n' >"$fx/listed/go.mod"
+          printf 'module example.com/unlisted\n\ngo 1.25\n' >"$fx/tool/go.mod"
+          printf 'package main\n\nfunc main() {}\n' >"$fx/tool/main.go"
+          printf 'go 1.25\n\nuse ./listed\n' >"$fx/go.work"
+          cd "$fx/tool"
+          if go vet ./...; then
+            echo "the fixture no longer shows the fault: go accepted a module go.work does not list" >&2
+            exit 1
+          fi
+          GOWORK="$gowork" go vet ./...
       - name: a link-only failure is caught by go build
         run: |
           cd .github/testdata/selftest/linkfail

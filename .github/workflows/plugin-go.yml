@@ -43,6 +43,9 @@ jobs:
     # stops on every status but 404 and 410. go.sum and the checksum database verify content.
     env:
       GOPROXY: https://proxy.golang.org|direct
+      # Each module is checked as its consumers build it: a go.work the repository commits must
+      # not decide the check, and go refuses a module that file does not list.
+      GOWORK: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
