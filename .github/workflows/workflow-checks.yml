@@ -193,6 +193,11 @@ jobs:
       # comments, parsed by the umbrella's own HOP tools.
       - name: Run the two-draws and queue-certification test (extracted step text)
         run: bash scripts/two-draws-certify_test.sh
+      # The CONTRACT'S KEEPER SET: the step that judges a guarded approval must receive the
+      # trusted set from the org variable. The coverage extracts the shipped step and runs it
+      # with a stub contract that prints the variable it sees.
+      - name: Run the contract keeper-set test (extracted step text)
+        run: bash scripts/contract-keeper-set_test.sh
       # The CONFIG-LOAD class: a runner-config the pinned engine cannot load is INFRA, never
       # counted toward auto-close, while a verdict-less run with no such signature stays EVAL.
       # The coverage extracts the shipped classifier text and runs THAT against fixture logs;
