@@ -516,6 +516,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          # The trusted keeper set the contract judges a guarded surface's approval against:
+          # the SAME org variable the review engine reads, so one list decides both.
+          AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
         run: |
           rc=0
           node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
