@@ -112,7 +112,6 @@ body:
         - requires:qemu
         - requires:krun
         - requires:distro-almalinux
-        - requires:distro-alpine
         - requires:distro-arch
         - requires:distro-archarm
         - requires:distro-cachyos

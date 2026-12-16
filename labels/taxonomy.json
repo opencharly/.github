@@ -308,13 +308,6 @@
       "test": "The fresh proof must run on a host whose distro id is almalinux (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
     },
     {
-      "name": "requires:distro-alpine",
-      "axis": "requires",
-      "color": "234E52",
-      "description": "Needs a Alpine host (host distro alpine) to test.",
-      "test": "The fresh proof must run on a host whose distro id is alpine (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
-    },
-    {
       "name": "requires:distro-arch",
       "axis": "requires",
       "color": "1793D1",
@@ -1293,6 +1286,11 @@
       "name": "basis:design",
       "replacement": null,
       "reason": "Retired: DESIGN-cited issues split into behavior (live wrong output), request (a deliberate amendment) and debt (design debt/gap); the D-id is named in the issue's text."
+    },
+    {
+      "name": "requires:distro-alpine",
+      "replacement": null,
+      "reason": "Alpine is not an id in spec's #Distros vocabulary (DESIGN's distro set); the label cited a #DistroID that does not exist."
     }
   ],
   "renames": [
@@ -1399,7 +1397,6 @@
       "requires:qemu",
       "requires:krun",
       "requires:distro-almalinux",
-      "requires:distro-alpine",
       "requires:distro-arch",
       "requires:distro-archarm",
       "requires:distro-cachyos",

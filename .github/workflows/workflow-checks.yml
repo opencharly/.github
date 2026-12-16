@@ -293,3 +293,14 @@ jobs:
         run: bash scripts/bootstrap-repo-main_test.sh
       - name: Run the issue-label taxonomy test (offline, mock gh)
         run: bash scripts/labels-test.sh
+      # The requires:distro-* labels and the issue form's distro dropdown name the host
+      # distro ids spec's closed #Distros map accepts; the vocabulary is read from spec's
+      # main schema at run time, so a distro added or dropped there is checked here without
+      # a second copy of the list in this repository.
+      - name: "Check the requires:distro-* labels against spec's #Distros vocabulary (network: spec main schema)"
+        run: |
+          set -euo pipefail
+          vocab="$RUNNER_TEMP/distro_vocab.cue"
+          curl -fsSL -o "$vocab" https://raw.githubusercontent.com/opencharly/spec/main/schema/distro_vocab.cue
+          python3 scripts/check-distro-labels.py --self-test
+          python3 scripts/check-distro-labels.py --taxonomy labels/taxonomy.json --distro-vocab "$vocab"
