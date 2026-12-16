@@ -16,8 +16,8 @@
 #   pin   — is the copy still running the MUTABLE action pin (`@v7`)?  (T3 / Node 20)
 #   prose — does it differ from the canonical template otherwise?      (template revision)
 #   ref   — which ref does the copy pin the reusable workflow to?      (reusable-ref pin)
-# A copy can be any combination of them.  Measured: the norm is pin and prose, because every
-# copy froze at whatever template revision was current at its bootstrap.
+# A copy can be any combination of them.  Every copy freezes at whatever template revision is
+# current at its bootstrap: the norm is pin and prose.
 #
 # Every repository carries the canonical caller: the org has one caller rule, and no
 # repository decides its own. A copy that pins the reusable to a 40-hex SHA keeps that policy
