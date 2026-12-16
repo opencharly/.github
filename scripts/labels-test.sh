@@ -411,7 +411,7 @@ grep -q '^        ## Labels (applied by the label audit)$' "$STATE/issue.yml" ||
 [[ "$(grep -c '^        - category:' "$STATE/issue.yml")" -eq 6 ]] || fail "the form must offer 6 categories"
 [[ "$(grep -c '^        - type:' "$STATE/issue.yml")" -eq 7 ]] || fail "the form must offer 7 types"
 [[ "$(grep -c '^        - basis:' "$STATE/issue.yml")" -eq 5 ]] || fail "the form must offer 5 bases"
-[[ "$(grep -c '^        - requires:' "$STATE/issue.yml")" -eq 31 ]] || fail "the form must offer 31 requires values"
+[[ "$(grep -c '^        - requires:' "$STATE/issue.yml")" -eq 30 ]] || fail "the form must offer 30 requires values"
 grep -q '^    id: requires$' "$STATE/issue.yml" || fail "the form must emit a requires dropdown"
 grep -q '^      multiple: true$' "$STATE/issue.yml" || fail "the requires dropdown must be multiple-select"
 grep -q '^      required: false$' "$STATE/issue.yml" || fail "the requires dropdown must be optional"
