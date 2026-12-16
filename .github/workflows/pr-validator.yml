@@ -810,6 +810,9 @@ jobs:
           "$BIN" version
 
           fail=0
+          # --allow-parallel-runners is golangci-lint's own concurrency mode: its default lock
+          # lives in the temp directory, shared by every runner job of one host, so co-tenant
+          # lint jobs each lint their own tree instead of one exiting while another holds the lock.
           # A here-string, never a pipe: the loop body must run in THIS shell, or `fail`
           # would be lost in a subshell and the gate would always exit green.
           while IFS= read -r root; do
@@ -823,13 +826,13 @@ jobs:
               # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
               # set and before the summary and ::error:: below ever run. A command in an `if`
               # condition is exempt from errexit, so this records the status and survives it.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
+              if ! ( cd "$root" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
                 fail=1
               fi
             else
               # No repo-level policy: let golangci-lint resolve the module's own config by
               # walking up, which is exactly the one the detection step matched on.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run ./... ) 2>&1 | tee -a "$FINDINGS"; then
+              if ! ( cd "$root" && GOWORK=off "$BIN" run --allow-parallel-runners ./... ) 2>&1 | tee -a "$FINDINGS"; then
                 fail=1
               fi
             fi
