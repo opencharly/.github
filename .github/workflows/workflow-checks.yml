@@ -221,11 +221,13 @@ jobs:
       # FAILS the same invariants.
       - name: Run the Ensure-charly engine test (offline, extracted step text)
         run: bash scripts/ensure-charly_test.sh
-      # The reconcile script's two dimensions and its repo allow-list. This test existed but
-      # nothing ran it: a script whose own coverage is never executed is a script whose
-      # regressions are found in the org instead of here.
+      # The reconcile script's three dimensions (pin, prose, ref) and its repo allow-list.
       - name: Run the tag-on-merge caller-reconcile script test (offline)
         run: bash scripts/reconcile-tag-on-merge-callers_test.sh
+      # The verify report's ref column against the real API, live or visibly skipped when no
+      # GitHub credential is present.
+      - name: Run the tag-on-merge ref-column report test (live or visibly skipped)
+        run: bash scripts/reconcile-tag-on-merge-callers_report_test.sh
       # opencharly/.github#294: the heads the reconcile wrote BEFORE it learned to tag
       # them. This test proves the backfill tags only untagged, unexplained heads, in the
       # per-repo form, and never re-creates an existing tag.
