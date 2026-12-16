@@ -79,6 +79,47 @@ ref_state() {
   esac
 }
 
+# ref_row <repo> <content> <sha> — PURE. A caller's ref state and the line the report lists it
+# under, TAB-separated: `<state>\t<list-line>`. The list line is empty for main, sha-current and
+# absent; sha-stale lists `[ref-sha-stale] <repo>`; other lists `[ref-other] <repo> (ref: <ref>)`.
+ref_row() {
+  local repo="$1" content="$2" sha="$3" state ref
+  state="$(ref_state "$content" "$sha")"
+  case "$state" in
+    sha-stale) printf '%s\t[ref-sha-stale] %s\n' "$state" "$repo" ;;
+    other) ref="$(reusable_ref "$content")"; printf '%s\t[ref-other]     %s (ref: %s)\n' "$state" "$repo" "$ref" ;;
+    *) printf '%s\t\n' "$state" ;;
+  esac
+}
+
+# ref_section <sha> <repos-nameref> <contents-nameref> — PURE. The COLUMN 3 block for the callers:
+# its header, the five ref-state counts, and the stale and other list lines in input order.
+ref_section() {
+  local sha="$1" repo content state line i
+  local -n repos="$2" contents="$3"
+  local m=0 cur=0 stale=0 oth=0 abs=0
+  local -a stale_list=() other_list=()
+  for i in "${!repos[@]}"; do
+    repo="${repos[$i]}"; content="${contents[$i]}"
+    IFS=$'\t' read -r state line <<<"$(ref_row "$repo" "$content" "$sha")"
+    case "$state" in
+      main) m=$((m+1)) ;;
+      sha-current) cur=$((cur+1)) ;;
+      sha-stale) stale=$((stale+1)); stale_list+=("$line") ;;
+      other) oth=$((oth+1)); other_list+=("$line") ;;
+      absent) abs=$((abs+1)) ;;
+    esac
+  done
+  echo "  COLUMN 3 — ref (the reusable-ref pin question)"
+  echo "    ref-main                      : $m"
+  echo "    ref-sha-current               : $cur"
+  echo "    ref-sha-stale                 : $stale"
+  echo "    ref-other                     : $oth"
+  echo "    ref-absent (no caller)        : $abs"
+  for line in "${stale_list[@]+"${stale_list[@]}"}"; do echo "  $line"; done
+  for line in "${other_list[@]+"${other_list[@]}"}"; do echo "  $line"; done
+}
+
 # render_canonical <canonical> <sha> — the canonical caller with a policy repo's SHA pin.
 # An empty <sha> leaves the canonical `@main` (the safe, mutable form).
 render_canonical() {
@@ -148,10 +189,9 @@ main() {
   fi
 
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0
-  local r_main=0 r_current=0 r_stale=0 r_other=0 r_absent=0
-  local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=() L_SHA_STALE=() L_REF_OTHER=()
+  local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=() REF_REPOS=() REF_CONTENTS=()
   local -A DEFAULTS=()
-  local repo default content pin prose ref
+  local repo default content pin prose ref_block ref_issues
   while IFS=$'\t' read -r repo default; do
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
@@ -165,19 +205,15 @@ main() {
       continue
     fi
     content="$(fetch_caller "$repo" "$default")"
-    pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"; ref="$(ref_state "$content" "$sha")"
+    REF_REPOS+=("$repo"); REF_CONTENTS+=("$content")
+    pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
-    case "$ref" in
-      main) r_main=$((r_main+1)) ;;
-      sha-current) r_current=$((r_current+1)) ;;
-      sha-stale) r_stale=$((r_stale+1)); L_SHA_STALE+=("$repo") ;;
-      other) r_other=$((r_other+1)); L_REF_OTHER+=("$repo (ref: $(reusable_ref "$content"))") ;;
-      absent) r_absent=$((r_absent+1)) ;;
-    esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }
     [[ "$pin" == pinned  && "$prose" == identical ]] && neither=$((neither+1))
   done <<<"$rows"
+  ref_block="$(ref_section "$sha" REF_REPOS REF_CONTENTS)"
+  ref_issues="$(awk '/^  \[ref-(sha-stale|other)\]/ { n++ } END { print n+0 }' <<<"$ref_block")"
 
   echo "reconcile-tag-on-merge-callers: mode=$mode scope=$SCOPE"
   echo "  canonical template : ${TEMPLATE#"$HERE/../"}  (blob ${blob:0:12})"
@@ -194,12 +230,7 @@ main() {
   echo "  COLUMN 2 — prose (the template-revision question)"
   echo "    prose-canonical               : $prose_ok"
   echo "    prose-drifted                 : $prose_drift"
-  echo "  COLUMN 3 — ref (the reusable-ref pin question)"
-  echo "    ref-main                      : $r_main"
-  echo "    ref-sha-current               : $r_current"
-  echo "    ref-sha-stale                 : $r_stale"
-  echo "    ref-other                     : $r_other"
-  echo "    ref-absent (no caller)        : $r_absent"
+  printf '%s\n' "$ref_block"
   echo "  BOTH (mutable pin AND drifted prose) : $both"
   echo "  NEITHER (pinned pin AND canonical prose) : $neither"
   echo
@@ -221,10 +252,8 @@ main() {
     echo "  [prose-drifted] $repo"
     show_how "$canonical" "$(fetch_caller "$repo" "${DEFAULTS[$repo]:-main}")"
   done
-  for repo in "${L_SHA_STALE[@]+"${L_SHA_STALE[@]}"}"; do echo "  [ref-sha-stale] $repo"; done
-  for repo in "${L_REF_OTHER[@]+"${L_REF_OTHER[@]}"}"; do echo "  [ref-other]     $repo"; done
   for repo in "${L_ABSENT[@]+"${L_ABSENT[@]}"}"; do echo "  [caller-absent] $repo"; done
-  if (( m_pin + prose_drift + a_caller + r_stale + r_other > 0 )); then
+  if (( m_pin + prose_drift + a_caller + ref_issues > 0 )); then
     echo
     echo "  (read-only. Drift is reported as debt; a caller change lands by pull request through"
     echo "   the validator and the merge queue. The scope selects the population.)"
