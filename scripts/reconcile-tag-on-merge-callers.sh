@@ -11,19 +11,20 @@
 #   ONLY mode: a caller change lands as a pull request through the validator and the merge
 #   queue, never as a write from this tool.
 #
-# TWO ORTHOGONAL QUESTIONS, reported as two columns (one merged number read as `0` on the
+# THREE ORTHOGONAL QUESTIONS, reported as three columns (one merged number read as `0` on the
 # question that matters):
 #   pin   — is the copy still running the MUTABLE action pin (`@v7`)?  (T3 / Node 20)
 #   prose — does it differ from the canonical template otherwise?      (template revision)
-# A copy can be both, either or neither.  Measured: the norm is BOTH, because every copy
-# froze at whatever template revision existed at its bootstrap.
+#   ref   — which ref does the copy pin the reusable workflow to?      (reusable-ref pin)
+# A copy can be any combination of them.  Measured: the norm is pin and prose, because every
+# copy froze at whatever template revision was current at its bootstrap.
 #
 # Every repository carries the canonical caller: the org has one caller rule, and no
 # repository decides its own. A copy that pins the reusable to a 40-hex SHA keeps that policy
-# at the current opencharly/.github `main` SHA; `ref_state`, `want_content` and `plan_action`
-# below state that rule as a pure decision table, which the verify report does not read. The
-# scope selects the POPULATION (targets or forks and their default branches), never a
-# different caller policy.
+# at the current opencharly/.github commit (`sha-current`) or is `sha-stale`; the verify report
+# counts and lists both, and `want_content`/`plan_action`/`render_canonical` below state the
+# caller policy as a pure decision table. The scope selects the POPULATION (targets or forks
+# and their default branches), never a different caller policy.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib-org.sh
@@ -132,6 +133,7 @@ main() {
   [[ -f "$TEMPLATE" ]] || { echo "missing canonical template: $TEMPLATE" >&2; exit 1; }
   local canonical; canonical="$(cat "$TEMPLATE")"
   local blob; blob="$(git -C "$HERE/.." rev-parse HEAD:.github/workflows/tag-on-merge-dispatcher.yml 2>/dev/null || true)"
+  local sha; sha="$(git -C "$HERE/.." rev-parse HEAD 2>/dev/null || true)"
   SCOPE="${SCOPE:-targets}"
   case "$SCOPE" in targets|forks) ;; *) echo "SCOPE must be targets|forks" >&2; exit 2 ;; esac
 
@@ -146,9 +148,10 @@ main() {
   fi
 
   local m_pin=0 p_pin=0 n_pin=0 a_caller=0 prose_ok=0 prose_drift=0 both=0 neither=0
-  local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=()
+  local r_main=0 r_current=0 r_stale=0 r_other=0 r_absent=0
+  local -a L_MUT=() L_DRIFT=() L_BOTH=() L_ABSENT=() L_SHA_STALE=() L_REF_OTHER=()
   local -A DEFAULTS=()
-  local repo default content pin prose
+  local repo default content pin prose ref
   while IFS=$'\t' read -r repo default; do
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
@@ -162,9 +165,16 @@ main() {
       continue
     fi
     content="$(fetch_caller "$repo" "$default")"
-    pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"
+    pin="$(pin_state "$content")"; prose="$(prose_state "$canonical" "$content")"; ref="$(ref_state "$content" "$sha")"
     case "$pin"  in mutable) m_pin=$((m_pin+1)); L_MUT+=("$repo") ;; pinned) p_pin=$((p_pin+1)) ;; no-uses) n_pin=$((n_pin+1)) ;; absent) a_caller=$((a_caller+1)); L_ABSENT+=("$repo") ;; esac
     case "$prose" in identical) prose_ok=$((prose_ok+1)) ;; drifted) prose_drift=$((prose_drift+1)); L_DRIFT+=("$repo") ;; esac
+    case "$ref" in
+      main) r_main=$((r_main+1)) ;;
+      sha-current) r_current=$((r_current+1)) ;;
+      sha-stale) r_stale=$((r_stale+1)); L_SHA_STALE+=("$repo") ;;
+      other) r_other=$((r_other+1)); L_REF_OTHER+=("$repo (ref: $(reusable_ref "$content"))") ;;
+      absent) r_absent=$((r_absent+1)) ;;
+    esac
     [[ "$pin" == mutable && "$prose" == drifted ]] && { both=$((both+1)); L_BOTH+=("$repo"); }
     [[ "$pin" == pinned  && "$prose" == identical ]] && neither=$((neither+1))
   done <<<"$rows"
@@ -172,6 +182,7 @@ main() {
   echo "reconcile-tag-on-merge-callers: mode=$mode scope=$SCOPE"
   echo "  canonical template : ${TEMPLATE#"$HERE/../"}  (blob ${blob:0:12})"
   echo "  canonical pin      : $(grep -m1 -oE 'actions/github-script@[^ ]*' "$TEMPLATE")"
+  echo "  canonical reusable : $(grep -m1 -oE 'tag-on-merge\.yml@[^ ]*' "$TEMPLATE")  (checked-out commit ${sha:-unreadable})"
   echo "  repos examined     : $(printf '%s\n' "$rows" | sed '/^$/d' | wc -l)"
   echo "  repos allow-list   : ${RECONCILE_REPOS:-<all discovered>}"
   echo
@@ -183,6 +194,12 @@ main() {
   echo "  COLUMN 2 — prose (the template-revision question)"
   echo "    prose-canonical               : $prose_ok"
   echo "    prose-drifted                 : $prose_drift"
+  echo "  COLUMN 3 — ref (the reusable-ref pin question)"
+  echo "    ref-main                      : $r_main"
+  echo "    ref-sha-current               : $r_current"
+  echo "    ref-sha-stale                 : $r_stale"
+  echo "    ref-other                     : $r_other"
+  echo "    ref-absent (no caller)        : $r_absent"
   echo "  BOTH (mutable pin AND drifted prose) : $both"
   echo "  NEITHER (pinned pin AND canonical prose) : $neither"
   echo
@@ -204,8 +221,10 @@ main() {
     echo "  [prose-drifted] $repo"
     show_how "$canonical" "$(fetch_caller "$repo" "${DEFAULTS[$repo]:-main}")"
   done
+  for repo in "${L_SHA_STALE[@]+"${L_SHA_STALE[@]}"}"; do echo "  [ref-sha-stale] $repo"; done
+  for repo in "${L_REF_OTHER[@]+"${L_REF_OTHER[@]}"}"; do echo "  [ref-other]     $repo"; done
   for repo in "${L_ABSENT[@]+"${L_ABSENT[@]}"}"; do echo "  [caller-absent] $repo"; done
-  if (( m_pin + prose_drift + a_caller > 0 )); then
+  if (( m_pin + prose_drift + a_caller + r_stale + r_other > 0 )); then
     echo
     echo "  (read-only. Drift is reported as debt; a caller change lands by pull request through"
     echo "   the validator and the merge queue. The scope selects the population.)"

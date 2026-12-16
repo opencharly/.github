@@ -217,9 +217,8 @@ jobs:
       # FAILS the same invariants.
       - name: Run the Ensure-charly engine test (offline, extracted step text)
         run: bash scripts/ensure-charly_test.sh
-      # The reconcile script's two dimensions and its repo allow-list. This test existed but
-      # nothing ran it: a script whose own coverage is never executed is a script whose
-      # regressions are found in the org instead of here.
+      # The reconcile script's three dimensions (pin, prose, and the wired ref column over a
+      # mock gh) and its repo allow-list.
       - name: Run the tag-on-merge caller-reconcile script test (offline)
         run: bash scripts/reconcile-tag-on-merge-callers_test.sh
       # opencharly/.github#294: the heads the reconcile wrote BEFORE it learned to tag
