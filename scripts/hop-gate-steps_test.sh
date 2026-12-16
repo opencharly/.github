@@ -38,6 +38,18 @@ fi
 GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-$(gh auth token)}}"
 export GH_TOKEN
 
+# The steps read a live thread through GitHub's GraphQL API with this credential. A spent quota
+# answers RATE_LIMITED on every step, which would read as a finding about the code, so the test
+# skips visibly, naming the quota, before any clone or step runs (C9). A quota that cannot be
+# read fails the test rather than skipping it.
+quota="$(gh api rate_limit --jq '.resources.graphql | "\(.remaining) \(.reset)"')" \
+  || { echo "FAIL: hop-gate-steps: cannot read the GitHub GraphQL quota" >&2; exit 1; }
+read -r quota_remaining quota_reset <<<"$quota"
+if [ "${quota_remaining:-0}" -le 0 ]; then
+  echo "SKIP  hop-gate-steps: GitHub GraphQL quota exhausted (remaining=0/5000; resets $(date -u -d "@${quota_reset:-0}" +%Y-%m-%dT%H:%M:%SZ)) — the steps read a live thread (C9)"
+  exit 0
+fi
+
 REAL_CLI="${HOP_CLI:-}"
 if [ -z "$REAL_CLI" ]; then
   git clone --quiet --depth 1 --filter=blob:none --no-checkout \

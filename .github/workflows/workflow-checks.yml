@@ -126,6 +126,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/hop-gate-steps_test.sh
+      # The live-or-skip guard (C9): a spent GraphQL quota skips visibly, naming the quota,
+      # before any clone or step; a quota that is not spent does not skip.
+      - name: Run the HOP step test's quota-skip control (offline, stubbed gh)
+        run: bash scripts/hop-gate-steps-skip_test.sh
       # The caller's PR-number resolution, against the real merge-group head_ref shapes:
       # the queue hands `refs/heads/gh-readonly-queue/...`.
       - name: Test the caller's merge-group PR-number resolution (offline, extracted step text)
