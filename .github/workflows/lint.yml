@@ -41,3 +41,8 @@ jobs:
         with:
           version: v2.16.0
           working-directory: ${{ inputs.working-directory }}
+          # Co-tenant runner jobs on one host share the temp directory, where golangci-lint
+          # takes its default lock (golangci-lint.lock); each job lints its own tree and runs in
+          # golangci-lint's own parallel-runners mode instead of exiting while another job holds
+          # the lock.
+          args: --allow-parallel-runners
