@@ -598,7 +598,13 @@ echo "ok  (I2) enable          -> continue-on-error + gated on green == 'true'"
 grep -q 'always()' "$STATE/i-report.yaml" && grep -q 'head-checks.outcome' "$STATE/i-report.yaml" && grep -q 'enable.outcome' "$STATE/i-report.yaml" \
   || { echo "FAIL: (I3) the report step must run on a failed head-checks OR a failed enable (always() + both outcomes)" >&2; exit 1; }
 grep -q 'arm-unarmed-report' "$STATE/i-report.yaml" \
-  || { echo "FAIL: (I3) the report step must own a marker comment — a new comment per retry spams the PR" >&2; exit 1; }
-echo "ok  (I3) report          -> runs on either failure, updates ONE marker comment"
+  || { echo "FAIL: (I3) the report step must own a marker comment — a second report for one head spams the PR" >&2; exit 1; }
+grep -q 'createComment' "$STATE/i-report.yaml" \
+  || { echo "FAIL: (I3) the report step must post its ASK with createComment" >&2; exit 1; }
+if grep -q 'updateComment' "$STATE/i-report.yaml"; then
+  echo "FAIL: (I3) the report step edits a posted HOP message in place (updateComment) — HOP.md rule 1 forbids editing a HOP message; post a new one or post nothing" >&2
+  exit 1
+fi
+echo "ok  (I3) report          -> runs on either failure, posts ONE report per head and never edits a posted HOP message"
 
 echo "head-settle_test: all assertions passed"

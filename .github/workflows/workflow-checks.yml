@@ -115,6 +115,11 @@ jobs:
       # extracted and run under node with mocked GitHub, classifying with the umbrella's parser.
       - name: Run the auto-close bound test (extracted script text, the umbrella's HOP parser)
         run: bash scripts/auto-close-count_test.sh
+      # The unarmed-head report step's posting contract (HOP.md rule 1): its shipped
+      # github-script runs under node with a stubbed github/context/core — one new ASK when the
+      # head has no report, nothing posted and nothing edited when it already has one.
+      - name: Run the unarmed-head report test (extracted script text, stubbed GitHub, offline)
+        run: node scripts/unarmed-report_test.mjs
       # The validator's HOP steps — the author, the threads, the verdict, the contract's BLOCK
       # and the RCA notice — as shipped, against a live merged thread, through `comment --dry-run`.
       - name: Run the gate's HOP step test (extracted step text, a live thread, nothing posted)
