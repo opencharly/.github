@@ -538,7 +538,7 @@ jobs:
       # the same tools (`cli.ts slug`, HOP.md section 12).
       - name: Resolve the author the gate addresses
         id: author
-        if: always()
+        if: failure() && steps.contract.outputs.findings == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}

@@ -53,5 +53,34 @@ else
   fail "the contract step failed under the stub: $(head -3 "$STATE/stdout")"
 fi
 
+# 3. Only a genuine finding needs an addressee. Keep the first error as the
+# job's outcome when resolving the PR or reading the contract did not work.
+awk '/- name: Check the contract/ {on=1} on && /- name: Resolve the author the gate addresses/ {author=1} author && /^ *if:/ {sub(/^ *if: /, "");print;exit}' "$WF" >"$STATE/author-if"
+awk '/- name: Post the contract.s BLOCK/ {on=1} on && /^ *if:/ {sub(/^ *if: /, "");print;exit}' "$WF" >"$STATE/block-if"
+want_guard="failure() && steps.contract.outputs.findings == 'true'"
+if [[ $(cat "$STATE/author-if") == "$want_guard" && $(cat "$STATE/block-if") == "$want_guard" ]]; then
+  pass "the contract author and BLOCK steps share the findings guard"
+else
+  fail "the contract author must be resolved only for an actual finding"
+fi
+cat >"$STATE/hop.mjs" <<'STUB'
+process.exit(Number(process.env.CONTRACT_FIXTURE_EXIT));
+STUB
+for expected_rc in 0 1 5; do
+  : >"$STATE/out"
+  rc=0
+  CONTRACT_FIXTURE_EXIT="$expected_rc" HOP_CLI="$STATE/hop.mjs" GITHUB_REPOSITORY=opencharly/fixture \
+    GITHUB_OUTPUT="$STATE/out" RUNNER_TEMP="$STATE" PR_NUMBER=1 \
+    bash -eo pipefail "$STATE/run.sh" >"$STATE/stdout" 2>&1 || rc=$?
+  found="$(cat "$STATE/out")"
+  expected_output=
+  if [[ "$expected_rc" == 1 ]]; then expected_output=findings=true; fi
+  if [[ "$rc" == "$expected_rc" && "$found" == "$expected_output" ]]; then
+    pass "contract exit $rc remains unchanged with findings output ${found:-absent}"
+  else
+    fail "contract fixture $expected_rc returned $rc with findings output ${found:-absent}"
+  fi
+done
+
 [ "$fails" -eq 0 ] || { echo "contract-keeper-set: $fails finding(s)" >&2; exit 1; }
 echo "contract-keeper-set: OK"
