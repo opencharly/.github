@@ -42,7 +42,7 @@ set -euo pipefail
 #                                by GitHub's update-branch (git-workflow).
 #   squash_merge_commit_title=PR_TITLE, squash_merge_commit_message=PR_BODY
 #                                the squash commit IS the record of the merge: its message
-#                                is the PR title and body (DESIGN D-CODE-4). No file is
+#                                is the PR title and body (/charly-internals:git-workflow). No file is
 #                                written to main after a merge (opencharly/opencharly#1464).
 #
 # THE RULESET CARRIES ONE BYPASS: the `charly-auto-merge` app, for the protected-main

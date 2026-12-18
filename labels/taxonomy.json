@@ -158,7 +158,7 @@
       "axis": "basis",
       "color": "0EA5E9",
       "description": "An authored text states something the current tree does not do.",
-      "test": "The issue quotes an authored text (doc, skill, rulebook, README, comment) that states a behaviour, command, path, name or shape the current tree does not have, with the output that contradicts it. It is always category:experience and type:fix; when the code is the wrong side the issue carries another basis."
+      "test": "The issue quotes an authored text (doc, skill, rulebook, README, comment) that states a behaviour, command, path, name or shape the current tree does not have, with the output that contradicts it. It is always type:fix, and category:experience except for the org rulebook's own text, which is category:governance; when the code is the wrong side the issue carries another basis."
     },
     {
       "name": "basis:behavior",
