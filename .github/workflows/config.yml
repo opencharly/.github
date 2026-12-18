@@ -1,7 +1,11 @@
 name: config
 
-# The `config` check of ci/classes.yml: the repository's document validates with the charly
-# release the review gate runs, and its own `ci` task runs where it declares one.
+# The `config` check of ci/classes.yml: the repository's document validates with a charly
+# release, and its own `ci` task runs where it declares one. The release is the latest one;
+# `vars.CONFIG_CHARLY_VERSION` is an EMERGENCY OVERRIDE for this job alone (repo-scoped, never
+# org scope) for a latest release that cannot run `charly box validate`. It never selects the
+# review engine, which `vars.CHARLY_VERSION` alone does, so a pin that keeps this check running
+# does not hold the review on an older engine.
 on:
   workflow_call:
     inputs:
@@ -43,7 +47,7 @@ jobs:
       - name: Install the charly release, digest-verified
         env:
           GH_TOKEN: ${{ github.token }}
-          CHARLY_VERSION: ${{ vars.CHARLY_VERSION }}
+          CHARLY_VERSION: ${{ vars.CONFIG_CHARLY_VERSION }}
         run: |
           set -euo pipefail
           if [ -z "${CHARLY_VERSION:-}" ]; then
