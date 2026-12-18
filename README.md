@@ -252,8 +252,11 @@ gh variable delete CHARLY_VERSION --repo opencharly/<repo>
 ```
 
 `vars.CONFIG_CHARLY_VERSION` is the same kind of emergency override for the `config` check
-alone (the `charly box validate` job): when the latest release cannot run it, pin only that
-job to the last release that can, and the review keeps running on the latest engine:
+alone (the `charly box validate` job): set it repo-scoped, **never at org scope**, when the
+latest release cannot run it, and that job alone is pinned to the last release that can. Unset,
+the job installs the latest release, and a release it cannot resolve fails the job loudly. The
+review keeps running on the latest engine. Remove the override once a release can run
+`charly box validate`:
 
 ```
 gh variable set    CONFIG_CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag>
