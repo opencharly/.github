@@ -153,13 +153,10 @@ Canonical files:
   seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
   disposition, because a warning in a touched file is the cutover's own output.
-- The **comments in this repo are present-state** (D-CODE-4): a workflow's or a script's
-  comment states what the code IS, and the incident history lives in the PR body.
-  `scripts/check-comment-present-state.py` fails a new comment that narrates an incident,
-  uses a history frame from its class list, or gives an issue number as the reason; a step
-  of `workflow-checks.yml` runs it with its self-test, and its baseline
-  (`scripts/comment-present-state-baseline.json`) is a hit count per file that only counts
-  DOWN in the change that removes mentions.
+- The **comments in this repo are present-state** (the org rulebook's *Present state only*): a
+  workflow's or a script's comment states what the code IS, and the incident history lives in the
+  PR body. A reader judges it — the cold reader before the push and the validator after it —
+  never a script that matches words (the umbrella's GUIDANCE.md, *Who judges a page*).
 - The issue-label taxonomy's test is `scripts/labels-test.sh`, a step in
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota, permission and refused-token classes, the shards, audit findings, the
