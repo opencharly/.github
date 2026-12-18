@@ -31,9 +31,12 @@
 # pushed: the writable tree it sees is the job's own throwaway fetch (see above), and the
 # runner's checkout is never mounted here at all.
 #
-# THE MODEL ENDPOINT is the org's existing Ollama Cloud one. The key is the org secret
-# `AI_REVIEW_API_KEY` — the SAME secret the required gate already uses — mapped onto
-# `OLLAMA_API_KEY`, the env var the image's CODEX_HOME names. One key, no new secret (C4).
+# THE MODEL ENDPOINT is fixed inside the image: its CODEX_HOME names an Ollama Cloud endpoint
+# and reads `OLLAMA_API_KEY`. The key is therefore its OWN secret, `CLAWSWEEPER_API_KEY`, never
+# the required gate's `AI_REVIEW_API_KEY`: that secret holds whatever backend the gate runs on
+# (today Anthropic), and a key must never be sent to an endpoint it does not belong to. With
+# `CLAWSWEEPER_API_KEY` unset the review is a visible skip until the image reads the gate's
+# provider-neutral `AI_REVIEW_*` settings.
 #
 # SECRETS NEVER REACH A PUBLIC SURFACE. The container's output is REDACTED (every non-empty
 # secret value replaced with `***`) before it is echoed to the job log or embedded in the PR
@@ -50,7 +53,7 @@
 # run against a candidate build. An unset variable is a LOUD failure, never a silent
 # fallback to a rolling tag.
 #
-# VISIBLE SKIP, NEVER A MOCK (C9). With no `AI_REVIEW_API_KEY` in scope the workflow posts a
+# VISIBLE SKIP, NEVER A MOCK (C9). With no `CLAWSWEEPER_API_KEY` in scope the workflow posts a
 # comment saying the review was NOT exercised and exits 0. It never fabricates a verdict.
 #
 # PUBLIC AND PRIVATE REPOS. The checkout fetch authenticates with the run's token supplied as
@@ -73,7 +76,7 @@ on:
         required: false
         type: string
     secrets:
-      AI_REVIEW_API_KEY:
+      CLAWSWEEPER_API_KEY:
         required: false
 
 # Every scope is granted to the ONE job that needs it, never workflow-wide (opencharly/.github#340).
@@ -182,7 +185,7 @@ jobs:
           IMAGE: ${{ steps.pin.outputs.image }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
-          OLLAMA_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+          OLLAMA_API_KEY: ${{ secrets.CLAWSWEEPER_API_KEY }}
           REVIEW_DIR: ${{ steps.pr.outputs.review }}
           UMBRELLA_DIR: ${{ steps.pr.outputs.umbrella }}
           PR_BODY_FILE: ${{ steps.pr.outputs.body }}
@@ -200,7 +203,7 @@ jobs:
           set -euo pipefail
           if [ -z "${OLLAMA_API_KEY:-}" ]; then
             echo "skipped=true" >> "$GITHUB_OUTPUT"
-            echo "SKIP: AI_REVIEW_API_KEY is not in scope — the review was NOT exercised."
+            echo "SKIP: CLAWSWEEPER_API_KEY is not in scope — the review was NOT exercised."
             exit 0
           fi
 
@@ -355,7 +358,7 @@ jobs:
             echo "## ClawSweeper review (advisory)"
             echo
             if [ "${SKIPPED:-}" = "true" ]; then
-              echo "**Not exercised.** \`AI_REVIEW_API_KEY\` is not in scope for this run, so no"
+              echo "**Not exercised.** \`CLAWSWEEPER_API_KEY\` is not in scope for this run, so no"
               echo "review was performed. This is a visible skip, not a pass."
             elif [ -s "$verdict" ] && jq -e . "$verdict" >/dev/null 2>&1; then
               # A VALID verdict always shows its decision, even when the markdown report came

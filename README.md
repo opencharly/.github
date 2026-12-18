@@ -221,16 +221,16 @@ charly review step as the `AI_REVIEW_*` env (`provider` / `model` / `base_url` /
 
 | Name | Kind | Default | Purpose |
 |---|---|---|---|
-| `AI_REVIEW_PROVIDER` | variable | `ollama` | LLM provider name |
-| `AI_REVIEW_BASE_URL` | variable | `https://ollama.com/v1` | Provider base URL override (empty = built-in) |
-| `AI_REVIEW_MODEL` | variable | `deepseek-v4.1-flash` | Exact model ID in the provider's catalog |
+| `AI_REVIEW_PROVIDER` | variable | `anthropic` | LLM provider name |
+| `AI_REVIEW_BASE_URL` | variable | `https://api.anthropic.com/v1/` | Provider base URL override (empty = built-in) |
+| `AI_REVIEW_MODEL` | variable | `claude-sonnet-5-5` | Exact model ID in the provider's catalog |
 | `AI_REVIEW_API_KEY` | secret | — | Provider API key (never committed) |
 | `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | `5` | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
 | `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | `5` | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
 
 The model id is passed **verbatim** to the provider's chat-completions endpoint
-(`deepseek-v4.1-flash` is an Ollama Cloud model id, served at `https://ollama.com/v1` —
-the same catalog as the local ollama `deepseek-v4.1-flash:cloud` pointer); `base_url`
+(`claude-sonnet-5-5` is served at `https://api.anthropic.com/v1/`; the backend swap recipe is in
+`opencharly/action-review` `docs/action-review.md`); `base_url`
 selects the endpoint; no `models.json` is written and no model catalog is embedded. The
 gate is charly-native: plugin-review is welded into the charly release, driven by
 `charly review --plan review-plan.yml` (plan + prompt live in
