@@ -251,6 +251,15 @@ gh variable set    CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag
 gh variable delete CHARLY_VERSION --repo opencharly/<repo>
 ```
 
+`vars.CONFIG_CHARLY_VERSION` is the same kind of emergency override for the `config` check
+alone (the `charly box validate` job): when the latest release cannot run it, pin only that
+job to the last release that can, and the review keeps running on the latest engine:
+
+```
+gh variable set    CONFIG_CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag>
+gh variable delete CONFIG_CHARLY_VERSION --repo opencharly/<repo>
+```
+
 The resolved release can still be unobtainable, so the gate measures the fetch and names the
 class it got instead of guessing at one. `asset unreachable — <url> answered HTTP <status>`
 means GitHub's download path failed to serve the asset: the engine tag and the release are both
