@@ -32,11 +32,12 @@
 # runner's checkout is never mounted here at all.
 #
 # THE MODEL ENDPOINT is fixed inside the image: its CODEX_HOME names an Ollama Cloud endpoint
-# and reads `OLLAMA_API_KEY`. The key is therefore its OWN secret, `CLAWSWEEPER_API_KEY`, never
-# the required gate's `AI_REVIEW_API_KEY`: that secret holds whatever backend the gate runs on
-# (today Anthropic), and a key must never be sent to an endpoint it does not belong to. With
-# `CLAWSWEEPER_API_KEY` unset the review is a visible skip until the image reads the gate's
-# provider-neutral `AI_REVIEW_*` settings.
+# and reads `OLLAMA_API_KEY`, and the Codex CLI accepts only the Responses wire format, which
+# the gate's Anthropic endpoint does not serve (`/v1/responses` answers 404). The key is
+# therefore its OWN secret, `CLAWSWEEPER_API_KEY`, never the required gate's `AI_REVIEW_API_KEY`:
+# that secret holds whatever backend the gate runs on (today Anthropic), and a key must never
+# be sent to an endpoint it does not belong to. With `CLAWSWEEPER_API_KEY` unset the review is
+# a visible skip.
 #
 # SECRETS NEVER REACH A PUBLIC SURFACE. The container's output is REDACTED (every non-empty
 # secret value replaced with `***`) before it is echoed to the job log or embedded in the PR
