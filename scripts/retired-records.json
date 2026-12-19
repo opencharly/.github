@@ -30,14 +30,14 @@
     },
     {
       "repo": "opencharly/plugin-migrate",
-      "file": "candy/plugin-migrate/migrations.cue",
+      "file": "migrations.cue",
       "identifier": "podman_jobs",
       "contains": "declares `podman_jobs`",
       "why": "the migration's own comment names the key it migrates away from"
     },
     {
       "repo": "opencharly/plugin-migrate",
-      "file": "candy/plugin-migrate/migrations.cue",
+      "file": "migrations.cue",
       "identifier": "podman_jobs_cap",
       "contains": "matches `podman_jobs_cap`",
       "why": "the migration's own comment names the key it matches"
