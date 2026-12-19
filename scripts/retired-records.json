@@ -29,13 +29,6 @@
       "why": "a comment recording the retirement in the marketplace's own bed"
     },
     {
-      "repo": "opencharly/plugin-box",
-      "file": ".agents/skills/build/references/merge-engine.md",
-      "identifier": "engine.build",
-      "contains": "There is no `engine.build`",
-      "why": "the same denial, in the merge-engine reference the build skill now carries"
-    },
-    {
       "repo": "opencharly/plugin-migrate",
       "file": "candy/plugin-migrate/migrations.cue",
       "identifier": "podman_jobs",
