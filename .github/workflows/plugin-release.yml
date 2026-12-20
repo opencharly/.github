@@ -188,6 +188,7 @@ jobs:
           if [ "${PUSH}" = "true" ]; then
             printf '%s' "${TOKEN}" | "${pm[@]}" login ghcr.io -u "${ACTOR}" --password-stdin
             ref="docker://ghcr.io/${name}:${TAG}"
+            by_digest="docker://ghcr.io/${name}@"
             "${pm[@]}" manifest push --all idx "${ref}"
           else
             ref="oci:${work}/layout:${TAG}"
@@ -201,5 +202,16 @@ jobs:
             || { echo "::error::the index does not list exactly the two platform images"; exit 1; }
           [ "$(jq '[.manifests[]|select(.artifactType!=null)]|length' "${work}/index.json")" = "3" ] \
             || { echo "::error::the index does not list the candy, the CUE module and the document"; exit 1; }
+          # Each role carries what it names, read back from the pushed artifact: the candy and the
+          # repository document are the root charly.yml, the CUE module is the tarball. A role that
+          # holds any other file (a go.mod, arbitrary text) is not the release.
+          for role in candy.v1+yaml:charly.yml document.v1:charly.yml cue.v1.tar:"${work}/cue.tar"; do
+            type="application/vnd.opencharly.plugin.${role%%:*}"; want="$(sha256sum "${role#*:}" | cut -d' ' -f1)"
+            adigest="$(jq -r --arg t "${type}" '[.manifests[]|select(.artifactType==$t)][0].digest' "${work}/index.json")"
+            if [ "${PUSH}" = "true" ]; then amf="$(skopeo inspect --raw "${by_digest}${adigest}")"; else amf="$(cat "${work}/layout/blobs/sha256/${adigest#sha256:}")"; fi
+            got="$(printf '%s' "${amf}" | jq -r '.layers[0].digest')"
+            [ "${got}" = "sha256:${want}" ] \
+              || { echo "::error::the ${type} artifact holds ${got}, not ${role#*:} (sha256:${want})"; exit 1; }
+          done
           echo "published: ${ref}@${digest}"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"

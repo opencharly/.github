@@ -135,4 +135,17 @@ if run_release "$STATE/no-document.yml" "$fixture" "$STATE/ctl2" 2>/dev/null; th
   fail "control 2: a workflow without the document artifact still passed — the artifact check is dead"
 fi
 echo "PASS: control 2 — a release without the document artifact goes RED"
+# Control 3: a document role that holds the module file instead of charly.yml must go RED.
+python3 - "$WF" "$STATE/wrong-document.yml" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+needle = "plugin.document.v1 idx charly.yml"
+assert needle in s, "the document artifact line was not found"
+open(sys.argv[2], "w").write(s.replace(needle, "plugin.document.v1 idx go.mod", 1))
+EOF
+if run_release "$STATE/wrong-document.yml" "$fixture" "$STATE/ctl3" 2>/dev/null; then
+  fail "control 3: a document role holding go.mod still passed — the content check is dead"
+fi
+grep -q 'artifact holds' "$STATE/ctl3/assemble.log" || fail "control 3: the release went RED, but not at the content check"
+echo "PASS: control 3 — a document role that holds go.mod goes RED"
 echo "PASS: plugin-release image test"
