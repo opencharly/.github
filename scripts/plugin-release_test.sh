@@ -66,16 +66,28 @@ run_release() {
 fixture="$STATE/fixture"
 mkdir -p "$fixture/cmd/serve" "$fixture/schema"
 cat >"$fixture/go.mod" <<'EOF'
-module example.com/plugin-fixture
+module github.com/opencharly/sdk
 
 go 1.22
+EOF
+cat >"$fixture/sdk.go" <<'EOF'
+package sdk
+
+// PluginVersion is the variable the release build stamps from the tag.
+var PluginVersion = "unstamped"
 EOF
 cat >"$fixture/cmd/serve/main.go" <<'EOF'
 package main
 
-func main() {}
+import (
+	"fmt"
+
+	"github.com/opencharly/sdk"
+)
+
+func main() { fmt.Println(sdk.PluginVersion) }
 EOF
-printf 'plugin-fixture:\n    description: A fixture.\n    module: example.com/plugin-fixture\n    provide:\n        subcommand: {fixture: {}}\n' >"$fixture/charly.yml"
+printf 'plugin-fixture:\n    description: A fixture.\n    module: github.com/opencharly/sdk\n    provide:\n        subcommand: {fixture: {}}\n' >"$fixture/charly.yml"
 printf '#Fixture: {name: string}\n' >"$fixture/schema/fixture.cue"
 
 # Case 1: the shipped workflow publishes the image of DESIGN §4.1 into a local layout.
@@ -85,6 +97,9 @@ digest="$(sed -n 's/^digest=//p' "$STATE/ok/github_output")"
 layout="$STATE/ok/runner-temp/plugin-release/layout"
 skopeo inspect --raw "oci:$layout:v2026.353.0953" >"$STATE/index.json" || fail "the layout holds no index at the release tag"
 [[ "$(jq -r .mediaType "$STATE/index.json")" == "application/vnd.oci.image.index.v1+json" ]] || fail "the release is not an OCI image index"
+layout_digest="$(jq -r '.manifests[0].digest' "$layout/index.json")"
+[[ "$digest" == "$layout_digest" ]] || fail "the output digest $digest is not the digest of the index the layout holds ($layout_digest)"
+[[ "$digest" == "sha256:$(sha256sum "$layout/blobs/sha256/${digest#sha256:}" | cut -d' ' -f1)" ]] || fail "the index blob the layout holds does not hash to the output digest"
 [[ "$(jq '[.manifests[]|select(.platform!=null)]|length' "$STATE/index.json")" == "2" ]] || fail "the index does not list the two platform images"
 for p in amd64 arm64; do
   jq -e --arg p "$p" '.manifests[]|select(.platform.os=="linux" and .platform.architecture==$p)' "$STATE/index.json" >/dev/null || fail "the index lists no linux/$p image"
@@ -107,21 +122,27 @@ if command -v file >/dev/null 2>&1; then
   [[ "$kind_amd64" == *x86-64* ]] || fail "the linux/amd64 image does not carry an amd64 binary: $kind_amd64"
 fi
 # The release is stamped from the tag through the one variable the sdk reads.
-grep -q -- '-X github.com/opencharly/sdk.PluginVersion=' "$STATE/ok/build.sh" || fail "the build does not stamp sdk.PluginVersion from the tag"
+bin_dir="$STATE/ok/runner-temp/plugin-release/bin"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+  stamped="$("$bin_dir/plugin-amd64")"
+  [[ "$stamped" == "v2026.353.0953" ]] || fail "the amd64 binary reports '$stamped', not the release tag: the stamp does not reach sdk.PluginVersion"
+fi
+grep -aq -- "v2026.353.0953" "$bin_dir/plugin-arm64" || fail "the arm64 binary does not carry the release tag: the stamp does not reach sdk.PluginVersion"
 echo "PASS: case 1 — the release is one index with two platform images and three typed artifacts"
 
 # Control 1: a workflow without the arm64 build must go RED.
 python3 - "$WF" "$STATE/no-arm64.yml" <<'EOF'
 import sys
 s = open(sys.argv[1]).read()
-needle = "for arch in amd64 arm64; do\n            GOWORK=off"
-assert needle in s, "the build loop was not found"
-open(sys.argv[2], "w").write(s.replace(needle, "for arch in amd64; do\n            GOWORK=off", 1))
+needle = "for arch in amd64 arm64; do\n            printf"
+assert needle in s, "the assemble loop was not found"
+open(sys.argv[2], "w").write(s.replace(needle, "for arch in amd64; do\n            printf", 1))
 EOF
 if run_release "$STATE/no-arm64.yml" "$fixture" "$STATE/ctl1" 2>/dev/null; then
-  fail "control 1: a workflow without the arm64 binary still passed — the platform check is dead"
+  fail "control 1: an index without the arm64 image still passed — the platform check is dead"
 fi
-echo "PASS: control 1 — a release without the arm64 platform goes RED"
+grep -q 'does not list exactly the two platform images' "$STATE/ctl1/assemble.log" || fail "control 1: the release went RED, but not at the platform check"
+echo "PASS: control 1 — an index without the arm64 image goes RED at the platform check"
 
 # Control 2: a workflow without the document artifact must go RED.
 python3 - "$WF" "$STATE/no-document.yml" <<'EOF'
@@ -148,4 +169,21 @@ if run_release "$STATE/wrong-document.yml" "$fixture" "$STATE/ctl3" 2>/dev/null;
 fi
 grep -q 'artifact holds' "$STATE/ctl3/assemble.log" || fail "control 3: the release went RED, but not at the content check"
 echo "PASS: control 3 — a document role that holds go.mod goes RED"
+# Control 4: a stamp aimed at a symbol that does not exist must be seen. The linker ignores `-X` for an
+# unknown symbol, so the build succeeds; the built binary then reports the unstamped value.
+python3 - "$WF" "$STATE/wrong-symbol.yml" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+needle = "sdk.PluginVersion=${TAG}"
+assert needle in s, "the stamp was not found"
+open(sys.argv[2], "w").write(s.replace(needle, "sdk.PluginVersionMissing=${TAG}", 1))
+EOF
+run_release "$STATE/wrong-symbol.yml" "$fixture" "$STATE/ctl4" || fail "control 4: the build with a misspelled stamp symbol did not complete"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+  [[ "$("$STATE/ctl4/runner-temp/plugin-release/bin/plugin-amd64")" != "v2026.353.0953" ]] || fail "control 4: a misspelled stamp symbol still reports the tag — the stamp check is dead"
+fi
+if grep -aq -- "v2026.353.0953" "$STATE/ctl4/runner-temp/plugin-release/bin/plugin-arm64"; then
+  fail "control 4: the arm64 binary carries the tag with a misspelled stamp symbol — the stamp check is dead"
+fi
+echo "PASS: control 4 — a stamp aimed at a missing symbol is seen in the built binaries"
 echo "PASS: plugin-release image test"

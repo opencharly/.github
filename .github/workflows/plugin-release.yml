@@ -90,7 +90,7 @@ on:
         description: 'The digest of the image index (the release''s image digest).'
         value: ${{ jobs.release.outputs.digest }}
 
-# Every scope is granted to the ONE job that needs it, never workflow-wide (opencharly/.github#340).
+# Every scope is granted to the ONE job that needs it, never workflow-wide.
 permissions: {}
 
 jobs:
@@ -194,10 +194,11 @@ jobs:
             ref="oci:${work}/layout:${TAG}"
             "${pm[@]}" manifest push --all idx "${ref}"
           fi
-          digest="$(skopeo inspect --raw "${ref}" >/dev/null && skopeo inspect "${ref}" --format '{{.Digest}}')"
-          [ -n "${digest}" ] || { echo "::error::${ref} resolved to no digest after the push"; exit 1; }
           # The index must list both platforms and the three artifacts, or it is not the release.
           skopeo inspect --raw "${ref}" > "${work}/index.json"
+          [ -s "${work}/index.json" ] || { echo "::error::${ref} resolved to no index after the push"; exit 1; }
+          # The release's image digest is the digest of the raw index bytes.
+          digest="sha256:$(sha256sum "${work}/index.json" | cut -d' ' -f1)"
           [ "$(jq '[.manifests[]|select(.platform!=null)]|length' "${work}/index.json")" = "2" ] \
             || { echo "::error::the index does not list exactly the two platform images"; exit 1; }
           [ "$(jq '[.manifests[]|select(.artifactType!=null)]|length' "${work}/index.json")" = "3" ] \
