@@ -8,9 +8,11 @@
 # fixture plugin repository (a root Go module with `cmd/serve`, a root `charly.yml` and `schema/`),
 # with `push=false`: the image lands in a local OCI layout and is read back through skopeo.
 #
-# THE CONTROLS AT THE END prove the coverage can fail: a copy of the workflow without the arm64
-# build, and a copy without the document artifact, must each go RED. A check that cannot fail is not
-# coverage.
+# THE CONTROLS AT THE END prove the coverage can fail, each on a copy of the workflow that must go
+# RED: an index without the arm64 image (control 1), a release without the document artifact
+# (control 2), a document role holding go.mod (control 3), a stamp aimed at a missing symbol
+# (control 4), and registry calls without the step's own auth file (control 5). A check that cannot
+# fail is not coverage.
 #
 # TOOLS. go, podman, skopeo and jq are required. A missing tool is a failure, never a skip: a test
 # that cannot run its subject proves nothing.

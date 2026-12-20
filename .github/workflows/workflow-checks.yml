@@ -92,7 +92,8 @@ jobs:
         run: bash scripts/setup-go-cache_test.sh
       # The plugin release image (DESIGN §4.1): the shipped build and assemble steps run in a
       # fixture plugin repository and the index is read back (two platform images, three typed
-      # artifacts), with two controls that must go RED. It needs the image tools, so they are
+      # artifacts) and the release stamp, the index digest and the registry calls checked, with five
+      # controls that must each go RED. It needs the image tools, so they are
       # established the way the reusable establishes them.
       - name: Establish the plugin release test's tools
         run: |
