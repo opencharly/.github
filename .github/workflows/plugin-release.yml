@@ -1,0 +1,223 @@
+# ORG PLUGIN RELEASE — the reusable single source for publishing a plugin release.
+#
+# WHAT IT PUBLISHES (DESIGN, the plugin declaration: what a release publishes). A plugin release is ONE multi-platform OCI image tagged with the
+# release, at `ghcr.io/<owner>/<name>`: the image of each platform (linux/amd64, linux/arm64) carries
+# that platform's binary, and the image index lists the digests of the plugin candy, the CUE module
+# and the repository document as typed artifacts. The digest of the index is the release's image
+# digest. A plugin whose candy is the repository's root `charly.yml` fills two of those roles, the
+# plugin candy and the repository document, with one file, so the index lists it once per role over
+# the same blob. The binary of each platform is the repository's `./cmd/serve`, built by this
+# workflow's `Build the platform binaries` step.
+#
+# WHO CALLS IT. Every plugin repository, through a thin caller, `.github/workflows/release.yml`,
+# that holds no build logic: no toolchain pin and no build step. It publishes on the completion of
+# the org's `tag-on-merge` workflow (which creates the CalVer tag of a merge), when that run
+# succeeded, taking the
+# repository's newest `v*` tag with `sort -V`; it builds without publishing on `pull_request` and
+# `workflow_dispatch`. This is the `image-build.yml` pattern. Its one small `tag` job names a runner;
+# the `release` job it calls names its own.
+#
+#   name: release
+#   on:
+#     workflow_run:
+#       workflows: ["tag-on-merge"]
+#       types: [completed]
+#     pull_request:
+#     workflow_dispatch:
+#   jobs:
+#     tag:
+#       runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+#       outputs:
+#         tag: ${{ steps.newest.outputs.tag }}
+#       steps:
+#         - id: newest
+#           env:
+#             EVENT: ${{ github.event_name }}
+#             CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+#             REPO: ${{ github.repository }}
+#           run: |
+#             set -euo pipefail
+#             if [ "${EVENT}" != "workflow_run" ] || [ "${CONCLUSION}" != "success" ]; then
+#               echo "tag=" >> "$GITHUB_OUTPUT"; exit 0
+#             fi
+#             tag="$(git ls-remote --tags --refs "https://github.com/${REPO}" 'v*' \
+#               | sed 's#.*refs/tags/##' | sort -V | tail -1)"
+#             [ -n "${tag}" ] || { echo "::error::no v* tag"; exit 1; }
+#             echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+#     release:
+#       needs: tag
+#       if: github.event_name != 'workflow_run' || needs.tag.outputs.tag != ''
+#       uses: opencharly/.github/.github/workflows/plugin-release.yml@main
+#       with:
+#         tag: ${{ needs.tag.outputs.tag }}
+#         push: ${{ github.event_name == 'workflow_run' }}
+#       permissions:
+#         contents: read
+#         packages: write
+#
+# THE INVARIANT. The image tag is the git tag VERBATIM, `v` included, because a `plugin:` entry
+# names its release by that tag (D-REF-3) and core pulls `ghcr.io/<owner>/<name>:<release>`.
+# `pull_request` and `workflow_dispatch` are build-only (`push: false`): the image is assembled into
+# a local OCI layout tagged `ci-<first 12 characters of the commit>` and its index is read back,
+# which is the reusable's own proof.
+#
+# THE RELEASE IS STAMPED INTO THE BINARY (D-PLUG-3: a plugin's release is stamped from its
+# repository tag at build time): the build step passes the tag to the linker as
+# `-X github.com/opencharly/sdk.PluginVersion=<tag>`, the variable the plugin sdk reads for the
+# release it reports. A build-only run stamps its `ci-<commit>` tag.
+#
+# VISIBILITY. Whether an anonymous user can pull the image is a setting of the package or of the
+# organization, and the job token does not reach either setting; a first push creates a package
+# that the organization's default visibility governs, so this workflow does not decide it.
+
+name: plugin-release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'The release tag, verbatim (v<CalVer>). Empty: a build-only run uses a local ci-<sha>.'
+        type: string
+        required: false
+        default: ''
+      push:
+        description: 'Publish the image to ghcr.io. False assembles it into a local OCI layout only (the pull_request proof).'
+        type: boolean
+        required: false
+        default: false
+    outputs:
+      digest:
+        description: 'The digest of the image index (the release''s image digest).'
+        value: ${{ jobs.release.outputs.digest }}
+
+# Every scope is granted to the ONE job that needs it, never workflow-wide.
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ${{ vars.CI_DOCKER_RUNNER_LABEL || 'opencharly-ubuntu' }}
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.assemble.outputs.digest }}
+    steps:
+      - name: Check out the tree under release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
+        with:
+          go-version-file: go.mod
+          # The fleet runners keep their module cache.
+          cache: false
+
+      - name: Establish the image tools
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1 || ! command -v skopeo >/dev/null 2>&1 \
+             || ! command -v newuidmap >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq podman skopeo uidmap
+          fi
+          podman --version
+          skopeo --version
+
+      - name: Derive the release tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG}" ]; then
+            tag="ci-${SHA:0:12}"
+          else
+            tag="${TAG}"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the platform binaries
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          bin="${RUNNER_TEMP}/plugin-release/bin"
+          rm -rf "${RUNNER_TEMP}/plugin-release"
+          mkdir -p "${bin}"
+          for arch in amd64 arm64; do
+            GOWORK=off GOOS=linux GOARCH="${arch}" CGO_ENABLED=0 \
+              go build -buildvcs=false -trimpath \
+                -ldflags "-X github.com/opencharly/sdk.PluginVersion=${TAG}" \
+                -o "${bin}/plugin-${arch}" ./cmd/serve
+          done
+
+      - name: Assemble the release image
+        id: assemble
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+          PUSH: ${{ inputs.push }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="${RUNNER_TEMP}/plugin-release"
+          bin="${work}/bin"
+          # The vfs store holds read-only directories the runner's temp cleanup cannot remove, so
+          # this step removes its own store on every exit, a failed one included.
+          cleanup() { rm -f "${work}/auth.json"; for d in "${work}/store" "${work}/run"; do if [ -e "${d}" ]; then chmod -R u+w "${d}"; rm -rf "${d}"; fi; done; }
+          trap cleanup EXIT
+          # Every registry call of this step reads and writes the step's own auth file. A long-lived
+          # runner can hold a stale credential for ghcr.io in the host's docker or containers
+          # config, and a tool that sends it is refused with a 403 on the bearer token even for a
+          # public package; this file holds only the token this job logs in with.
+          export REGISTRY_AUTH_FILE="${work}/auth.json"
+          [ -f charly.yml ] || { echo "::error::no charly.yml at the repository root: a plugin candy sits at the root of its repository"; exit 1; }
+          [ -d schema ] || { echo "::error::no schema/ directory: a plugin ships the CUE module it owns"; exit 1; }
+          pm=(podman --root "${work}/store" --runroot "${work}/run" --storage-driver vfs)
+          tar -cf "${work}/cue.tar" -C schema .
+          "${pm[@]}" manifest create idx
+          for arch in amd64 arm64; do
+            printf 'FROM scratch\nCOPY plugin-%s /plugin\nENTRYPOINT ["/plugin"]\n' "${arch}" > "${work}/Containerfile.${arch}"
+            "${pm[@]}" build --platform "linux/${arch}" -f "${work}/Containerfile.${arch}" --manifest idx "${bin}"
+          done
+          # The index lists the plugin candy, the CUE module and the repository document. A root
+          # plugin candy is the repository document too, so one blob fills two roles.
+          "${pm[@]}" manifest add --artifact --artifact-type application/vnd.opencharly.plugin.candy.v1+yaml idx charly.yml
+          "${pm[@]}" manifest add --artifact --artifact-type application/vnd.opencharly.plugin.cue.v1.tar idx "${work}/cue.tar"
+          "${pm[@]}" manifest add --artifact --artifact-type application/vnd.opencharly.plugin.document.v1 idx charly.yml
+          name="${REPOSITORY,,}"
+          if [ "${PUSH}" = "true" ]; then
+            printf '%s' "${TOKEN}" | "${pm[@]}" login ghcr.io -u "${ACTOR}" --password-stdin
+            ref="docker://ghcr.io/${name}:${TAG}"
+            by_digest="docker://ghcr.io/${name}@"
+            "${pm[@]}" manifest push --all idx "${ref}"
+          else
+            ref="oci:${work}/layout:${TAG}"
+            "${pm[@]}" manifest push --all idx "${ref}"
+          fi
+          # The index must list both platforms and the three artifacts, or it is not the release.
+          skopeo inspect --raw "${ref}" > "${work}/index.json"
+          [ -s "${work}/index.json" ] || { echo "::error::${ref} resolved to no index after the push"; exit 1; }
+          # The release's image digest is the digest of the raw index bytes.
+          digest="sha256:$(sha256sum "${work}/index.json" | cut -d' ' -f1)"
+          [ "$(jq '[.manifests[]|select(.platform!=null)]|length' "${work}/index.json")" = "2" ] \
+            || { echo "::error::the index does not list exactly the two platform images"; exit 1; }
+          [ "$(jq '[.manifests[]|select(.artifactType!=null)]|length' "${work}/index.json")" = "3" ] \
+            || { echo "::error::the index does not list the candy, the CUE module and the document"; exit 1; }
+          # Each role carries what it names, read back from the pushed artifact: the candy and the
+          # repository document are the root charly.yml, the CUE module is the tarball. A role that
+          # holds any other file (a go.mod, arbitrary text) is not the release.
+          for role in candy.v1+yaml:charly.yml document.v1:charly.yml cue.v1.tar:"${work}/cue.tar"; do
+            type="application/vnd.opencharly.plugin.${role%%:*}"; want="$(sha256sum "${role#*:}" | cut -d' ' -f1)"
+            adigest="$(jq -r --arg t "${type}" '[.manifests[]|select(.artifactType==$t)][0].digest' "${work}/index.json")"
+            if [ "${PUSH}" = "true" ]; then amf="$(skopeo inspect --raw "${by_digest}${adigest}")"; else amf="$(cat "${work}/layout/blobs/sha256/${adigest#sha256:}")"; fi
+            got="$(printf '%s' "${amf}" | jq -r '.layers[0].digest')"
+            [ "${got}" = "sha256:${want}" ] \
+              || { echo "::error::the ${type} artifact holds ${got}, not ${role#*:} (sha256:${want})"; exit 1; }
+          done
+          echo "published: ${ref}@${digest}"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"

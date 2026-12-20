@@ -90,6 +90,25 @@ jobs:
         run: bash scripts/retire-per-repo-dispatchers_test.sh
       - name: "Run the setup-go cache-decision test (offline, reads the shipped workflows)"
         run: bash scripts/setup-go-cache_test.sh
+      # The plugin release image (DESIGN §4.1): the shipped build and assemble steps run in a
+      # fixture plugin repository and the index is read back (two platform images, three typed
+      # artifacts) and the release stamp, the index digest and the registry calls checked, with five
+      # controls that must each go RED. It needs the image tools, so they are
+      # established the way the reusable establishes them.
+      - name: Establish the plugin release test's tools
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1 || ! command -v skopeo >/dev/null 2>&1 \
+             || ! command -v newuidmap >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq podman skopeo uidmap
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
+        with:
+          go-version: stable
+          cache: false
+      - name: Run the plugin release image test (extracted step text, a fixture plugin, offline)
+        run: bash scripts/plugin-release_test.sh
       # The head-settle gate lives INSIDE the reusable workflow and runs in the
       # CALLER's repository, so it cannot be a script here: the test EXTRACTS the
       # shipped step's `run:` text and runs THAT against fixtures. It is the only
