@@ -168,8 +168,13 @@ jobs:
           bin="${work}/bin"
           # The vfs store holds read-only directories the runner's temp cleanup cannot remove, so
           # this step removes its own store on every exit, a failed one included.
-          cleanup() { for d in "${work}/store" "${work}/run"; do if [ -e "${d}" ]; then chmod -R u+w "${d}"; rm -rf "${d}"; fi; done; }
+          cleanup() { rm -f "${work}/auth.json"; for d in "${work}/store" "${work}/run"; do if [ -e "${d}" ]; then chmod -R u+w "${d}"; rm -rf "${d}"; fi; done; }
           trap cleanup EXIT
+          # Every registry call of this step reads and writes the step's own auth file. A long-lived
+          # runner can hold a stale credential for ghcr.io in the host's docker or containers
+          # config, and a tool that sends it is refused with a 403 on the bearer token even for a
+          # public package; this file holds only the token this job logs in with.
+          export REGISTRY_AUTH_FILE="${work}/auth.json"
           [ -f charly.yml ] || { echo "::error::no charly.yml at the repository root: a plugin candy sits at the root of its repository"; exit 1; }
           [ -d schema ] || { echo "::error::no schema/ directory: a plugin ships the CUE module it owns"; exit 1; }
           pm=(podman --root "${work}/store" --runroot "${work}/run" --storage-driver vfs)

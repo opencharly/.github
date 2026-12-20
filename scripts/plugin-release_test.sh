@@ -186,4 +186,22 @@ if grep -aq -- "v2026.353.0953" "$STATE/ctl4/runner-temp/plugin-release/bin/plug
   fail "control 4: the arm64 binary carries the tag with a misspelled stamp symbol — the stamp check is dead"
 fi
 echo "PASS: control 4 — a stamp aimed at a missing symbol is seen in the built binaries"
+# Control 5: the step's registry calls must use the step's own auth file, never host credentials.
+assemble="$STATE/ok/assemble.sh"
+auth_line="$(grep -n 'export REGISTRY_AUTH_FILE="${work}/auth.json"' "$assemble" | cut -d: -f1 | head -1)"
+login_line="$(grep -n ' login ghcr.io' "$assemble" | cut -d: -f1 | head -1)"
+[[ -n "$auth_line" && -n "$login_line" && "$auth_line" -lt "$login_line" ]] || fail "the assemble step does not point its registry calls at its own auth file before it logs in"
+grep -q 'rm -f "${work}/auth.json"' "$assemble" || fail "the assemble step does not remove its auth file on exit"
+python3 - "$WF" "$STATE/host-auth.yml" <<'EOF'
+import sys
+s = open(sys.argv[1]).read()
+needle = '          export REGISTRY_AUTH_FILE="${work}/auth.json"\n'
+assert needle in s, "the auth file export was not found"
+open(sys.argv[2], "w").write(s.replace(needle, "", 1))
+EOF
+extract_step_run "$STATE/host-auth.yml" '^ *- name: Assemble the release image$' "$STATE/host-auth-assemble.sh"
+if grep -q 'export REGISTRY_AUTH_FILE=' "$STATE/host-auth-assemble.sh"; then
+  fail "control 5: removing the auth file export left it in the step — the check is dead"
+fi
+echo "PASS: control 5 — the step's registry calls use its own auth file, and the control sees it removed"
 echo "PASS: plugin-release image test"
