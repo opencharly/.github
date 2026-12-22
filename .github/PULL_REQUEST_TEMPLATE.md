@@ -8,6 +8,18 @@ From: your-slug
 Closes <issue>.
 <!-- `Implements <issue>` for one share of a PLAN that spans several pull requests. The validator reads the issue's thread from this line. -->
 
+## Problem statement
+<!-- What happened before this change, and what should happen instead, in brief. For a feature: what is missing today. -->
+- Observed behaviour:
+- Expected behaviour:
+- Impact: <!-- who or what is affected, and how badly -->
+
+## Root cause analysis
+<!-- Why it happened, in brief, as the issue's RCA found it. The full evidence stays on the issue. -->
+
+## Spike
+<!-- The SPIKE the PLAN relies on, and its result, in brief. The first line begins with `Supports`. -->
+
 ## Changes
 <!-- Every file and behaviour the diff touches. -->
 - Breaking change: <!-- under a `!` subject: what breaks for a consumer, and how a consumer recovers; delete the line otherwise -->

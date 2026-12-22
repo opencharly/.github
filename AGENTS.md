@@ -22,8 +22,8 @@ Canonical files:
   repository under its own concurrency group. A reusable job's group never equals a group its
   caller holds: GitHub reads that as a deadlock and fails the job at 0 s.
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: a HOP `PR` message
-  (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`, `## Changes`,
-  `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
+  (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`,
+  `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes`, `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
   author's trailer block.
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: eight closed axes, exactly one `category:`, one
