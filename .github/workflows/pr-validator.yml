@@ -6,8 +6,8 @@
 #   plan, sweep, contract, lint, go, config — the DETERMINISTIC jobs, in parallel once `plan`
 #     has read the repository's class from ci/classes.yml. `sweep` reads the tree for withdrawn
 #     identifiers; `contract` decides the pull request's facts with `pr-check` and posts its
-#     BLOCK; `lint` runs the repository's declared golangci-lint; `go` and `config` run only
-#     where the class plans them.
+#     BLOCK, and none while only the keeper's approval of the head is awaited; `lint` runs the
+#     repository's declared golangci-lint; `go` and `config` run only where the class plans them.
 #
 #   static — every planned check succeeded and no unplanned one ran.
 #
@@ -502,8 +502,10 @@ jobs:
       # `node scripts/gh/cli.ts pr-check` from the umbrella at `main` (the clone above). It reads the
       # description, the diff, the implemented issue's thread and DESIGN.md, and vets HOP.cue's
       # shapes. A finding fails this job here: the gate posts one BLOCK naming every finding by the
-      # id of the rule it enforces, and no model reads a description that breaks the contract. Any
-      # other exit is a contract that could not be decided, and fails the job as itself.
+      # id of the rule it enforces, and no model reads a description that breaks the contract. Exit 3
+      # is a guarded change whose only fault is that the keeper's approval of this head is still
+      # awaited: the check is red until it exists, and no message is posted, because the change has
+      # no defect. Any other exit is a contract that could not be decided, and fails the job as itself.
       - name: Set up Node (the contract is the umbrella's HOP tools)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
         with:
@@ -527,6 +529,8 @@ jobs:
             1) echo "findings=true" >> "$GITHUB_OUTPUT"
                echo "::error::the description breaks the contract — the BLOCK names each finding; no model was called"
                exit 1 ;;
+            3) echo "::error::a guarded change awaits the keeper's approval of this head — no BLOCK is posted; re-run this run once the keeper has approved the head"
+               exit 3 ;;
             *) echo "::error::pr-check exited $rc — the contract could not be decided"
                exit "$rc" ;;
           esac

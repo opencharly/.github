@@ -3,9 +3,11 @@
 #
 # WHAT IT PINS. The pre-model contract judges a guarded surface's approval against the keeper
 # set, so the step that runs it must receive that set: `AI_REVIEW_MAINTAINER`, the same org
-# variable the review engine reads, never a list the pull request supplies. Two halves:
+# variable the review engine reads, never a list the pull request supplies. The set in two halves:
 #   1. the shipped step's env block names `AI_REVIEW_MAINTAINER` from `vars.`;
 #   2. the step's own `run:` text, executed with the variable set, hands it to the contract.
+# It also pins what the step makes of each exit of the contract: a finding alone asks for a BLOCK, and
+# an awaited approval (exit 3) is named as awaited.
 #
 # HOW. The step's text is EXTRACTED from the workflow and run under `bash -eo pipefail` with a
 # stub `HOP_CLI` that prints the variable it sees. The stub stands in only for the umbrella's
@@ -66,7 +68,7 @@ fi
 cat >"$STATE/hop.mjs" <<'STUB'
 process.exit(Number(process.env.CONTRACT_FIXTURE_EXIT));
 STUB
-for expected_rc in 0 1 5; do
+for expected_rc in 0 1 3 5; do
   : >"$STATE/out"
   rc=0
   CONTRACT_FIXTURE_EXIT="$expected_rc" HOP_CLI="$STATE/hop.mjs" GITHUB_REPOSITORY=opencharly/fixture \
@@ -80,7 +82,15 @@ for expected_rc in 0 1 5; do
   else
     fail "contract fixture $expected_rc returned $rc with findings output ${found:-absent}"
   fi
+  cp "$STATE/stdout" "$STATE/stdout.$expected_rc"
 done
+
+# 4. An awaited approval (exit 3) is named as itself, never as a contract that could not be decided.
+if grep -q "awaits the keeper's approval of this head" "$STATE/stdout.3" && ! grep -q 'could not be decided' "$STATE/stdout.3"; then
+  pass "an awaited approval is named as awaited"
+else
+  fail "exit 3 is not named as an awaited approval: $(head -3 "$STATE/stdout.3")"
+fi
 
 [ "$fails" -eq 0 ] || { echo "contract-keeper-set: $fails finding(s)" >&2; exit 1; }
 echo "contract-keeper-set: OK"
