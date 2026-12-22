@@ -343,68 +343,28 @@ jobs:
             --session "$GITHUB_RUN_ID" --confidence "analysed on a live system" --no-model
 
   # ---------------------------------------------------------------------------
-  # THE TWO DETERMINISTIC GATES THAT MAKE A `PASS` MEAN "the head is green"
-  # (opencharly/charly#796). GATE A is the `lint` job, one of the deterministic jobs; GATE B
-  # is the head-settle step of the `arm` job.
+  # A `PASS` LANDS ONLY ON A GREEN HEAD (opencharly/charly#796). The org ruleset requires ONE context,
+  # `validate / validate`, so nothing else enforces a repository's own checks. Two gates do:
   #
-  # WHY THEY EXIST AT ALL. Checklist item QUAL (then B18) used to tell the reviewer that
-  # "CI status is NOT a review input ... branch protection enforces the repo's required
-  # checks mechanically". MEASURED, that premise was FALSE: the ONE org ruleset (23827016)
-  # requires exactly ONE context — `validate / validate` — so a repo's own `ci` job was
-  # enforced by NOBODY: not by branch protection, and (on that check's explicit
-  # instruction) not by the reviewer either. MEASURED cost, two merged heads:
-  #   charly#795 — `go` FAILED at 02:35:42Z; the review PASSed at 02:44:58Z, 9m16s LATER,
-  #                and the merge landed at 02:45:21Z on that already-red head.
-  #   charly#791 — the merge landed at 21:25:04Z while `go` was STILL RUNNING; `go` then
-  #                failed at its Test step at 21:27:24Z, 2m20s AFTER the merge.
-  # #791 is why gate B below WAITS rather than taking a snapshot: at gate time the doomed
-  # check was `in_progress`, not `failure`, so a snapshot would have missed it entirely.
-  #
-  # GATE B — EVERY CHECK ON THIS HEAD, read from the GitHub API. Generic by construction:
-  # it reproduces whatever gate the repo declares, with no linter, no checkout and no
-  # per-repo coupling. It WAITS, bounded, for in-flight checks to finish — because the
-  # review is FASTER than the repo's own CI in 4 of 5 sampled PRs (`validate` 0m40s–14m15s
-  # vs `go` 3m57s–5m11s), so failing closed the instant a check is pending would block
-  # most PRs. A check that is absent is of course not evidence of anything, so a repo
-  # with no other checks at all is unaffected.
-  #
-  # GATE A — THE REPO'S DECLARED LINT. Gate B cannot see a repo that declares a lint
-  # policy nothing ever runs (MEASURED: `plugin-check` carries `.golangci.yml` and its only
-  # workflow is `tag-on-merge.yml`). Gate A runs golangci-lint over each Go module root
-  # that has a DECLARED config — and SKIPS the rest, because falling back to
-  # golangci-lint's standard set would impose a NEW gate on repos that never linted:
-  # MEASURED, 6 of 8 sampled org repos holding a `go.mod` and NO config FAIL that standard
-  # set (`SA1019` in a generated `schema_splice_test.go` scaffold, `errcheck` on tests,
-  # one `typecheck`). The repo's own CI stays advisory, exactly as designed.
-  #
-  # CONFIG SELECTION IS THE SUBTLE PART — measured, and it decided the design.
-  # golangci-lint resolves its config by walking UP from its CWD, so `cd <module root>` is
-  # NOT what a repo's CI does. charly carries TWO configs: `charly/.golangci.yml` (the
-  # baseline its CI resolves, running `run ./charly/...` from the repo root) and the
-  # stricter curated `charly/charly/.golangci.yml`. Same commit: root config -> `0 issues`;
-  # the module's own -> `2 issues`. A naive `cd` gate would falsely red charly itself. So:
-  #   * a config at the repo root IS the repo-level policy and is applied to every module;
+  # GATE A, this job — THE REPOSITORY'S DECLARED LINT, which its own CI may never run. It runs
+  # golangci-lint over each Go module root that a DECLARED configuration governs and SKIPS the rest:
+  # golangci-lint's standard set would be a policy the repository never declared. `static` judges
+  # it, so no model reads a head that fails it. It is no finding: no verdict is written and the
+  # auto-close counter is untouched.
+  #   * a config at the repo root IS the repo-level policy and is applied to every module, with
+  #     `--config`, because golangci-lint resolves its config by walking UP from its CWD and a
+  #     module's own closer config would shadow it;
   #   * with no root config, each module uses the config it declares itself (walk-up);
-  #   * a module with neither is SKIPPED — it has declared no lint policy.
-  # `GOWORK=off` is REQUIRED: charly's 5 `tools/*` modules are not members of
-  # `charly/go.work` (`use ./charly` only), so without it the gate ERRORS on them instead
-  # of linting. With both corrections, all six charly module roots yield `0 issues`.
-  # gofmt is deliberately NOT asserted separately: it is a FORMATTER, enabled by the
-  # repo's OWN config (charly's enables it), and inventing a gofmt gate for repos that
-  # chose differently would be new policy, not enforcement.
+  #   * a module with neither is SKIPPED.
+  # `GOWORK=off` is REQUIRED: a module that is no member of the repository's go.work makes the linter
+  # fail instead of linting it.
   #
-  # GATE A GATES THE REVIEW AND THE REQUIRED CHECK: `static` judges `lint`, so no model reads a
-  # head that fails its declared lint, and `validate` fails with it. It is not a finding: no
-  # verdict is written and the auto-close counter is untouched. GATE B gates arming only.
+  # GATE B, in the `arm` job — EVERY CHECK ON THIS HEAD, read from the GitHub API. It WAITS, bounded,
+  # because the review can end before the repository's own CI does. It gates arming only.
   #
-  # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root: the review step
-  # runs in a directory of its own, and a self-modifying gate must not change what its own
-  # review input looks like.
+  # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root, so the tree under judgment
+  # cannot stand where the gate's own files do.
   # ---------------------------------------------------------------------------
-
-  # LINT. Gate A reads the PR head and the repo's declared golangci-lint config, and depends on
-  # no other job, so it runs beside `contract`.
-  # ===========================================================================
   lint:
     name: lint
     # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
