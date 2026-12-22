@@ -220,23 +220,40 @@ Nothing is hardcoded and no credential is committed. The workflow reads
 provider/model/endpoint/key from the GitHub environment and passes them to the
 charly review step as the `AI_REVIEW_*` env (`provider` / `model` / `base_url` / `api_key`). Set these as **org-level** variables/secret (Settings → Secrets and variables → Actions → New repository secret / New variable, org level, **visibility: all**):
 
-| Name | Kind | Default | Purpose |
-|---|---|---|---|
-| `AI_REVIEW_PROVIDER` | variable | `anthropic` | LLM provider name |
-| `AI_REVIEW_BASE_URL` | variable | `https://api.anthropic.com/v1/` | Provider base URL override (empty = built-in) |
-| `AI_REVIEW_MODEL` | variable | `claude-sonnet-5-5` | Exact model ID in the provider's catalog |
-| `AI_REVIEW_API_KEY` | secret | — | Provider API key (never committed) |
-| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | `5` | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
-| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | `5` | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
+| Name | Kind | Purpose |
+|---|---|---|
+| `AI_REVIEW_PROVIDER` | variable | The provider's label, used for attribution |
+| `AI_REVIEW_BASE_URL` | variable | The endpoint |
+| `AI_REVIEW_MODEL` | variable | The exact model id in the provider's catalog, sent verbatim |
+| `AI_REVIEW_API_KEY` | secret | The provider's key (never committed) |
+| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
+| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
 
-The model id is passed **verbatim** to the provider's chat-completions endpoint
-(`claude-sonnet-5-5` is served at `https://api.anthropic.com/v1/`; the backend swap recipe is in
-`opencharly/action-review` `docs/action-review.md`); `base_url`
-selects the endpoint; no `models.json` is written and no model catalog is embedded. The
-gate is charly-native: plugin-review is welded into the charly release, driven by
-`charly review --plan review-plan.yml` (plan + prompt live in
-opencharly/action-review@main — the validator spec's single config source, updated without
-touching the workflow). The gate-mechanism version surface is the **latest published charly
+The values in force: `gh variable list --org opencharly`. No model catalog is embedded.
+
+### Swap the model backend
+
+The engine speaks one OpenAI-compatible chat-completions protocol with Bearer auth, so any endpoint
+that does serves the gate, and no code names a provider. It sends a request parameter only when its
+variable is set.
+
+| Backend | `AI_REVIEW_PROVIDER` | `AI_REVIEW_BASE_URL` | `AI_REVIEW_MODEL` | Request parameters |
+|---|---|---|---|---|
+| Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
+| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`; `AI_REVIEW_TOP_P` and both penalties unset; the effort has no effect on this endpoint |
+
+1. Set the key from stdin: `gh secret set AI_REVIEW_API_KEY --org opencharly --visibility all`.
+2. Set every variable of the row, the first three first:
+   `gh variable set <NAME> --org opencharly --visibility all --body <value>`.
+3. Delete every request parameter the row does not list:
+   `gh variable delete <NAME> --org opencharly`.
+4. A variable of the same name on a repository overrides the org's there; remove or update it too.
+
+The next run uses the result.
+
+### The engine's version
+
+plugin-review is welded into the charly release. The gate runs the **latest published charly
 release**, resolved per run from the release API
 (`GET /repos/opencharly/charly/releases/latest`); every run logs `engine_source=latest` and
 the resolved tag. The engine binary is always that release's digest-verified asset, installed
@@ -281,33 +298,13 @@ the gate deliberately does NOT fall back to that route, because a silent second 
 hide the class instead of naming it (C5). It is the keeper's diagnostic when the path is
 down.
 
-## Scope & evidence baseline (honest capability statement)
+## What the review can and cannot do
 
-This gate is a **static diff + thread review** run by a fresh independent validator
-(`charly review`, the plugin-review plugin welded into the charly release). It runs
-read-only GitHub tools — `get_pr_diff`, `get_pr_commits`, `get_pr_thread` (the CURRENT
-live body is authoritative + prior comments), `get_pr_meta` — and **no shell**. For every claim
-it verifies it either (a) derives it from the diff/commits/thread, or (b)
-**cross-checks the author's pasted evidence for internal consistency** and states
-an explicit tool-limited disposition ("could not re-run from this environment")
-where independent re-execution would be required. It never fabricates a run and
-never lets a missing re-run pass on the author's word alone.
-
-Consequence for **runtime / Go / schema** classes: the gate validates pasted
-bed/regen/lint output statically — it cannot independently re-run it. Deep
-independent re-execution of runtime-class evidence remains the full shell-enabled
-fresh-evaluator agent's job in the `charly` repo; this gate is the org-wide first
-line. Authors must paste complete, self-consistent, fraud-free evidence. No more
-is overclaimed.
-
-## Self-install note
-
-On the PR that first installs this gate, the gate's end-to-end green check is not
-observable before the gate itself merges (a self-install). The validator guidance
-accordingly never treats that as a blocking finding: it verifies the mechanism
-statically, accepts an explicit keeper sign-off, and passes unless a genuinely
-fixable, non-self-blocking defect remains. This is the only instance where the
-gate's own check is not independently green.
+The model reads the pull request in one call: the description, the full diff, the commits and the
+threads, together with the rules from the umbrella's `main`. It has no tools and no shell. It
+derives what it can from those texts and checks the author's pasted evidence for consistency; it
+cannot re-run a bed, a generator or a linter, and it says so. The deterministic jobs run the lint,
+the Go suite and the configuration check on the head. An author therefore pastes complete evidence.
 
 ## The `charly-auto-merge` App (org secrets)
 

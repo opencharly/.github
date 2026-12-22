@@ -155,25 +155,15 @@ jobs:
         run: bash scripts/merge-group-resolve_test.sh
       - name: every class plans its checks, and an unknown repository fails
         run: bash scripts/ci-plan_test.sh
-      # The org-rulebook assert lives INSIDE the reusable workflow, so its
-      # coverage extracts the shipped step's text and runs THAT.
-      # It is offline: the step reads the prompt it is HANDED, and
-      # the coverage hands it a fixture — the org variable is configuration, not
-      # content, and is never copied into the repo.
-      - name: Run the org-rulebook assert test (offline, extracted step text)
-        run: bash scripts/assert-org-rulebook_test.sh
-      # The DESIGN REFERENCE fetch step lives INSIDE the reusable workflow: it clones the
-      # umbrella at `--branch main` (so the design is always the merged design; no head
-      # comparison is needed), extracts DESIGN.md, and exports AI_REVIEW_CONTEXT_FILES. Its
-      # coverage extracts the shipped step text and runs THAT against a stubbed `git`; a
-      # negative control removes the empty/header checks.
-      - name: Run the design-reference fetch test (offline, extracted step text)
-        run: bash scripts/design-source_test.sh
-      # The fail-closed DESIGN-REFERENCE guard inside the review step: a verdict is discarded
-      # when AI_REVIEW_CONTEXT_FILES was set but the engine did not load it (context-not-loaded /
-      # context-missing, both INFRA). The coverage extracts the guard block and sources it with
-      # fixtures, proving both trip paths and both clean paths.
-      - name: Run the design-reference guard test (offline, extracted guard text)
+      # THE RULES COME FROM ONE COMMIT OF THE UMBRELLA'S `main`: the coverage extracts the steps that
+      # name it, fetch its tools and hand the engine its rules, and runs THAT text over a local
+      # repository whose `main` has moved on.
+      - name: Run the rules-source test (offline, extracted step text)
+        run: bash scripts/rules-source_test.sh
+      # The guard over the rules the engine loaded: a verdict is discarded unless the engine reports
+      # the files and bytes it was given. The coverage extracts the guard block and sources it with
+      # fixtures.
+      - name: Run the rules guard test (offline, extracted guard text)
         run: bash scripts/context-guard_test.sh
       # A gate step whose own command fails must fail: a linter or a `find` behind a pipe, the
       # discard of an untrusted verdict, the release-cache prune.
@@ -200,12 +190,11 @@ jobs:
       # with a stub contract that prints the variable it sees.
       - name: Run the contract keeper-set test (extracted step text)
         run: bash scripts/contract-keeper-set_test.sh
-      # The CONFIG-LOAD class: a runner-config the pinned engine cannot load is INFRA, never
-      # counted toward auto-close, while a verdict-less run with no such signature stays EVAL.
-      # The coverage extracts the shipped classifier text and runs THAT against fixture logs;
-      # its negative control removes the guard and proves the load error falls back to EVAL.
-      - name: Run the runner-config load-class test (offline, extracted classifier text)
-        run: bash scripts/config-load-class_test.sh
+      # The class of a run with no verdict: an infrastructure failure is never counted toward
+      # auto-close, and a run with no such signature is. The coverage extracts the shipped
+      # classifier text and runs THAT against fixture logs, with a negative control.
+      - name: Run the inconclusive-class test (offline, extracted classifier text)
+        run: bash scripts/inconclusive-class_test.sh
       # The ENGINE INVARIANT: the gate runs the resolved release's digest-verified binary and
       # plugin bundle, never a charly installed on the runner, and a bundle without
       # plugin-review is INFRA rather than host-built. The coverage extracts the shipped

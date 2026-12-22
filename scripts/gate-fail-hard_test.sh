@@ -3,7 +3,7 @@
 #
 # WHAT IS UNDER TEST. Four constructs of pr-validator.yml whose own failure must fail the step:
 # the declared-lint step (a linter piped into `tee`), the Go module detection (a `find` piped
-# into `sort`), the design-reference guard's discard of an untrusted review.txt, and the
+# into `sort`), the rules guard's discard of an untrusted review.txt, and the
 # release-cache prune. Each is EXTRACTED from the shipped workflow and run with a failing input,
 # under the shell the workflow itself declares.
 #
@@ -73,12 +73,12 @@ else no "an unreadable tree fails the module detection — rc=$rc"; fi
 # 3. An untrusted review.txt that cannot be moved away fails the step.
 g="$STATE/guard"; mkdir -p "$g/rt"
 extract_step_run "$WF" '^      - name: Run the review engine' "$g/review.sh"
-awk '/# >>> design-reference guard/{f=1;next} /# <<< design-reference guard/{f=0} f' "$g/review.sh" > "$g/guard.sh"
-[ -s "$g/guard.sh" ] || { echo "FAIL  could not extract the design-reference guard block from $WF"; exit 1; }
-printf 'no provenance line\n' > "$g/rt/review.log"; printf 'Verdict: PASS\n' > "$g/rt/review.txt"; : > "$g/ref"
+awk '/# >>> rules guard/{f=1;next} /# <<< rules guard/{f=0} f' "$g/review.sh" > "$g/guard.sh"
+[ -s "$g/guard.sh" ] || { echo "FAIL  could not extract the rules guard block from $WF"; exit 1; }
+printf 'no provenance line\n' > "$g/rt/review.log"; printf 'Verdict: PASS\n' > "$g/rt/review.txt";
 chmod a-w "$g/rt"
 rc=0
-( cd "$g" && RUNNER_TEMP="$g/rt" AI_REVIEW_CONTEXT_FILES="$g/ref" \
+( cd "$g" && RUNNER_TEMP="$g/rt" RULES_LOADED="context files=1 reference_bytes=9" \
     "${SH[@]}" -c 'inconclusive_class=; verdict=PASS; discarded=false; . ./guard.sh' ) > "$g/log" 2>&1 || rc=$?
 chmod u+w "$g/rt"
 if [ "$rc" -ne 0 ]; then ok "an untrusted review.txt that cannot be moved fails the step"

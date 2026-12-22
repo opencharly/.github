@@ -1,145 +1,68 @@
-# ORG-WIDE PR VALIDATOR (reusable, called via workflow_call)
+# THE ORG'S PR VALIDATOR — reusable, called by org-wide-pr-validator-required.yml.
 #
-# THE JOBS, and their order is the design: every deterministic check first, in parallel, then
-# the model, then the one required context (D-CODE-6).
+# THE JOBS. Every deterministic check first, in parallel, then the model, then the one required
+# context (D-CODE-6).
 #
-#   plan, contract, lint, go, config — the DETERMINISTIC jobs, in parallel once `plan`
-#     has read the repository's class from ci/classes.yml. `contract` decides the pull request's
+#   plan, contract, lint, go, config — the DETERMINISTIC jobs. `plan` reads the repository's class
+#     from ci/classes.yml and names the commit of the rules. `contract` decides the pull request's
 #     facts with `pr-check` and posts its BLOCK, and none while only the keeper's approval of the
 #     head is awaited; `lint` runs the repository's declared golangci-lint; `go` and `config` run
 #     only where the class plans them.
-#
 #   static — every planned check succeeded and no unplanned one ran.
-#
-#   review — the MODEL, on a pull request's run. It needs `static`, so no model reads a change that
-#     a script refuses. A `PASS` takes two draws: a first `PASS` is drawn again and the second
-#     draw's result is the verdict.
-#
+#   review — the MODEL, on a pull request's run, through the plugin-review engine. It needs
+#     `static`, so no model reads a change that a script refuses. A `PASS` takes two draws: a first
+#     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
 #     is the gate's `PASS` for its head and its description.
-#
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
 #     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
-#     (a pull request's run) or `certify` (a queue run). A BLOCK, an ambiguous parse or an
-#     INCONCLUSIVE fails `review`, and so fails it.
+#     (a pull request's run) or `certify` (a queue run).
+#   arm — AUTO-MERGE. NOT a required check. Runs only when the verdict is PASS and `validate`
+#     succeeded; it waits for EVERY check on the head, `validate / validate` included, and arms
+#     native squash auto-merge only when all are green. So nothing merges on a head whose checks
+#     are not all green, and a busy fleet cannot redden the required check while it waits.
 #
-#   arm — AUTO-MERGE, and the price of it. NOT a required check. Runs only when the verdict is
-#     PASS and `validate` succeeded, then gate B: it waits for EVERY check on the head — INCLUDING
-#     `validate / validate` itself — and arms native squash auto-merge only when all are green.
-#     So the invariant — nothing merges on a head whose checks are not all green — is enforced
-#     where it belongs, by what gets ARMED, and a busy fleet can no longer redden the required
-#     check while it waits.
+# THE RULES. `plan` names one commit of the umbrella's `main`, and every job that judges the pull
+# request reads the rules there. `cli.ts rules` writes the system prompt, which the engine takes
+# as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the texts
+# an author works by: AGENTS.md, DESIGN.md, HOP.md and the rules of the skills, and the target
+# repository's AGENTS.md from its default branch. The pull request supplies none of them. The engine
+# prints how many files and bytes it loaded; a verdict is discarded when that is not what the
+# command wrote. The verdict names the commit.
 #
-# Both gates and their measured justification are documented at the steps themselves.
+# THE VERDICTS are never conflated: a provider that did not answer is not a code finding, and it is
+# not a pass either.
+#   PASS         -> exit 0, auto-merge armed. FAIL-CLOSED: only a review that EXITED 0 can pass. A
+#                   non-zero exit may carry a BLOCK; any other verdict such a run wrote is discarded.
+#   BLOCK        -> exit 1, a finding, whatever the review's exit code was.
+#   AMBIGUOUS    -> exit 2, PASS and BLOCK lines in one review.
+#   INCONCLUSIVE -> exit 3, no trustworthy verdict. The check stays RED, so unreviewed code never
+#                   merges. The class comes from the engine's OWN terminal line (`inconclusive: …`),
+#                   and the notice quotes that line and the engine's `request —` line.
+# Nothing is retried in the job (C5): a run with no verdict is a class to report.
+# The auto-close counts BLOCKs and the INCONCLUSIVEs the engine is answerable for
+# (AI_REVIEW_AUTO_CLOSE_AFTER, AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER). An INFRASTRUCTURE
+# INCONCLUSIVE — the provider or the runner failed, so no diff was read — is in neither count.
+# The review TEXT is NEVER routed through $GITHUB_OUTPUT (see below).
 #
-# Runs the plugin-review charly plugin to review this PR and gate it with a
-# deterministic Verdict: PASS|BLOCK, ONE review comment, $GITHUB_OUTPUT outputs.
-# (A policy auto-close step posts a SECOND, distinct notice once the counting
-# verdicts reach AI_REVIEW_AUTO_CLOSE_AFTER, or once the engine/eval INCONCLUSIVE
-# count reaches AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER; that notice is not a review
-# comment.) The BLOCK count is `BLOCK` findings plus engine/EVAL INCONCLUSIVEs; an
-# INFRASTRUCTURE INCONCLUSIVE — the provider or the GitHub runner failed, or the
-# runner-config does not load, so no diff is read — is EXCLUDED from both counts. The
-# check still goes RED for every class.
-# The engine invoked is the LATEST PUBLISHED charly release, resolved per run from
-# the release API; `vars.CHARLY_VERSION` is an EMERGENCY OVERRIDE only (empty =
-# latest), announced on every run when it is in force.
-# This workflow passes no plan path: the plain `charly review --out ...`
-# form is accepted by BOTH the pre-rewrite engine and the embedded-prompt engine,
-# so the invocation is weld-independent. The rulebook is supplied ENTIRELY from
-# configuration: `rulebook/rulebook.md` of opencharly/action-review, read from the
-# runner-config checkout (`vars.REVIEW_CONFIG_REF`, default `main`) and exported as
-# AI_REVIEW_PROMPT, REPLACES the engine's generic embedded default, so no
-# project-specific rule is baked into the binary and the merged rulebook is the one
-# in force, with no copy to keep in step. There is no REVIEW_PROMPT_PATH file mechanism and no
-# AI_REVIEW_PROMPT_EXTRA append knob — ONE prompt mechanism.
+# THE ENGINE is the LATEST PUBLISHED charly release, resolved per run from the release API and
+# installed, digest-verified, into the job's own directory; a charly installed on the runner is
+# never run. `vars.CHARLY_VERSION` (or the `charly-version` input) is an EMERGENCY OVERRIDE,
+# announced on every run it is in force.
 #
-# The review ALSO takes an optional REFERENCE input — AI_REVIEW_CONTEXT_FILES,
-# fetched into a file HERE (the umbrella's DESIGN.md at `main`, never the PR head)
-# and appended whole before the PR body. It is a SEPARATE mechanism from the prompt:
-# canonical project text the diff is judged against, never instructions authored by
-# the PR. The engine prints `context files=N reference_bytes=M`; the review step
-# discards any verdict when the var was set and that line is absent (fail-closed).
+# THE GENERATION'S BOUNDS are engine knobs forwarded from org variables. AI_REVIEW_REASONING_EFFORT
+# and AI_REVIEW_MAX_TOKENS bound a generation; AI_REVIEW_ATTEMPT_TIMEOUT and
+# AI_REVIEW_STREAM_IDLE_TIMEOUT only detect one that is too long (C5). An UNSET variable is forwarded
+# as '', which the engine reads for the effort as "send none", so the provider applies its own
+# unbounded default: AI_REVIEW_REASONING_EFFORT must stay set (opencharly/plugin-review#36). The
+# values in force: `gh variable list --org opencharly`, and the run's `request —` line.
 #
-# VERDICT TAXONOMY — these classes are NEVER conflated (a provider that did not
-# answer is not a code finding, and it is not a pass either):
-#   PASS         -> exit 0, auto-merge armed — ONLY for a review that EXITED 0.
-#                   Fail-closed (T3/T4): a non-zero review exit may carry ONLY a
-#                   real BLOCK finding; any other verdict such a run wrote is
-#                   DISCARDED as untrusted and classified INCONCLUSIVE — a
-#                   crashed or stalled review can never arm auto-merge on a
-#                   stray PASS line it happened to write.
-#   BLOCK        -> exit 1 — a real code finding from the reviewer (a finding is
-#                   a finding, whatever the review exit code was).
-#   INCONCLUSIVE -> exit 3 — no TRUSTWORTHY verdict was produced: provider
-#                   unanswered, a verdict-less review output, or a non-zero
-#                   review exit whose output was discarded. NOT a BLOCK and
-#                   NOT a pass — the check stays RED (unreviewed code can
-#                   never merge).
-#   AMBIGUOUS    -> exit 2 — mixed PASS+BLOCK lines in one review, exit 0.
-#
-# GENERATION BOUNDS — how a review stays inside the job.
-# deepseek-v4.1-flash is a REASONING model: nearly all of a review's output is
-# reasoning, and its length grows with the PR context — a long review is a
-# GENERATION-LENGTH problem, not a scheduling one. The bounds are engine knobs
-# (opencharly/plugin-review) that this workflow forwards from org vars, and the
-# run's own `request —` debug line reports the values in force (the emitted
-# INCONCLUSIVE notice quotes it). THIS COMMENT NAMES NO VALUE, which would drift;
-# read them with `gh variable get <NAME> --org opencharly`.
-#   * AI_REVIEW_REASONING_EFFORT — the thinking depth. It must STAY SET to a
-#     non-empty value until opencharly/plugin-review#36 is in the release the gate
-#     runs: this workflow forwards an UNSET var as '' (below), and the engine
-#     reads THAT ONE knob as "send no reasoning_effort", so the provider applies
-#     its own, unbounded, default instead of the declared `high`.
-#   * AI_REVIEW_MAX_TOKENS — the shared reasoning+answer budget (unset: the
-#     engine default, 262144).
-#   * AI_REVIEW_ATTEMPT_TIMEOUT — the whole-request cap on the ONE model call
-#     (unset: the engine default, 15m) — and AI_REVIEW_STREAM_IDLE_TIMEOUT, the
-#     silence bound between streamed chunks (unset: 3m).
-# A cap only DETECTS a generation that is too long; the effort and the token
-# budget BOUND it. Raising a cap never fixes an unbounded generation (C5).
-#
-# THE ACTIVE ENGINE is the latest PUBLISHED charly release, resolved per run from
-# the release API; this comment names no version, because a literal here would drift
-# the moment a release is cut. `vars.CHARLY_VERSION` (or the `charly-version` input) is
-# an EMERGENCY OVERRIDE: when set it is used AND announced on every run; when empty the
-# latest release is used. ensure-charly always installs that release's digest-verified
-# binary into the job's own directory; a charly installed on the runner is never run.
-#
-# This workflow retries NOTHING in-job (C5): a run that produced no verdict is a
-# class to REPORT, not a flake to paper over. The runner image stays
-# keeper-selectable via vars.REVIEW_RUNNER_LABEL (runs-on: below).
-#
-# STRUCTURAL ANSWER (this workflow): classify a verdict-less run as INCONCLUSIVE,
-# report it plainly on the PR, and keep the required check RED, so it can neither
-# pass code nor be mistaken for a code finding. The class comes from the engine's
-# OWN terminal line (`inconclusive: …`, plugin-review classify()), which names one
-# of three classes — the whole-request cap, an empty completion (the token budget
-# spent on reasoning before any answer), or a provider that stopped answering —
-# and the emitted comment quotes that line and the engine's `request —` line as
-# MEASURED in the run, never a canned narrative (opencharly/.github#133).
-# The review TEXT is still NEVER routed through $GITHUB_OUTPUT (see below).
-#
-# T4 — THIS FILE IS THE ORG-WIDE MERGE GUARDRAIL. A change to it requires
-# KEEPER SIGN-OFF recorded on the PR (the keeper's direction is quoted in the
-# PR body), not an agent-authored rationale alone. FAIL-CLOSED INVARIANT: PASS —
-# and therefore arming auto-merge — requires a review that exited 0; a non-zero
-# review exit may only yield BLOCK or INCONCLUSIVE, never PASS.
-#
-# T13 — THE ENGINE-CHANGE EXCEPTION (opencharly/.github#97). A change to the
-# review engine ITSELF (opencharly/plugin-review) cannot be independently reviewed
-# BY that engine: the engine is served from a fixed ref, so such a PR would be
-# graded by the PRE-change code (observed: the engine's own timeout fix returned the
-# very failure it fixed). Such a PR therefore requires the KEEPER'S SIGN-OFF
-# recorded on the PR and a keeper-performed merge — the same posture as T4.
-# This is deliberately NOT a bootstrap: serving the engine from the PR head would
-# let a PR rewrite the gate so that it approves itself, destroying the independence
-# the fresh validator exists to provide. NEVER `gh pr merge --admin`; never an
-# agent-performed bypass. The class `engine-defective` below names this condition
-# when it occurs, so a defective engine is diagnosed instead of reported as a
-# generic verdict-less run.
-# No bot tokens needed.
+# THIS FILE IS A GUARDED SURFACE: a change to it needs the keeper's sign-off on the head (C12). So
+# does a change to the engine (opencharly/plugin-review), which is judged by the engine it replaces;
+# when the released engine cannot judge its own repair, the umbrella's repo-setup skill says how it
+# lands, and the class `engine-defective` below names the condition. Serving the engine from the pull
+# request would let it approve itself.
 name: charly/pr-validator
 
 # No workflow-level concurrency, by design: the org-wide required caller dedupes per PR (below).
@@ -234,6 +157,7 @@ jobs:
     outputs:
       head_sha: ${{ steps.pr.outputs.head_sha }}
       check_ref: ${{ steps.pr.outputs.check_ref }}
+      rules_sha: ${{ steps.rules.outputs.sha }}
       go: ${{ steps.plan.outputs.go }}
       config: ${{ steps.plan.outputs.config }}
       submodules: ${{ steps.plan.outputs.submodules }}
@@ -250,6 +174,15 @@ jobs:
           # A manual dispatch runs on the default branch, so it names the head; a pull request
           # and a merge group check the event's own commit.
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
+      # The one commit whose rules judge this run: the umbrella's `main`, never the pull request's.
+      - name: Name the commit of the rules
+        id: rules
+        run: |
+          line=$(git ls-remote --exit-code https://github.com/opencharly/opencharly.git refs/heads/main)
+          sha=${line%%[[:space:]]*}
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "rules=opencharly/opencharly@$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           ref: ${{ steps.pr.outputs.head_sha }}
@@ -275,6 +208,7 @@ jobs:
 
   contract:
     name: contract
+    needs: [plan]
     # Posts the contract's BLOCK.
     permissions:
       contents: read
@@ -304,40 +238,21 @@ jobs:
             core.setOutput('base_ref', pr.base.ref);
             core.setOutput('node_id', pr.node_id);
 
-      # THE DESIGN REFERENCE — the canonical DESIGN.md and HOP.md from the UMBRELLA at
-      # `main`, never the PR head. They are REFERENCE INPUTS to the review, not instructions:
-      # the PR cannot supply them, and the engine (AI_REVIEW_CONTEXT_FILES) appends each whole
-      # before the PR body, so C3 judges the diff against the requirement text and the
-      # messages, descriptions and verdicts are judged against the protocol they follow. The
-      # engine prints an unconditional `context files=N reference_bytes=M`; the review
-      # step refuses a verdict when the var was set and that line is absent.
-      - name: Fetch the design reference
-        id: design-ref
+      - name: Fetch the umbrella's tools at the rules' commit
+        env:
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
-          # A re-run finds the previous attempt's clone; actions/checkout cleans only
-          # its own dir, so clear this sibling so a re-run cannot find a non-empty clone.
+          # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
-          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
-            --branch main https://github.com/opencharly/opencharly.git design-src
-          design_sha=$(git -C design-src rev-parse HEAD)
-          git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
-          test -s design-src/DESIGN.md
-          grep -q '^# DESIGN.md' <<<"$(head -1 design-src/DESIGN.md)"
-          git -C design-src show HEAD:HOP.md > design-src/HOP.md
-          test -s design-src/HOP.md
-          grep -q '^# HOP: The Hive Optimization Protocol' <<<"$(head -1 design-src/HOP.md)"
-          git -C design-src checkout -q HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
-          # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
-          # merged design — a PR head is a branch commit, never `main`. No head
-          # comparison is needed (and a cross-repository commit comparison would be
-          # dead code). The sha is printed so the run's evidence names the design.
-          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md) hop_bytes=$(wc -c < design-src/HOP.md)"
-          echo "design_sha=$design_sha" >> "$GITHUB_OUTPUT"
-          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md,$GITHUB_WORKSPACE/design-src/HOP.md" >> "$GITHUB_ENV"
+          git init -q design-src
+          git -C design-src remote add origin https://github.com/opencharly/opencharly.git
+          git -C design-src fetch -q --depth 1 --filter=blob:none origin "$RULES_SHA"
+          git -C design-src checkout -q FETCH_HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
+          test -s "$HOP_CLI"
 
       # THE CONTRACT — the facts of the pull request a script decides without reading for meaning,
       # decided BEFORE the model and by the same tool the author runs before the push:
-      # `node scripts/gh/cli.ts pr-check` from the umbrella at `main` (the clone above). It reads the
+      # `node scripts/gh/cli.ts pr-check` from the umbrella at the rules' commit. It reads the
       # description, the diff, the implemented issue's thread and DESIGN.md, and vets HOP.cue's
       # shapes. A finding fails this job here: the gate posts one BLOCK naming every finding by the
       # id of the rule it enforces, and no model reads a description that breaks the contract. Exit 3
@@ -355,12 +270,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
-          # The trusted keeper set the contract judges a guarded surface's approval against:
-          # the SAME org variable the review engine reads, so one list decides both.
+          # The trusted keeper set the contract judges a guarded surface's approval against.
           AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           rc=0
-          node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --json > "$RUNNER_TEMP/contract.json" || rc=$?
+          node "$HOP_CLI" pr-check "${GITHUB_REPOSITORY}#${PR_NUMBER}" --ref "$RULES_SHA" --json > "$RUNNER_TEMP/contract.json" || rc=$?
           cat "$RUNNER_TEMP/contract.json"
           case "$rc" in
             0) ;;
@@ -410,7 +325,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
-          DESIGN_SHA: ${{ steps.design-ref.outputs.design_sha }}
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
           AUTHOR: ${{ steps.author.outputs.slug }}
         run: |
           c="$RUNNER_TEMP/contract.json"
@@ -421,7 +336,7 @@ jobs:
             echo
             jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
             echo
-            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${DESIGN_SHA}); the author runs the same command for the same list."
+            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${RULES_SHA}); the author runs the same command for the same list."
           } > "$RUNNER_TEMP/contract-block.md"
           node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
             --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
@@ -483,8 +398,8 @@ jobs:
   # verdict is written and the auto-close counter is untouched. GATE B gates arming only.
   #
   # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root: the review step
-  # runs from `$GITHUB_WORKSPACE/runner-config`, and a self-modifying gate must not
-  # change what its own review input looks like.
+  # runs in a directory of its own, and a self-modifying gate must not change what its own
+  # review input looks like.
   # ---------------------------------------------------------------------------
 
   # LINT. Gate A reads the PR head and the repo's declared golangci-lint config, and depends on
@@ -700,7 +615,7 @@ jobs:
   # no model reads a change that a script refuses.
   review:
     name: review
-    needs: [static]
+    needs: [plan, static]
     # A status function, so a check the plan skipped does not skip the review with it. A merge-queue
     # entry is certified, never reviewed again (`certify`).
     if: ${{ !cancelled() && needs.static.result == 'success' && github.event_name != 'merge_group' }}
@@ -716,8 +631,7 @@ jobs:
       # The author the gate's verdict and notices address: the `From:` of the `PR` description.
       author: ${{ steps.author.outputs.slug }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
-    # The umbrella's HOP tools, from the `design-src` clone of `main` below: the ONE parser and
-    # writer of a HOP message. Every message this job reads or writes goes through it.
+    # The umbrella's HOP tools, at the rules' commit: the ONE parser and writer of a HOP message. Every message this job reads or writes goes through it.
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     # FAIL-HARD wall clock (opencharly/opencharly#199): without it a provider-unanswered review
@@ -745,59 +659,6 @@ jobs:
             core.setOutput('node_id', pr.node_id);
             // The description the verdict judges, by digest: the queue certifies this text.
             core.setOutput('body_sha256', require('crypto').createHash('sha256').update(pr.body ?? '').digest('hex'));
-
-      # THE REVIEW'S CONFIG CHECKOUT — and what it does NOT touch. This step lands
-      # in `runner-config/`, its OWN directory, and `actions/checkout` cleans only
-      # the repository directory it manages: `git clean -ffdx` runs inside
-      # `runner-config/`, never in the workspace root. The review assembles its context from
-      # the GitHub API (the PR body, every changed file's diff, the commits, every comment) and
-      # runs with `runner-config/` as its working directory.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
-        with:
-          repository: opencharly/action-review
-          # THE GATE'S OWN CONFIG IS KEEPER-PINNABLE. The runner-config is read from
-          # `vars.REVIEW_CONFIG_REF`, defaulting to `main`. A config the engine cannot
-          # load blocks every pull request, including the one that repairs it; the variable lets
-          # the keeper serve a fixed branch or tag without a merge, and `main` is the steady
-          # state.
-          ref: ${{ vars.REVIEW_CONFIG_REF || 'main' }}
-          path: runner-config
-          fetch-depth: 1
-
-      # THE ORG RULEBOOK — read from the runner-config checkout above and asserted in
-      # force, never assumed. `rulebook/rulebook.md` is the generated rulebook of
-      # opencharly/action-review, so the gate reviews with the rulebook that repository
-      # merged, at the same keeper-pinnable ref as its config. It is exported as
-      # AI_REVIEW_PROMPT, which REPLACES the engine's generic embedded prompt wholesale
-      # (the engine reads envStr("AI_REVIEW_PROMPT", embeddedPrompt)), so a missing
-      # rulebook would not fail: the review would silently run on the generic prompt,
-      # which still returns a plausible PASS/BLOCK. The two asserts make that LOUD:
-      # an empty or missing file, and a file that is not this project's rulebook (the
-      # generic prompt names no project). No later step sets AI_REVIEW_PROMPT itself:
-      # a step-level `env:` entry would override this export.
-      - name: Load the org rulebook
-        run: |
-          f=runner-config/rulebook/rulebook.md
-          if [ ! -s "$f" ]; then
-            echo "::error::the org rulebook is NOT in force — $f is missing or EMPTY in opencharly/action-review at ${REVIEW_CONFIG_REF:-main}, so the review would run on the engine's GENERIC prompt instead of the project's."
-            exit 1
-          fi
-          prompt=$(cat "$f")
-          case "$prompt" in
-            *OpenCharly*) ;;
-            *)
-              echo "::error::$f is not this project's rulebook (it does not name the project). The engine's generic fallback prompt names no project, so the wrong prompt would be in force."
-              exit 1
-              ;;
-          esac
-          delim="rulebook_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-          while grep -qF "$delim" <<<"$prompt"; do
-            delim="rulebook_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-          done
-          { echo "AI_REVIEW_PROMPT<<$delim"; printf '%s\n' "$prompt"; echo "$delim"; } >> "$GITHUB_ENV"
-          echo "rulebook=$f bytes=$(wc -c < "$f") ref=$(git -C runner-config rev-parse HEAD)"
-        env:
-          REVIEW_CONFIG_REF: ${{ vars.REVIEW_CONFIG_REF }}
 
       - name: "Ensure charly (the resolved release's binary and plugin bundle, digest-verified)"
         id: ensure-charly
@@ -1167,36 +1028,17 @@ jobs:
           fi
           echo "CHARLY_PLUGIN_DIR=$D/plugins" >> "$GITHUB_ENV"
 
-      # THE DESIGN REFERENCE — the canonical DESIGN.md and HOP.md from the UMBRELLA at
-      # `main`, never the PR head. They are REFERENCE INPUTS to the review, not instructions:
-      # the PR cannot supply them, and the engine (AI_REVIEW_CONTEXT_FILES) appends each whole
-      # before the PR body, so C3 judges the diff against the requirement text and the
-      # messages, descriptions and verdicts are judged against the protocol they follow. The
-      # engine prints an unconditional `context files=N reference_bytes=M`; the review
-      # step refuses a verdict when the var was set and that line is absent.
-      - name: Fetch the design reference
-        id: design-ref
+      - name: Fetch the umbrella's tools at the rules' commit
+        env:
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
-          # A re-run finds the previous attempt's clone; actions/checkout cleans only
-          # its own dir, so clear this sibling so a re-run cannot find a non-empty clone.
+          # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
-          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
-            --branch main https://github.com/opencharly/opencharly.git design-src
-          design_sha=$(git -C design-src rev-parse HEAD)
-          git -C design-src show HEAD:DESIGN.md > design-src/DESIGN.md
-          test -s design-src/DESIGN.md
-          grep -q '^# DESIGN.md' <<<"$(head -1 design-src/DESIGN.md)"
-          git -C design-src show HEAD:HOP.md > design-src/HOP.md
-          test -s design-src/HOP.md
-          grep -q '^# HOP: The Hive Optimization Protocol' <<<"$(head -1 design-src/HOP.md)"
-          git -C design-src checkout -q HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
-          # The clone is `--branch main` of the umbrella, so the design is ALWAYS the
-          # merged design — a PR head is a branch commit, never `main`. No head
-          # comparison is needed (and a cross-repository commit comparison would be
-          # dead code). The sha is printed so the run's evidence names the design.
-          echo "design_ref=main design_sha=$design_sha design_bytes=$(wc -c < design-src/DESIGN.md) hop_bytes=$(wc -c < design-src/HOP.md)"
-          echo "design_sha=$design_sha" >> "$GITHUB_OUTPUT"
-          echo "AI_REVIEW_CONTEXT_FILES=$GITHUB_WORKSPACE/design-src/DESIGN.md,$GITHUB_WORKSPACE/design-src/HOP.md" >> "$GITHUB_ENV"
+          git init -q design-src
+          git -C design-src remote add origin https://github.com/opencharly/opencharly.git
+          git -C design-src fetch -q --depth 1 --filter=blob:none origin "$RULES_SHA"
+          git -C design-src checkout -q FETCH_HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
+          test -s "$HOP_CLI"
 
       - name: Set up Node (the contract is the umbrella's HOP tools)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
@@ -1230,6 +1072,31 @@ jobs:
           fi
           echo "author=$slug"
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
+
+      # THE RULES the model judges by, and the prompt that says how, all from the one commit. The engine
+      # falls back to a generic prompt of its own when AI_REVIEW_PROMPT is empty, and that prompt still
+      # returns a plausible verdict, so an empty one fails here.
+      - name: Give the engine the rules
+        id: rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
+        run: |
+          node "$HOP_CLI" rules "${GITHUB_REPOSITORY}#${PR_NUMBER}" --ref "$RULES_SHA" \
+            --body-file "$RUNNER_TEMP/pr-body.md" --out "$RUNNER_TEMP/rules" > "$RUNNER_TEMP/rules.json"
+          jq . "$RUNNER_TEMP/rules.json"
+          prompt=$(cat "$(jq -r .prompt.path "$RUNNER_TEMP/rules.json")")
+          test -n "$prompt"
+          delim="prompt_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "AI_REVIEW_PROMPT<<$delim"
+            printf '%s\n' "$prompt"
+            echo "$delim"
+            jq -r '"AI_REVIEW_CONTEXT_FILES=\([.files[].path] | join(","))"' "$RUNNER_TEMP/rules.json"
+          } >> "$GITHUB_ENV"
+          jq -r '"rules=\(.rules)", "loaded=context files=\(.files | length) reference_bytes=\(.reference_bytes)"' \
+            "$RUNNER_TEMP/rules.json" >> "$GITHUB_OUTPUT"
 
       # THE THREADS the engine reads, named by the umbrella's one parser: the issue the `PR`
       # description implements, and the ids of this gate's own notices (its `RCA` and `ASK` from
@@ -1306,18 +1173,6 @@ jobs:
           AI_REVIEW_STOP: ${{ vars.AI_REVIEW_STOP || '' }}
           AI_REVIEW_CONTEXT_TOKENS: ${{ vars.AI_REVIEW_CONTEXT_TOKENS || '' }}
           AI_REVIEW_CONTEXT_MARGIN: ${{ vars.AI_REVIEW_CONTEXT_MARGIN || '' }}
-          # KEEPER SET — the configured, account-gated sign-off control. The
-          # review rulebook (AI_REVIEW_PROMPT, from `Load the org rulebook`) declares the project's keeper set
-          # as CONFIGURATION (the env `AI_REVIEW_MAINTAINER`), NOT as PR content a
-          # change asserts for itself: the rulebook's "Keeper sign-off" section
-          # names `AI_REVIEW_MAINTAINER` as the set for this run. The org variable of
-          # the same name carries `atrawog,aitrawog`. `vars` resolves in the TARGET
-          # repo's context (exact parity with the other AI_REVIEW_* knobs), so a repo
-          # may narrow or broaden its own set per-repo; empty means the engine keeps
-          # its generic default ("no designated maintainers configured"). The
-          # engine's getenvAny resolves an empty forward to "", so `|| ''` means
-          # "no override", never "empty set".
-          AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
           # The threads the engine reads, named by `Name the threads the engine reads`.
           AI_REVIEW_ISSUES: ${{ steps.threads.outputs.issues }}
           AI_REVIEW_EXCLUDE_COMMENTS: ${{ steps.threads.outputs.exclude }}
@@ -1350,8 +1205,13 @@ jobs:
           # _TOOL_RESULT_MAX_BYTES have no reader — C6.)
           AI_REVIEW_API_KEY:   ${{ secrets.AI_REVIEW_API_KEY }}
           GITHUB_TOKEN:        ${{ github.token }}
+          RULES_LOADED: ${{ steps.rules.outputs.loaded }}
         run: |
-          cd "$GITHUB_WORKSPACE/runner-config"
+          # The engine reads a `charly.yml` in its working directory, and the gate has none to give:
+          # every setting is in the environment.
+          rm -rf "$RUNNER_TEMP/review"
+          mkdir "$RUNNER_TEMP/review"
+          cd "$RUNNER_TEMP/review"
 
           # $RUNNER_TEMP/review.txt is written ONLY by a fully successful review (the
           # engine writes OutPath on the success path, after a verdict) — so clear
@@ -1421,7 +1281,7 @@ jobs:
             verdict=$(grep -E '^Verdict: (BLOCK|PASS)[[:space:]]*$' "$RUNNER_TEMP/review.txt" | sed -E 's/^Verdict: (BLOCK|PASS).*/\1/' | sort -u || true)
           fi
 
-          # FAIL-CLOSED on the review exit code (T3/T4): capturing rc must
+          # FAIL-CLOSED on the review exit code: capturing rc must
           # never mean WEAKER than the bash -e it replaced. rc != 0 means the
           # plan did not complete cleanly, so the ONLY class such a run may
           # carry is BLOCK (a real finding, written before the failure). Any
@@ -1451,7 +1311,7 @@ jobs:
           # (the endpoint answered) and failed a LATER turn / produced empty content —
           # the context-dependent class a provider-egress story cannot explain. Naming
           # it keeps a defective engine from being reported as a generic
-          # provider-unanswered run (and points at the T13 exception above).
+          # provider-unanswered run.
           engine_defective=false
           if [ "$provider_unanswered" = "true" ] &&
              grep -qE 'turn 1: [0-9]+ tool call' "$RUNNER_TEMP/review.log"; then
@@ -1474,16 +1334,6 @@ jobs:
             provider_error="${pe##* }"
           fi
 
-          # CONFIG-LOAD — the gate's own input. The engine never starts: the welded plugin
-          # cannot load `runner-config/charly.yml` (a document written for another schema, or a
-          # malformed file), so the log carries `loading charly.yml:` and there is neither a
-          # terminal class nor a verdict. That is INFRASTRUCTURE — no diff is read — so it is
-          # excluded from the auto-close count, and the notice names the config ref and the engine tag.
-          if [ -z "$terminal" ] && [ -z "$verdict" ] &&
-             grep -qE 'loading charly[.]yml:' "$RUNNER_TEMP/review.log"; then
-            inconclusive_class="config-load"
-          fi
-
           # ENGINE-BUILD — the engine never started: the welded plugin could not be BUILT
           # on this runner (a toolchain mismatch, a refused module fetch), so the log
           # carries the build failure and no verdict. That is INFRASTRUCTURE, never a
@@ -1494,23 +1344,20 @@ jobs:
             inconclusive_class="engine-build"
           fi
 
-          # >>> design-reference guard (exercised by scripts/context-guard_test.sh)
-          # CONTEXT NOT LOADED — a fail-open the gate must close. An engine that
-          # predates AI_REVIEW_CONTEXT_FILES silently ignores the env, so the review runs
-          # with no design. The engine's unconditional `context files=N reference_bytes=M`
-          # line is the proof it loaded; when the var was set but that line is absent,
-          # DISCARD any verdict and classify INFRA. A named file the engine could not read
-          # carries `inconclusive: context reference …` — the same INFRA class.
-          reference_expected=false
+          # >>> rules guard (exercised by scripts/context-guard_test.sh)
+          # RULES NOT LOADED. The engine prints `context files=N reference_bytes=M` for what it
+          # loaded, and the rules step says what it wrote. When they differ, the model judged by
+          # something else: DISCARD any verdict and classify INFRA. A file the engine could not read
+          # carries `inconclusive: context reference …`, the same INFRA class.
           reference_loaded=false
-          if [ -n "${AI_REVIEW_CONTEXT_FILES:-}" ]; then reference_expected=true; fi
-          if grep -qE 'plugin-review: context files=[0-9]+ reference_bytes=[0-9]+' "$RUNNER_TEMP/review.log"; then
+          if [ -n "${RULES_LOADED:-}" ] && grep -qxF "plugin-review: $RULES_LOADED" "$RUNNER_TEMP/review.log"; then
             reference_loaded=true
           fi
-          if [ "$reference_expected" = "true" ] && [ "$reference_loaded" != "true" ]; then
+          if [ "$reference_loaded" != "true" ]; then
+            # An engine that ended before it loaded anything keeps the class that says why.
             if grep -qE 'inconclusive: context reference' "$RUNNER_TEMP/review.log"; then
               inconclusive_class="context-missing"
-            else
+            elif [ -z "$inconclusive_class" ]; then
               inconclusive_class="context-not-loaded"
             fi
             # A verdict exists only as review.txt's line, and Parse verdict reads that file:
@@ -1521,7 +1368,7 @@ jobs:
               verdict=""
             fi
           fi
-          # <<< design-reference guard
+          # <<< rules guard
 
           # INFRA vs EVAL (the auto-close split; opencharly/.github#170). An INCONCLUSIVE is
           # NOT a code finding either way, but for the auto-close bound the question is whether
@@ -1533,10 +1380,9 @@ jobs:
           # against a 20-BLOCK allowance) on an infra hiccup.
           #   INFRA: provider stall / HTTP rejection, the whole-request attempt cap, the
           #          generation-budget empty completion, a discarded non-BLOCK verdict, a
-          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), a
-          #          runner-config that does not LOAD (config-load — the engine never
-          #          starts), and a welded plugin that cannot be BUILT (engine-build — the
-          #          engine never starts; opencharly/.github#400).
+          #          killed step (rc 124 timeout / 137 SIGKILL — the runner/abort class), rules
+          #          that did not load (context-not-loaded, context-missing), and a welded plugin
+          #          that cannot be BUILT (engine-build — the engine never starts).
           #   EVAL : engine-defective, an unrecognised engine-terminal marker, and any other
           #          verdict-less run (the engine got far enough to be judged).
           # engine_defective WINS: the engine COMPLETED turn 1 (it ran) and a later turn
@@ -1544,7 +1390,7 @@ jobs:
           # the log (the enlarged-context class), so it must NOT be excluded as infra.
           inconclusive_infra=false
           case "$inconclusive_class" in
-            attempt-cap|empty-completion|provider-unanswered|config-load|engine-build|context-not-loaded|context-missing) inconclusive_infra=true ;;
+            attempt-cap|empty-completion|provider-unanswered|engine-build|context-not-loaded|context-missing) inconclusive_infra=true ;;
           esac
           if [ -n "$provider_error" ]; then inconclusive_infra=true; fi
           if [ "$discarded" = "true" ]; then inconclusive_infra=true; fi
@@ -1581,7 +1427,7 @@ jobs:
             fi
           fi
 
-      # Second fail-closed layer (T3/T4): even if a verdict survived in
+      # Second fail-closed layer: even if a verdict survived in
       # review.txt, a non-zero review exit may only yield BLOCK — anything else
       # this step finds is classified INCONCLUSIVE, never PASS.
       - name: Parse verdict
@@ -1624,7 +1470,7 @@ jobs:
             exit 0
           fi
           distinct=$(printf '%s\n' "$found" | sed -E 's/^Verdict: (BLOCK|PASS).*/\1/' | sort -u)
-          # FAIL-CLOSED (T3/T4): a non-zero review exit may only carry a real
+          # FAIL-CLOSED: a non-zero review exit may only carry a real
           # BLOCK finding. A PASS — or a mixed PASS+BLOCK — read from a file an
           # rc != 0 run wrote is not a trustworthy pass — INCONCLUSIVE, the
           # check stays RED. A discarded non-BLOCK verdict is a runner/engine
@@ -1658,6 +1504,7 @@ jobs:
           AUTHOR: ${{ steps.author.outputs.slug }}
           REVIEWED_HEAD: ${{ steps.pr.outputs.head_sha }}
           BODY_SHA256: ${{ steps.pr.outputs.body_sha256 }}
+          RULES: ${{ steps.rules.outputs.rules }}
           PROVIDER: ${{ inputs.ai_review_provider || vars.AI_REVIEW_PROVIDER }}
           MODEL: ${{ inputs.ai_review_model || vars.AI_REVIEW_MODEL }}
         run: |
@@ -1669,6 +1516,8 @@ jobs:
             sed -E '/^Verdict: (BLOCK|PASS)[[:space:]]*$/d' "$RUNNER_TEMP/review.txt"
             echo
             echo "Description: sha256:${BODY_SHA256}"
+            echo
+            echo "Rules: ${RULES}"
             echo
             echo "[View action run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
           } > "$RUNNER_TEMP/verdict.md"
@@ -1849,7 +1698,6 @@ jobs:
           ASSET_FORM: ${{ steps.ensure-charly.outputs.asset_form }}
           ENGINE_TERMINAL: ${{ steps.review.outputs.engine_terminal }}
           ENGINE_REQUEST: ${{ steps.review.outputs.engine_request }}
-          REVIEW_CONFIG_REF: ${{ vars.REVIEW_CONFIG_REF }}
         run: |
           class="verdict-less review output"
           # Each class carries its OWN root cause; the DEFAULT is EVIDENCE-BOUNDED and
@@ -1942,26 +1790,21 @@ jobs:
             rootcause="**Root cause (measured in this run).** The engine's own terminal line names the class: the model used the shared \`max_tokens\` budget on reasoning and produced no answer (opencharly/plugin-review#12). A re-run with the same bounds reproduces it."
             remedy1="1. raise \`AI_REVIEW_MAX_TOKENS\` so reasoning leaves room for the answer, or lower \`AI_REVIEW_REASONING_EFFORT\`;"
             remedy2="2. do not re-run with unchanged bounds — the class is deterministic (C5)."
-          elif [ "$INCONCLUSIVE_CLASS" = "config-load" ]; then
-            class="the gate's own config could not be loaded — no review ran"
-            rootcause="**Root cause (measured in this run).** The review engine could not LOAD its runner-config: the log carries \`loading charly.yml:\` and NO Verdict line. The config the runners check out is \`opencharly/action-review\` at \`${REVIEW_CONFIG_REF:-main}\`, read by the engine \`${PIN_TAG}\`; a document written for a schema the engine does not accept (or a malformed file) stops the engine without reading any diff. This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
-            remedy1="1. the config's owner repairs \`charly.yml\` under the engine's schema; meanwhile the keeper can serve a fixed config by setting \`vars.REVIEW_CONFIG_REF\` to that branch or tag;"
-            remedy2="2. re-run this PR after the repair lands — a verdict-less config load never becomes a verdict by waiting (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-build" ]; then
             class="the welded review plugin could not be BUILT on this runner — the engine never started (opencharly/.github#400)"
             rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
             remedy1="1. the gate must supply the release bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
             remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
-            class="the design reference was supplied but the engine did not load it — no review ran with the design (fail-closed)"
-            rootcause="**Root cause (measured in this run).** \`AI_REVIEW_CONTEXT_FILES\` was set, but the review log carries no \`context files=N reference_bytes=M\` provenance line, so the engine did not support or did not read the reference. A verdict produced without the design the gate supplied must not pass, so it was discarded. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
-            remedy1="1. confirm the resolved engine implements \`AI_REVIEW_CONTEXT_FILES\` (the unconditional provenance line) — and if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
+            class="the engine did not load the rules it was given — its verdict was discarded"
+            rootcause="**Root cause (measured in this run).** The step \`Give the engine the rules\` wrote the rules from \`main\` and counted them, and the review log carries no \`context files=N reference_bytes=M\` line with the same numbers. The model judged by something else, or never started, so nothing it wrote counts. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
+            remedy1="1. compare the two lines in this run's log; if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
             remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
-            class="the named design reference could not be read by the engine — the review failed closed (INFRA)"
-            rootcause="**Root cause (measured in this run).** The engine reported \`inconclusive: context reference …\`: a named reference file was missing, unreadable or empty. The gate supplied the path, and the engine refuses to review without it — the intended fail-closed behaviour."
-            remedy1="1. check the \`Fetch the design reference\` step: the file must be non-empty and present at the exported path;"
-            remedy2="2. re-run after the fetch is fixed; the gate never passes a review it could not give the design."
+            class="the engine could not read a file of the rules — the review failed closed (INFRA)"
+            rootcause="**Root cause (measured in this run).** The engine reported \`inconclusive: context reference …\`: a file of the rules was missing, unreadable or empty, and the engine refuses to review without it."
+            remedy1="1. check the step \`Give the engine the rules\`: it names each file with its size;"
+            remedy2="2. re-run after the step is fixed; the gate never passes a review it could not give the rules."
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
@@ -1969,7 +1812,7 @@ jobs:
             remedy1="1. act on the instruction in the engine's quoted line above — it names the knob and the direction;"
             remedy2="2. if the marker is one the gate does not recognise, this workflow's decision table is missing a row: report the marker so the table learns it (a new engine class is a contract change, not a wording change)."
           elif [ "$ENGINE_DEFECTIVE" = "true" ] && [ -n "$PROVIDER_ERROR" ]; then
-            class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97, see the T13 engine-change exception)"
+            class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97)"
             rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in the diagnostics below. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
             remedy1="1. read the provider message in the diagnostics — it names the limit it enforced;"
             remedy2="2. treat it as the context-growth class: raising a cap or retrying does not shrink the request (C5)."
@@ -1984,10 +1827,10 @@ jobs:
             remedy1="1. read the provider message in the diagnostics below — it names the missing or wrong element;"
             remedy2="2. fix it at the review client or in the org AI_REVIEW_* variables, then open a CLEAN PR from scratch. An HTTP rejection is deterministic — do NOT retry blindly (C5)."
           elif [ "$ENGINE_DEFECTIVE" = "true" ]; then
-            class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97, see the T13 engine-change exception)"
+            class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97)"
             rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97)."
             remedy1="1. route it to the engine owner (opencharly/plugin-review) with this run's evidence artifact;"
-            remedy2="2. an engine change takes the T13 path: keeper sign-off and a keeper-performed merge."
+            remedy2="2. an engine change needs the keeper's sign-off (C12); when the released engine cannot judge its own repair, the umbrella's repo-setup skill says how it lands."
           elif [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider unanswered (the provider stopped answering within the stream-idle bound)"
             rootcause="**Root cause.** The model endpoint stopped answering — no response headers, or a stream that went silent past \`AI_REVIEW_STREAM_IDLE_TIMEOUT\`. That is a provider/endpoint matter, not a code finding."
@@ -1997,9 +1840,9 @@ jobs:
             class="charly review exited rc=${REVIEW_RC} with a non-BLOCK"
             class="$class verdict — FAIL-CLOSED: a non-zero review exit may"
             class="$class only carry a real BLOCK finding, discarded"
-            rootcause='**Root cause.** The review exited non-zero and had written a verdict that is NOT BLOCK. That verdict is untrustworthy by construction (T3/T4): a crashed or non-clean run may only carry a real BLOCK finding, so the file was moved aside and the run is reported as INCONCLUSIVE.'
+            rootcause='**Root cause.** The review exited non-zero and had written a verdict that is NOT BLOCK. That verdict is untrustworthy by construction: a crashed or non-clean run may only carry a real BLOCK finding, so the file was moved aside and the run is reported as INCONCLUSIVE.'
             remedy1="1. open a CLEAN PR from scratch once the engine is healthy — this infra failure is EXCLUDED from the auto-close count, so this thread stays open;"
-            remedy2="2. never treat a non-zero run PASS as a verdict — fail-closed is by design (T3/T4)."
+            remedy2="2. never treat a non-zero run PASS as a verdict — fail-closed is by design."
           fi
           # INFRA vs EVAL — the split the auto-close step reads (opencharly/.github#170). The
           # EXACT literal "Verdict class: infra" is what the counter excludes from the max; it
@@ -2249,7 +2092,7 @@ jobs:
   # ===========================================================================
   certify:
     name: certify
-    needs: [static]
+    needs: [plan, static]
     if: ${{ !cancelled() && needs.static.result == 'success' && github.event_name == 'merge_group' }}
     permissions:
       contents: read
@@ -2260,12 +2103,17 @@ jobs:
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     steps:
-      - name: Fetch the umbrella's HOP tools
+      - name: Fetch the umbrella's tools at the rules' commit
+        env:
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
-          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
-            --branch main https://github.com/opencharly/opencharly.git design-src
-          git -C design-src checkout -q HEAD -- scripts/gh HOP.cue
+          git init -q design-src
+          git -C design-src remote add origin https://github.com/opencharly/opencharly.git
+          git -C design-src fetch -q --depth 1 --filter=blob:none origin "$RULES_SHA"
+          git -C design-src checkout -q FETCH_HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
+          test -s "$HOP_CLI"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
         with:
           node-version: '26'
@@ -2362,12 +2210,12 @@ jobs:
       pull-requests: write
       issues: write
       checks: read
-    needs: [validate]
+    needs: [plan, validate]
     if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.verdict == 'PASS' }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 75
-    # The umbrella's HOP tools, the ONE writer of a HOP message, cloned at `main` by the step
-    # before the report that needs them.
+    # The umbrella's HOP tools, the ONE writer of a HOP message, fetched before the report that
+    # needs them.
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     steps:
@@ -2730,13 +2578,17 @@ jobs:
         with:
           node-version: '26'
 
-      - name: Fetch the umbrella's HOP tools
+      - name: Fetch the umbrella's tools at the rules' commit
         if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')
+        env:
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
-          git clone --quiet --depth 1 --filter=blob:none --no-checkout \
-            --branch main https://github.com/opencharly/opencharly.git design-src
-          git -C design-src checkout -q HEAD -- scripts/gh
+          git init -q design-src
+          git -C design-src remote add origin https://github.com/opencharly/opencharly.git
+          git -C design-src fetch -q --depth 1 --filter=blob:none origin "$RULES_SHA"
+          git -C design-src checkout -q FETCH_HEAD -- scripts/gh scripts/design-cue.sh HOP.cue
           test -s "$HOP_CLI"
 
       - name: Report an unarmed head

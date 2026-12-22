@@ -99,16 +99,15 @@ Canonical files:
   `GOPROXY: https://proxy.golang.org|direct`, whose PIPE separator falls through
   on ANY error and hands the module to its own VCS — github.com, which the same
   job already reaches.
-- The **`validate` job loads the org rulebook and asserts it is in force** before it
-  reviews anything: `Load the org rulebook` reads `rulebook/rulebook.md` from its
-  `runner-config/` checkout of `opencharly/action-review` and exports it as the engine's
-  `AI_REVIEW_PROMPT`. The engine replaces its generic prompt with that value, so a
-  missing rulebook does not fail — it silently falls back to the generic prompt, which
-  still returns a plausible verdict, so nothing reddens and the drift stays invisible.
-  The assert makes it loud; its coverage is `scripts/assert-org-rulebook_test.sh`. A step that lives inside the
-  reusable is judged by EXTRACTING its shipped text and running THAT — the
-  extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests
-  cannot drift apart in how they read the workflow.
+- **The rules a pull request is judged by come from one commit of the umbrella's `main`.** The
+  `plan` job names it, and `contract` and `review` fetch the umbrella's tools there. The step
+  `Give the engine the rules` exports the system prompt and the rule files. The engine falls back to
+  a generic prompt when it is given none, and that prompt still returns a plausible verdict, so an
+  empty prompt fails the step, and a verdict is discarded unless the engine reports the files and
+  bytes it was given. Coverage: `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
+- **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
+  THAT.** The extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests cannot
+  drift apart in how they read the workflow.
 - The **engine-pin ASSET PROBE** in `Ensure charly` decides whether the pinned release's
   assets are actually FETCHABLE before a review is attempted, and NAMES the class when
   they are not: a 5xx / transport failure / a body that is not the asset is the DOWNLOAD
@@ -134,7 +133,7 @@ Canonical files:
   seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
   disposition, because a warning in a touched file is the cutover's own output.
-- The **comments in this repo are present-state** (the org rulebook's C6): a workflow's or a
+- The **comments in this repo are present-state** (C6): a workflow's or a
   script's comment states what the code IS, and the incident history lives in the PR body. A
   reader judges it — the cold reader before the push and the validator after it — never a script
   that matches words (the umbrella's GUIDANCE.md, *Who judges a page*).
@@ -171,23 +170,15 @@ Canonical files:
   `org-wide-pr-validator-required.yml` here, never a per-repo copy (there are
   none — `.github/workflows/retire-per-repo-dispatchers.yml` deletes any that
   survive).
-- The validator rulebook in force is `rulebook/rulebook.md` of `opencharly/action-review`
-  at the ref the gate checks out (`vars.REVIEW_CONFIG_REF`, default `main`); the
-  `AI_REVIEW_*` defaults are that repo's `charly.yml`. No org variable carries the
-  rulebook, so a merge there is in force on the next review, and the keeper serves another
-  revision by pinning `REVIEW_CONFIG_REF`. A governance change is reconciled across the
-  validator rulebook, the umbrella `AGENTS.md`, `charly/AGENTS.md`, and the
-  skill source + its projection in the same change.
+- The rules the validator judges by are the umbrella's `AGENTS.md`, `DESIGN.md`, `HOP.md` and
+  skills. `scripts/gh/validator/` there holds the system prompt and the list of what the model is
+  given. A rule changes in the umbrella and is in force on the next review; nothing here carries a
+  copy, and no variable selects another source.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
-- **A change to `pr-validator.yml` is the gate ITSELF (T4): it needs a
-  KEEPER SIGN-OFF on the PR, and the sign-off goes up BEFORE the run that
-  is expected to produce a verdict** — the posting ACCOUNT is the gate
-  (`atrawog`/`aitrawog`, the keeper set), the sign-off names the head, and a sign-off
-  posted at the keeper's direction says so. Without it the review BLOCKs on T4
-  alone, whatever the diff proves (`opencharly/.github#196` was first BLOCKed on exactly
-  this; `#287` repeats the shape). Raise it when you START the change, not after the
-  first BLOCK: the gate cannot merge a promise of a future sign-off.
+- **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
+  the head** (C12). Ask for it as soon as the head is pushed. While it is awaited the `contract` job
+  fails and posts no BLOCK; the sign-off's arrival needs a re-run of the job.
 - **A called job's `permissions:` stay within the OLDEST installed caller's grant.** A called
   workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
   with zero jobs and no verdict. Installed tag-on-merge callers are copies of the canonical

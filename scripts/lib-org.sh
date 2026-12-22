@@ -2,7 +2,7 @@
 # lib-org.sh — the shared helpers of this repo's shell scripts: the org-wide cutover
 # scripts (org-ruleset.sh and retire-per-repo-dispatchers.sh), the other cutover and
 # reconciliation scripts, and the TESTS that judge a step shipped inside the reusable
-# validator (head-settle_test.sh, assert-org-rulebook_test.sh).
+# validator (head-settle_test.sh, rules-source_test.sh).
 # SOURCE this file; do not run it.
 #
 # IMPORTANT — how discovery failures are surfaced. The discovery functions RETURN a
