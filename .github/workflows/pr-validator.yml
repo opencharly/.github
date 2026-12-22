@@ -1,7 +1,7 @@
 # THE ORG'S PR VALIDATOR — reusable, called by org-wide-pr-validator-required.yml.
 #
 # THE JOBS. Every deterministic check first, in parallel, then the model, then the one required
-# context (D-CODE-6).
+# context.
 #
 #   plan, contract, lint, go, config — the DETERMINISTIC jobs. `plan` reads the repository's class
 #     from ci/classes.yml and names the commit of the rules. `contract` decides the pull request's
@@ -143,7 +143,7 @@ defaults:
 jobs:
   # ===========================================================================
   # THE DETERMINISTIC JOBS. They run in parallel; `static` judges them and `review` needs
-  # `static` (D-CODE-6).
+  # `static`.
   # ===========================================================================
   # THE CLASS PLAN — which checks this repository runs, from ci/classes.yml on opencharly/.github
   # `main`, never from the pull request.
@@ -611,7 +611,7 @@ jobs:
           exit $fail
 
   # ===========================================================================
-  # THE MODEL. It starts only when `static` passed, that is every deterministic check (D-CODE-6):
+  # THE MODEL. It starts only when `static` passed, that is every deterministic check:
   # no model reads a change that a script refuses.
   review:
     name: review

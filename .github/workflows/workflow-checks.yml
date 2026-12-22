@@ -228,7 +228,7 @@ jobs:
         run: bash scripts/tag-on-merge-calver_test.sh
       # The caller reconcile's PURE decision table: state detection, the wanted caller (the
       # SHA-pin policy applies in every scope), and install/replace/noop. No GitHub boundary is
-      # mocked here (D-CODE-5); the transport is the live-or-skipped step below.
+      # mocked here (C9); the transport is the live-or-skipped step below.
       - name: Run the caller-reconcile decision test (pure)
         run: bash scripts/reconcile-fork-callers_test.sh
       # The GitHub boundary, live or visibly skipped: the read-only verify leg runs when a

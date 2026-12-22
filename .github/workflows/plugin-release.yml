@@ -61,7 +61,7 @@
 # a local OCI layout tagged `ci-<first 12 characters of the commit>` and its index is read back,
 # which is the reusable's own proof.
 #
-# THE RELEASE IS STAMPED INTO THE BINARY (D-PLUG-3: a plugin's release is stamped from its
+# THE RELEASE IS STAMPED INTO THE BINARY (a plugin's release is stamped from its
 # repository tag at build time): the build step passes the tag to the linker as
 # `-X github.com/opencharly/sdk.PluginVersion=<tag>`, the variable the plugin sdk reads for the
 # release it reports. A build-only run stamps its `ci-<commit>` tag.
