@@ -71,16 +71,6 @@ Canonical files:
   fork from its upstream with the App token (the ruleset bypass actor), because
   org ruleset B's `workflows` rule blocks a user-token `gh repo sync` (#179). It
   never forces; a conflict is reported.
-- `scripts/retired-records.json` — the ORG's table of the mentions of a
-  withdrawn name that are NOT carriers (history, a denial, an explanation), each
-  with its reason. The retired-sweep arm reads it; a record that covers no hit
-  is itself a finding, so the table is a live classification and not a list of
-  excuses. The sweep reads the table from `main`, so a PR elsewhere that deletes a
-  covered mention turns its record STALE: the record's removal lands HERE as that
-  PR's producer, and the consumer's validator is re-run once it merges. Until the
-  consumer merges, its repo's `main` still carries the mention with no record, so
-  every other open PR there is red on it; list that repo's open PRs before the
-  removal lands.
 - `README.md` — user overview only; never agent guidance.
 
 ## Load these skills first (C0)
@@ -101,15 +91,6 @@ Canonical files:
   `pr-validator.yml` on the PR branch; no simulated review or service replaces it.
 - The merge gate is the **org-wide** `charly/pr-validator` (required check
   `validate / validate`); this repo is its own first consumer.
-- The **retired-sweep arm** — the org-wide reach for a withdrawn name — runs as
-  a STEP of the required `validate` job, in every repository, against the
-  `opencharly/spec` tag this repo pins. It is a step and not a job of its own
-  because GitHub reports a SKIPPED job to the merge gate as a success, so a
-  sweep in a job of its own could be defeated. The names and the sweep are the
-  CONTRACT's; this repo holds only the table that classifies a mention, and the
-  pin that moves only through a PR here. Its coverage is
-  `scripts/retired-sweep-arm_test.sh`, which extracts the shipped step's text
-  and runs THAT against fixtures.
 - The **engine build fetches a module the proxy refuses from its own VCS.**
   Go's `GOPROXY` is a list whose COMMA separator advances past an entry only on
   HTTP 404 or 410; every other status is terminal. The self-hosted runners'
