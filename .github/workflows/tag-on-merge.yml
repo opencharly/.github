@@ -83,6 +83,24 @@ jobs:
               return [`v${y}.${doy}.${hhmm}`, ...moduleDirs.map((dir) => `${dir}v0.${y}${doy}.${parseInt(hhmm, 10)}`)];
             }
 
+            // findModules returns the directories of a commit that hold an importable Go module: the
+            // repository's root ('') and, for a plugin, candy/<repo>/. readTree(sha) reads one git tree;
+            // the first is the commit's own.
+            // PURE: readTree is the caller's, so a test binds a fixture and never fakes an API.
+            async function findModules(repoName, sha, readTree) {
+              const found = [];
+              let dir = '';
+              for (const next of ['candy', repoName, null]) {
+                const tree = await readTree(sha);
+                if (tree.some((e) => e.path === 'go.mod')) found.push(dir);
+                const sub = tree.find((e) => e.path === next && e.type === 'tree');
+                if (!sub) break;
+                dir += `${next}/`;
+                sha = sub.sha;
+              }
+              return found;
+            }
+
             // planCalver returns the tags a merge still lacks: it starts at the merge commit's minute
             // and probes forward until no other merge has a tag of the minute. lookup(tag) reports
             // 'free', 'ours' (it already points at this merge) or 'other'.
@@ -106,18 +124,10 @@ jobs:
               const { data: commit } = await github.rest.git.getCommit({ ...repo, commit_sha: sha });
               const base = new Date(commit.committer.date);
 
-              // A repository's importable module is at its root or, for a plugin, in candy/<repo>/.
-              const moduleDirs = [];
-              let dir = '', treeSha = sha;
-              for (const next of ['candy', repo.repo, null]) {
-                const { data: { tree } } = await github.rest.git.getTree({ ...repo, tree_sha: treeSha });
-                if (tree.some((e) => e.path === 'go.mod')) moduleDirs.push(dir);
-                const sub = tree.find((e) => e.path === next && e.type === 'tree');
-                if (!sub) break;
-                dir += `${next}/`;
-                treeSha = sub.sha;
-              }
-
+              const moduleDirs = await findModules(repo.repo, sha, async (treeSha) => {
+                const { data } = await github.rest.git.getTree({ ...repo, tree_sha: treeSha });
+                return data.tree;
+              });
               const missing = await planCalver(base, async (tag) => {
                 try {
                   const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
