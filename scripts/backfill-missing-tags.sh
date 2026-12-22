@@ -11,10 +11,8 @@
 # never moves, deletes or re-points an existing tag. An existing tag at the head means the
 # repo is left entirely alone, which is also what makes a second run a no-op.
 #
-# THE FORM IS PER REPO, mirroring the reusable's tag-on-merge: a root Go module consumed
-# through the proxy (sdk, spec, plugin-gh) is tagged in Go's form v0.<y><doy>.<hhmm>; every
-# other repo gets the plain CalVer. A plain v<major> tag on a proxy-consumed module needs a
-# /vN module path and no consumer could name it — that is worse than no tag.
+# THE FORM IS THE CALVER TAG for every repo (`calver_at`): the heads it finds are caller commits,
+# which change no Go module.
 #
 # WHAT IT WILL NOT TOUCH. A repo with no tag-on-merge caller mints no releases
 # (`caller-absent`), so tagging it would invent a release the repo never had. The source

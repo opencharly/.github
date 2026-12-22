@@ -1,6 +1,7 @@
 # ORG-WIDE TAG-ON-MERGE (reusable via workflow_call)
 #
-# For every merged PR without a CalVer tag, creates the CalVer tag at the merge commit.
+# Creates the tags of every merged PR at its merge commit: the CalVer tag, and the same minute in
+# Go's form where the commit has a Go module at the repository's root or in candy/<repo>/.
 # The record of the merge is the squash commit itself: every repository's
 # squash_merge_commit_message is PR_BODY (scripts/org-ruleset.sh), so the
 # commit the tag names carries the PR title and body. Nothing is written to main.
@@ -71,104 +72,76 @@ jobs:
           script: |
             const repo = { ...context.repo };
 
-            // planCalver names a merge's CalVer: start at the merge commit's minute and probe
-            // forward until a minute is free. lookup(tag) reports 'free', 'ours' (a tag already
-            // pointing at this merge, the idempotent reuse) or 'other' (another merge owns it).
+            // releaseTags names the tags of a merge in one minute: the repository's CalVer, which a
+            // document names it by, and the same minute in Go's form for each Go module of the
+            // commit, because Go takes no `v2026.…` release of a module without `/v2026` in its path.
+            // moduleDirs has '' for the repository's root and a trailing slash on any other directory.
+            function releaseTags(d, moduleDirs) {
+              const y = d.getUTCFullYear();
+              const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
+              const hhmm = String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0');
+              return [`v${y}.${doy}.${hhmm}`, ...moduleDirs.map((dir) => `${dir}v0.${y}${doy}.${parseInt(hhmm, 10)}`)];
+            }
+
+            // findModules returns the directories of a commit that hold an importable Go module: the
+            // repository's root ('') and, for a plugin, candy/<repo>/. readTree(sha) reads one git tree;
+            // the first is the commit's own.
+            // PURE: readTree is the caller's, so a test binds a fixture and never fakes an API.
+            async function findModules(repoName, sha, readTree) {
+              const found = [];
+              let dir = '';
+              for (const next of ['candy', repoName, null]) {
+                const tree = await readTree(sha);
+                if (tree.some((e) => e.path === 'go.mod')) found.push(dir);
+                const sub = tree.find((e) => e.path === next && e.type === 'tree');
+                if (!sub) break;
+                dir += `${next}/`;
+                sha = sub.sha;
+              }
+              return found;
+            }
+
+            // planCalver returns the tags a merge still lacks: it starts at the merge commit's minute
+            // and probes forward until no other merge has a tag of the minute. lookup(tag) reports
+            // 'free', 'ours' (it already points at this merge) or 'other'.
             // PURE: lookup is the caller's probe, so a test binds a fixture and never fakes an API.
-            async function planCalver(base, lookup, isGoModuleRepo, repoName) {
+            async function planCalver(base, lookup, moduleDirs) {
               for (let offset = 0; offset < 60; offset++) {
-                const d = new Date(base.getTime() + offset * 60000);
-                const y = d.getUTCFullYear();
-                const doy = String(Math.floor((d - new Date(y, 0, 0)) / 86400000)).padStart(3, '0');
-                const hh = String(d.getUTCHours()).padStart(2, '0');
-                const mm = String(d.getUTCMinutes()).padStart(2, '0');
-                const tag = isGoModuleRepo
-                  ? `v0.${y}${doy}.${parseInt(hh + mm)}`
-                  : `v${y}.${doy}.${hh}${mm}`;
-                const state = await lookup(tag);
-                if (state === 'other') continue;
-                return { tag, moduleTag: `candy/${repoName}/v0.${y}${doy}.${parseInt(hh + mm)}`, free: state === 'free' };
+                const tags = releaseTags(new Date(base.getTime() + offset * 60000), moduleDirs);
+                const states = [];
+                for (const tag of tags) states.push(await lookup(tag));
+                if (states.includes('other')) continue;
+                return tags.filter((_, i) => states[i] === 'free');
               }
               return null;
             }
 
             async function processMergedPr(pr) {
               if (!pr.merged_at || !pr.merge_commit_sha) return;
+              const sha = pr.merge_commit_sha;
 
               // Compute CalVer from merge commit time
-              const { data: commit } = await github.rest.git.getCommit({
-                ...repo, commit_sha: pr.merge_commit_sha,
-              });
+              const { data: commit } = await github.rest.git.getCommit({ ...repo, commit_sha: sha });
               const base = new Date(commit.committer.date);
 
-              // The ROOT Go-module repos that are CONSUMED VIA THE MODULE PROXY
-              // are tagged in Go's form; everything else gets the plain repo
-              // CalVer. A consumer's go.mod pins them at `v0.<YYYYDDD>.<HHMM>`
-              // exactly, so a plain `v<YYYY>.<DDD>.<HHMM>` tag (major >= 2, which
-              // would need a /vN module-path suffix) is unusable as a module
-              // version. The criterion is "root module with an external Go-module
-              // consumer", NOT merely "has a root go.mod": charly-streamer is a
-              // root module (a binary) nobody imports via the proxy and keeps the
-              // plain CalVer.
-              //
-              // spec was missing from this list, so its Go-module releases stopped
-              // at v0.2026232.520 while its repo tags kept advancing: every spec
-              // change after that day merged but was UNCONSUMABLE, because no
-              // consumer could name a version containing it. plugin-gh (a
-              // root-module plugin repo consumed by plugin-review/plugin-pipeline)
-              // was the same trap. ADD A NEW PROXY-CONSUMED ROOT-MODULE REPO HERE.
-              // Candy repos are unaffected — they are tagged separately below in
-              // `candy/<repo>/v0.…` form.
-              const goModuleRepos = ['sdk', 'spec', 'plugin-gh'];
-              const isGoModuleRepo = goModuleRepos.includes(repo.repo);
-
-              // A CalVer names ONE minute; planCalver probes to a free one.
-              const plan = await planCalver(base, async (candidate) => {
+              const moduleDirs = await findModules(repo.repo, sha, async (treeSha) => {
+                const { data } = await github.rest.git.getTree({ ...repo, tree_sha: treeSha });
+                return data.tree;
+              });
+              const missing = await planCalver(base, async (tag) => {
                 try {
-                  const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${candidate}` });
-                  return ref.object.sha === pr.merge_commit_sha ? 'ours' : 'other';
+                  const { data: ref } = await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
+                  return ref.object.sha === sha ? 'ours' : 'other';
                 } catch (e) {
                   if (e.status === 404) return 'free';
                   throw e;
                 }
-              }, isGoModuleRepo, repo.repo);
-              if (!plan) throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
-              const { tag, moduleTag, free } = plan;
+              }, moduleDirs);
+              if (!missing) throw new Error(`PR #${pr.number}: no free CalVer minute within 60`);
 
-
-              if (free) {
-                await github.rest.git.createRef({
-                  ...repo, ref: `refs/tags/${tag}`, sha: pr.merge_commit_sha,
-                });
-                core.info(`Tagged ${tag} at ${pr.merge_commit_sha} (PR #${pr.number})`);
-              }
-
-              // Subdir MODULE tag for compiled-plugin repos (github.com/opencharly/<repo>/
-              // candy/<repo>, the standalone module convention): the go.mod pin must be a
-              // clean CalVer tag, and the module path is subdir-prefixed (candy/<repo>/), so
-              // a ROOT-only tag leaves the pin as a proxy PSEUDO-VERSION that no git ref
-              // resolves — which breaks pluginsgen's fetch (TestPluginsGenReproducible).
-              // The module tag mirrors the root CalVer in SDK form: v0.<y><doy>.<hhmm>
-              // with the leading zero stripped from hhmm (semver patch must not start 0).
-              //
-              // `!isGoModuleRepo` guards the exception: plugin-gh is a `plugin-*` repo whose
-              // module is at the ROOT (consumed via a ROOT tag), so a name-prefix rule would
-              // mint a bogus `candy/plugin-gh/v0.…` tag resolving to nothing. Every genuine
-              // subdir-module plugin repo has no root go.mod, so this preserves their tags.
-              if (repo.repo.startsWith('plugin-') && !isGoModuleRepo) {
-                let moduleTagFree = false;
-                try {
-                  await github.rest.git.getRef({ ...repo, ref: `tags/${moduleTag}` });
-                } catch (e) {
-                  if (e.status !== 404) throw e;
-                  moduleTagFree = true;
-                }
-                if (moduleTagFree) {
-                  await github.rest.git.createRef({
-                    ...repo, ref: `refs/tags/${moduleTag}`, sha: pr.merge_commit_sha,
-                  });
-                  core.info(`Tagged module ${moduleTag} at ${pr.merge_commit_sha} (PR #${pr.number})`);
-                }
+              for (const tag of missing) {
+                await github.rest.git.createRef({ ...repo, ref: `refs/tags/${tag}`, sha });
+                core.info(`Tagged ${tag} at ${sha} (PR #${pr.number})`);
               }
             }
 

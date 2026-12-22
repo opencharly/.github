@@ -280,24 +280,13 @@ extract_step_yaml() {
   ' "$wf" >"$out"
 }
 
-# calver_at <org> <repo> <commit-sha> — the CalVer tag this org mints at a release,
-# derived from the commit's OWN committer date, in the same v<YYYY>.<DDD>.<HHMM> shape
-# tag-on-merge uses. It exists because a write that bypasses the merge path bypasses the
-# tag: the commit the reconcile PUTs lands on main untagged, so the tree is left with a
-# head that is not at a tag, and the one-tag-per-landing record has a hole
-# (opencharly/.github#294).
+# calver_at <org> <repo> <commit-sha> — the CalVer tag of a commit, from its OWN committer date, in
+# the v<YYYY>.<DDD>.<HHMM> form tag-on-merge gives every merge. The commits named here change the tag
+# job's caller and no Go module, so they get no tag in Go's form.
 calver_at() {
   local org="$1" repo="$2" sha="$3" iso
   iso="$(gh api "repos/$org/$repo/commits/$sha" --jq '.commit.committer.date')" || return 1
-  # THE FORM IS PER-REPO, exactly as the reusable's tag-on-merge derives it: a root Go
-  # module consumed through the proxy (sdk, spec, plugin-gh) is tagged in Go's form
-  # v0.<y><doy>.<hhmm>, because a plain v<major>.<doy>.<hhmm> tag would need a /vN
-  # module-path suffix and no consumer could name it. Every other repo gets the plain
-  # CalVer. A single fixed form here would mint an unusable tag on those three.
-  case "$repo" in
-    sdk|spec|plugin-gh) date -u -d "$iso" +'v0.%Y%j.%-H%M' ;;
-    *)                  date -u -d "$iso" +'v%Y.%j.%H%M' ;;
-  esac
+  date -u -d "$iso" +'v%Y.%j.%H%M'
 }
 
 # json_string_list <value>… — a JSON array of strings. EMPTY input yields `[]`, never
