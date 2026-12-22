@@ -15,7 +15,7 @@ classes:
     prefixes: [plugin-]
     checks: [go, config]
   - name: config-only
-    prefixes: [layer-, pod-, distro-, vm-, box-, cloud-, assets-]
+    prefixes: [layer-, pod-, distro-, vm-, box-, cloud-, asset-]
     checks: [config]
   - name: package
     prefixes: [charly-, pkg-]

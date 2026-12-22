@@ -22,8 +22,8 @@ plan() { python3 -I "$root/ci/plan.py" --classes "$root/ci/classes.yml" --tree "
 [[ "$(plan "$tree" widget --fork)" == $'class=fork\ngo=[]\nconfig=false\nsubmodules=' ]] || fail "a fork plans nothing"
 # A data repository is a config-only class: it carries the pipeline's charly.yml and nothing else.
 mkdir -p "$STATE/data"
-printf 'repo: opencharly/assets-dgm-data\nimport:\n  pipeline: ./src\n' >"$STATE/data/charly.yml"
-[[ "$(plan "$STATE/data" assets-x)" == class=config-only* ]] || fail "an assets- repository is config-only"
+printf 'repo: opencharly/asset-dgm-data\nimport:\n  pipeline: ./src\n' >"$STATE/data/charly.yml"
+[[ "$(plan "$STATE/data" asset-x)" == class=config-only* ]] || fail "an asset- repository is config-only"
 mkdir -p "$STATE/empty"
 [[ "$(plan "$STATE/empty" pod-x)" == $'class=config-only\ngo=[]\nconfig=false\nsubmodules=' ]] || fail "no charly.yml, no config check"
 if plan "$tree" widget >/dev/null 2>&1; then fail "an unknown name matched a class"; fi
