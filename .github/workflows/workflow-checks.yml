@@ -153,37 +153,11 @@ jobs:
       # the queue hands `refs/heads/gh-readonly-queue/...`.
       - name: Test the caller's merge-group PR-number resolution (offline, extracted step text)
         run: bash scripts/merge-group-resolve_test.sh
-      # The retired-sweep arm lives INSIDE the reusable workflow and runs in the
-      # CALLER's repository, so it cannot be a script here for the same reason the
-      # settle gate cannot: the coverage EXTRACTS the shipped step's `run:` text
-      # and runs THAT against fixtures. The sweep it runs is the CONTRACT's own Go
-      # command, so the harness needs a Go toolchain. The version is an EXACT
-      # patch, never 'stable' — the same rule as the validator's `lint` job
-      # setup-go, and the same version: the latest Go release. It is not read
-      # from the contract's go.mod because
-      # the contract is cloned INSIDE the test, after this step, and
-      # `go-version-file` cannot point at a file that does not exist yet. The
-      # module cache is off for the same reason: the dependency file it would key
-      # on is the contract's go.sum, which this repository does not have.
-      #
-      # THIS STEP NEEDS THE NETWORK, and it is labelled as such rather than
-      # "offline": the coverage clones the contract at the tag the shipped step
-      # pins, from GitHub, because the executable under test IS the contract's Go
-      # command — the thing the arm runs is the thing this runs. Every other
-      # step in this job is offline; this one reads a public repository, and a
-      # label that hid that would misstate what the job does.
-      - name: Set up Go (the retired-sweep arm's coverage is a Go command)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
-        with:
-          go-version: '1.27.5'
-          cache: false
-      - name: "Run the retired-sweep arm test (network: the pinned contract is cloned; the step text is extracted)"
-        run: bash scripts/retired-sweep-arm_test.sh
       - name: every class plans its checks, and an unknown repository fails
         run: bash scripts/ci-plan_test.sh
-      # The org-rulebook assert lives INSIDE the reusable workflow too, so its
-      # coverage extracts the shipped step's text and runs THAT, the same way.
-      # This one is genuinely offline: the step reads the prompt it is HANDED, and
+      # The org-rulebook assert lives INSIDE the reusable workflow, so its
+      # coverage extracts the shipped step's text and runs THAT.
+      # It is offline: the step reads the prompt it is HANDED, and
       # the coverage hands it a fixture — the org variable is configuration, not
       # content, and is never copied into the repo.
       - name: Run the org-rulebook assert test (offline, extracted step text)

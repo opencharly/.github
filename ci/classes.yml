@@ -9,7 +9,7 @@
 #   go      build, vet, gofmt and test of every Go module outside testdata/
 #   config  `charly box validate`
 # A check applies only where its subject exists (a go.mod, a charly.yml). Every repository also
-# runs the checks of the gate itself: sweep, contract and its declared golangci-lint.
+# runs the checks of the gate itself: contract and its declared golangci-lint.
 classes:
   - name: plugin
     prefixes: [plugin-]

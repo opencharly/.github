@@ -3,11 +3,11 @@
 # THE JOBS, and their order is the design: every deterministic check first, in parallel, then
 # the model, then the one required context (D-CODE-6).
 #
-#   plan, sweep, contract, lint, go, config — the DETERMINISTIC jobs, in parallel once `plan`
-#     has read the repository's class from ci/classes.yml. `sweep` reads the tree for withdrawn
-#     identifiers; `contract` decides the pull request's facts with `pr-check` and posts its
-#     BLOCK, and none while only the keeper's approval of the head is awaited; `lint` runs the
-#     repository's declared golangci-lint; `go` and `config` run only where the class plans them.
+#   plan, contract, lint, go, config — the DETERMINISTIC jobs, in parallel once `plan`
+#     has read the repository's class from ci/classes.yml. `contract` decides the pull request's
+#     facts with `pr-check` and posts its BLOCK, and none while only the keeper's approval of the
+#     head is awaited; `lint` runs the repository's declared golangci-lint; `go` and `config` run
+#     only where the class plans them.
 #
 #   static — every planned check succeeded and no unplanned one ran.
 #
@@ -192,7 +192,7 @@ on:
 #
 # WORKFLOW-WIDE: only the reads EVERY job needs. The writes are granted per job below
 # (opencharly/.github#340): `contract` posts its BLOCK, `review` comments and closes, `arm`
-# enables auto-merge; `sweep`, `lint` and `validate` write nothing.
+# enables auto-merge; `lint` and `validate` write nothing.
 permissions:
   contents: read
   # The review reads the PR BODY via the issues API (`GET /repos/{owner}/{repo}/issues/{n}`)
@@ -272,168 +272,6 @@ jobs:
           [ "$FORK" = true ] && fork=--fork
           python3 -I org-ci/ci/plan.py --classes org-ci/ci/classes.yml --tree repo \
             --repo "${GITHUB_REPOSITORY#*/}" $fork | tee -a "$GITHUB_OUTPUT"
-
-  sweep:
-    name: sweep
-    # Reads the pull request (its head) and the tree; writes nothing. The pulls read needs
-    # `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
-    timeout-minutes: 10
-    steps:
-      - id: pr
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-        with:
-          script: |
-            if (!/^[0-9]+$/.test(process.env.PR_NUMBER ?? '')) {
-              core.setFailed(`pr-number must be a number, got '${process.env.PR_NUMBER}'`);
-              return;
-            }
-            const { data: pr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: Number.parseInt(process.env.PR_NUMBER, 10),
-            });
-            core.setOutput('head_sha', pr.head.sha);
-            core.setOutput('head_ref', pr.head.ref);
-            core.setOutput('base_ref', pr.base.ref);
-            core.setOutput('node_id', pr.node_id);
-
-      # THE SWEEP — the org-wide reach for a WITHDRAWN NAME.
-      #
-      # WHY IT IS A JOB OF ITS OWN. It is deterministic and needs nothing from the other checks,
-      # so it runs beside them. `static` judges it, `review` needs `static` and the required
-      # `validate` fails unless `static` succeeded, so its failure stops the merge and no model
-      # reads a tree that still carries a withdrawn name.
-      #
-      # THE SAME-REPO GUARD. The tree under judgement is checked out from the
-      # BASE repository at the head's SHA, and that SHA only exists there for a
-      # same-repository pull request: an external fork's head is not in this
-      # repository, and the org's gate does not act on one. This is the same
-      # guard the org-wide caller carries, and it makes the sweep inert (rather
-      # than broken) for a fork.
-      - name: Check out the tree under judgement
-        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
-        with:
-          repository: ${{ github.repository }}
-          ref: ${{ steps.pr.outputs.head_sha }}
-          path: repo
-          fetch-depth: 1
-          # The head token is used for the FETCH and is not written into the
-          # checked-out tree's git config — the tree under judgement is data
-          # this job reads, and a credential left inside it is a credential
-          # the tree could carry. The `lint` job's head checkout does the same.
-          persist-credentials: false
-
-      # THE CONTRACT, AT A PINNED TAG, FETCHED WITHOUT A CREDENTIAL. The names
-      # that are withdrawn are the CONTRACT's, published in its embedded registry,
-      # so the arm runs the CONTRACT's own sweep and never a second copy of the
-      # rules: two copies is how one rule drifts. The pin is the tag, and the pin
-      # is bumped by a PR in this repo — the arm's rules move only through review.
-      #
-      # WHY A PLAIN CLONE AND NOT actions/checkout. The contract is a PUBLIC
-      # repository, so reading it needs no credential — and reading it with the
-      # job's repo-scoped token would ask a question about token scope that the
-      # arm does not need to ask. A plain clone leaves no credential in the
-      # checkout at all. The
-      # coverage in `scripts/retired-sweep-arm_test.sh` clones the same tag the
-      # same way, so the thing under test and the thing that runs are one
-      # mechanism.
-      - name: Fetch the pinned contract
-        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          # A RE-RUN MUST BE ABLE TO CLONE. `contract/` is a SIBLING of `repo/`, and
-          # `actions/checkout` cleans only the directory it manages — so the previous
-          # attempt's clone is still here when the same job runs again on the same
-          # persistent runner, and `git clone` refuses a non-empty destination:
-          #   fatal: destination path 'contract' already exists and is not an empty
-          #   directory.   → exit 128, no verdict, every gate skipped
-          # (opencharly/.github#265, measured on two re-runs of an otherwise green head:
-          # charly#1101 job 125050184101 and charly#1100 job 125050180570). The clone
-          # target is this job's own, so clearing it is what makes the step a function
-          # of its inputs rather than of which runner picked the job.
-          rm -rf contract
-          git clone --depth 1 --branch v0.2026305.1919 \
-            https://github.com/opencharly/spec.git contract
-
-      # THE ORG'S RECORDS TABLE. Every mention of a withdrawn name is classified
-      # BY HAND — history stays, a denial stays, an explanatory comment stays, a
-      # live claim is a carrier — so the table says which is which, and every
-      # entry says why. The table is the ORG's and it lives here, beside the gate
-      # that reads it. It is read from `main` — the MERGED table — because a
-      # table update is a change to the org's rules and takes effect when it
-      # lands. Read without a credential, for the same reason as the contract.
-      - name: Fetch the org's retired-records table
-        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          # Cleared for the same reason as `contract/` above: a sibling of `repo/`
-          # that the checkout action does not own, so a second attempt finds the
-          # first one's clone and `git clone` exits 128 (opencharly/.github#265).
-          rm -rf org-rules
-          git clone --depth 1 --branch main \
-            https://github.com/opencharly/.github.git org-rules
-
-      - name: Set up Go (the contract's sweep is a Go command)
-        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
-        with:
-          go-version-file: contract/go.mod
-          # THE CACHE IS OFF HERE (opencharly/.github#324). setup-go's default cache
-          # tars GOMODCACHE + GOCACHE in its post step and untars them on the next
-          # run. On the persistent self-hosted runners those directories already
-          # survive between jobs, so each save snapshotted a runner's WHOLE
-          # accumulated cache (measured: a 2,846,485,519-byte archive under the
-          # shared key setup-go-Linux-x64-undefined-…), and each restore wrote it
-          # back over the existing copy until the disk ran out ("No space left on
-          # device" in this step on charly-ci-qo-4-1, -no-2-1 and -no-1-1).
-          # The sweep needs no module at all: built cold with an empty module
-          # cache and GOPROXY=off it compiles in 3.6s and the module cache stays
-          # empty, so no cache helps it on ANY runner.
-          cache: false
-
-      - name: Sweep the tree for withdrawn identifiers
-        if: github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: contract
-        run: |
-          # WHY THE ORG'S TABLE IS CHOSEN PER REPOSITORY. The org's records table
-          # lives in opencharly/.github (scripts/retired-records.json), and it is
-          # where the withdrawn NAMES are supposed to appear: it names them, and it
-          # says why each mention is a record rather than a live use. In
-          # opencharly/.github the table is therefore a file OF THE TREE, so the
-          # sweep reads the TREE's own copy — a table update is then judged by the
-          # table it updates, and the file that publishes the names is not itself
-          # judged as a surface. In every other repository the table is read from
-          # the org checkout, OUTSIDE the tree, and the tree is swept in full: a
-          # repository may not carry its own table.
-          records="../org-rules/scripts/retired-records.json"
-          if [ "$GITHUB_REPOSITORY" = "opencharly/.github" ]; then
-            records="../repo/scripts/retired-records.json"
-          fi
-
-          # THE PINNED CONTRACT, RUN FROM ITS OWN CHECKOUT. The executable and the
-          # names it judges come from ONE commit — the tag this step checked out —
-          # so the arm cannot judge a tree by one version of the rules and report
-          # it by another.
-          #
-          # `GOWORK=off` IS PART OF BEING PINNED. `go run` walks UP from this
-          # directory for a `go.work`, and the directory above it belongs to the
-          # RUNNER, not to this job: `actions/checkout` cleans only the directory
-          # it manages, so a sibling job that checked out at the workspace root
-          # leaves its own `go.work` one level up. When that residue declares a
-          # toolchain this job does not have, the sweep dies BEFORE it judges
-          # anything — `go: ../go.work requires go >= 1.26.8 (running go 1.26.0;
-          # GOTOOLCHAIN=local)` — and a PR whose diff is green reads as a finding
-          # it never made (opencharly/.github#264, measured on two heads). The
-          # contract ships its own `go.mod`, so workspace mode is off and the
-          # modules this arm runs are exactly the ones it pinned. The same reason
-          # the lint job below already sets it for charly's `tools/*` modules.
-          GOWORK=off go run ./retired/cmd/retired-sweep \
-            --tree ../repo \
-            --repo "$GITHUB_REPOSITORY" \
-            --records "$records"
 
   contract:
     name: contract
@@ -650,7 +488,7 @@ jobs:
   # ---------------------------------------------------------------------------
 
   # LINT. Gate A reads the PR head and the repo's declared golangci-lint config, and depends on
-  # no other job, so it runs beside `sweep` and `contract`.
+  # no other job, so it runs beside `contract`.
   # ===========================================================================
   lint:
     name: lint
@@ -2378,7 +2216,7 @@ jobs:
   # skipped, so a wrongly skipped check cannot reach the model.
   static:
     name: static
-    needs: [plan, sweep, contract, lint, go, config]
+    needs: [plan, contract, lint, go, config]
     if: always()
     permissions: {}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}

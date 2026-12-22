@@ -7,7 +7,7 @@
 # that ("the new behavior ships no in-diff test").
 #
 # HOW. The step's `run:` text is EXTRACTED from the shipped workflow and executed against fixtures,
-# the same pattern scripts/retired-sweep-arm_test.sh and scripts/head-settle_test.sh use — so the
+# the same pattern scripts/head-settle_test.sh uses — so the
 # thing under test and the thing that ships cannot drift. The step references NO GitHub expression in
 # its body: every input arrives as an environment variable, which is what makes it runnable here.
 #
