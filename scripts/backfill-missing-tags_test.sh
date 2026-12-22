@@ -11,8 +11,7 @@
 #   1. a head with NO tag gets a tag at that head;
 #   2. a head whose subject is a `docs: add CHANGELOG …` line is tagged like any other —
 #      a head is at a tag, or it needs one, and no subject excuses it;
-#   3. a proxy-consumed ROOT MODULE (sdk, spec, plugin-gh) gets Go's form
-#      v0.<y><doy>.<hhmm>, never a plain v<major> tag that needs a /vN module path;
+#   3. the tag's form depends on no repository's name;
 #   4. an EXISTING tag at the head means no action — the run is idempotent and add-only;
 #   5. a repo with no tag-on-merge caller is skipped: it mints no releases.
 set -euo pipefail
@@ -113,7 +112,7 @@ chmod +x "$STATE/bin/gh"
 
 reset() { rm -f "$STATE/tags_sha" "$STATE/changelog" "$STATE/no_caller" "$STATE/ref_sha" "$STATE/listing_lag" "$STATE/post_422" "$STATE/rate_limit" "$STATE/rate_limit_head" "$STATE/rate_limit_tags" "$STATE/rate_limit_ref" "$STATE/rate_limit_subject" "$STATE/rate_limit_post" "$STATE/unevaluated.txt"; : >"$STATE/created"; : >"$STATE/calls"; printf '%s\n' "${1:-fixture}" >"$STATE/repos"; }
 run()   { PATH="$STATE/bin:$PATH" OPENCHARLY_ORG=fixture RECONCILE_REPOS="${1:-}" BF_STATE="$STATE" BF_HEAD="$HEAD_SHA" BF_DATE="$DATE" \
-            bash "$STATE/repo/scripts/backfill-missing-tags.sh" ${2:-} >"$STATE/out" 2>&1; }
+            bash "$STATE/repo/scripts/backfill-missing-tags.sh" "${2:-}" >"$STATE/out" 2>&1; }
 
 # 1. an unexplained head is tagged at that head
 reset fixture; run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed"; }
@@ -131,10 +130,10 @@ grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" \
 grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head commit"
 echo "ok   a CHANGELOG-subject tip is tagged like any other head"
 
-# 3. a module repo gets Go's form
+# 3. the form is the same whatever the repository is called
 reset sdk; run sdk --apply || { cat "$STATE/out" >&2; fail "apply run failed for a module repo"; }
-grep -q "ref=refs/tags/v0.2026314.800" "$STATE/created" || { cat "$STATE/created" >&2; fail "expected Go's module form v0.2026314.800"; }
-echo "ok   a proxy-consumed root module gets Go's tag form"
+grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" || { cat "$STATE/created" >&2; fail "expected the CalVer tag for a repo named sdk"; }
+echo "ok   the tag's form depends on no name"
 
 # 4. an existing tag at the head means no action
 reset fixture; printf '%s\n' "$HEAD_SHA" >"$STATE/tags_sha"

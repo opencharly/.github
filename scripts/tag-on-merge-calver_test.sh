@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# tag-on-merge-calver_test.sh — a CalVer names ONE minute.
+# tag-on-merge-calver_test.sh — the tags of a merge.
 #
-# It extracts the SHIPPED `planCalver` from the reusable workflow and runs THAT with a fixture
-# lookup — never a fake API (the choice is pure; the workflow binds the real probe). Two merges in
-# one minute must get distinct tags; a tag already pointing at the merge is reused (idempotent).
+# It extracts the SHIPPED `releaseTags` and `planCalver` from the reusable workflow and runs THEM
+# with a fixture lookup — never a fake API (the choice is pure; the workflow binds the real probe).
 #
 #   bash scripts/tag-on-merge-calver_test.sh [--source <workflow.yml>]
 set -euo pipefail
@@ -13,27 +12,33 @@ if [[ "${1:-}" == "--source" ]]; then source_file="${2:?--source needs a file}";
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-sed -n '/async function planCalver/,/^            }$/p' "$source_file" > "$tmp/fn.js"
-[[ -s "$tmp/fn.js" ]] || { echo "FAIL: could not extract planCalver from $source_file" >&2; exit 1; }
-grep -q 'function planCalver' "$tmp/fn.js" || { echo "FAIL: extraction is empty" >&2; exit 1; }
+for fn in releaseTags planCalver; do
+  sed -n "/function $fn(/,/^            }\$/p" "$source_file" > "$tmp/one.js"
+  [[ -s "$tmp/one.js" ]] || { echo "FAIL: could not extract $fn from $source_file" >&2; exit 1; }
+  cat "$tmp/one.js" >> "$tmp/fn.js"
+done
 
 cat "$tmp/fn.js" > "$tmp/harness.js"
 cat >> "$tmp/harness.js" <<'JS'
-const base = new Date('2026-12-09T09:34:37Z');
-const taken = new Set();
-const lookup = async (t) => (taken.has(t) ? 'other' : 'free');
-const check = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exit(1); } };
+const base = new Date('2026-12-09T09:04:37Z');
+const candy = 'candy/plugin-x/';
+let failed = 0;
+const is = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok ? '' : `, want ${JSON.stringify(want)}`}`);
+};
+const plan = (dirs, held = {}) => planCalver(base, async (t) => held[t] ?? 'free', dirs);
 (async () => {
-  const first = await planCalver(base, lookup, false, 'r');
-  check(first && first.free, 'the first merge takes the base minute free');
-  taken.add(first.tag);
-  const second = await planCalver(base, lookup, false, 'r');
-  check(second && second.tag !== first.tag, `two merges in one minute must not share a name (${first.tag} vs ${second && second.tag})`);
-  const ours = await planCalver(base, async () => 'ours', false, 'r');
-  check(ours && ours.tag === first.tag && ours.free === false, 'a tag pointing at this merge is the idempotent reuse');
-  const gm = await planCalver(base, lookup, true, 'r');
-  check(gm && /^v0\.\d{7}\.\d+$/.test(gm.tag), 'a Go-module repo keeps the module form');
-  console.log(`PASS: ${first.tag} then ${second.tag}; idempotent reuse; module form ${gm.tag}`);
+  is('no Go module', await plan([]), ['v2026.343.0904']);
+  is('a module at the root', await plan(['']), ['v2026.343.0904', 'v0.2026343.904']);
+  is('a module in candy/', await plan([candy]), ['v2026.343.0904', 'candy/plugin-x/v0.2026343.904']);
+  is('every tag is already ours', await plan([''], { 'v2026.343.0904': 'ours', 'v0.2026343.904': 'ours' }), []);
+  is('only the tag that is missing', await plan([''], { 'v0.2026343.904': 'ours' }), ['v2026.343.0904']);
+  is('another merge has the CalVer tag', await plan([''], { 'v2026.343.0904': 'other' }), ['v2026.343.0905', 'v0.2026343.905']);
+  is('another merge has the tag in Go\'s form', await plan([''], { 'v0.2026343.904': 'other' }), ['v2026.343.0905', 'v0.2026343.905']);
+  is('no free minute within the hour', await planCalver(base, async () => 'other', []), null);
+  process.exit(failed ? 1 : 0);
 })();
 JS
 node "$tmp/harness.js"
