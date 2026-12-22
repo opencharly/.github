@@ -25,7 +25,7 @@ named:
     repositories: [charly, sdk, spec, marketplace, docs, .github, opencharly, action-review, dsh-opencharly]
     checks: [go, config]
   - name: product
-    repositories: [Qwen3-TTS, charly-streamer, gst-wayland-display, news-podcast, pixelflux]
+    repositories: [Qwen3-TTS, charly-streamer, gst-wayland-display, news-podcast, openclaw-plugin, pixelflux]
     checks: [go, config]
 # A fork runs its upstream's own workflows.
 fork:
