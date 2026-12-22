@@ -41,6 +41,9 @@ jobs:
         with:
           version: v2.16.0
           working-directory: ${{ inputs.working-directory }}
+          # The runner keeps the linter's cache on disk. Without this line the action loads it from
+          # GitHub before the run and stores it after, which takes longer than the lint itself.
+          skip-cache: true
           # Co-tenant runner jobs on one host share the temp directory, where golangci-lint
           # takes its default lock (golangci-lint.lock); each job lints its own tree and runs in
           # golangci-lint's own parallel-runners mode instead of exiting while another job holds
