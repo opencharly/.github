@@ -51,7 +51,7 @@
 # Nothing is retried in the job (C5): a run with no verdict is a class to report.
 # The auto-close counts BLOCKs and the INCONCLUSIVEs the engine is answerable for
 # (AI_REVIEW_AUTO_CLOSE_AFTER, AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER). An INFRASTRUCTURE
-# INCONCLUSIVE (the review step lists them) is in neither count.
+# INCONCLUSIVE (the auto-close step lists them) is in neither count.
 # The review TEXT is NEVER routed through $GITHUB_OUTPUT (see below).
 #
 # THE ENGINE is the LATEST PUBLISHED charly release, resolved per run from the release API and
