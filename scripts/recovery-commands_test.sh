@@ -95,6 +95,7 @@ notice "discarded verdict" fixed DISCARDED_VERDICT=true
 for v in "ENGINE_DEFECTIVE=true" "PROVIDER_UNANSWERED=true" "DISCARDED_VERDICT="; do
   build "HTTP 503 and $v" PROVIDER_ERROR=503 "$v"
   if grep -niE 'provider rejected|the rejection|REFUSED|context-growth|unbounded' "$STATE/inconclusive-comment.md" >&2; then fail "HTTP 503 and $v: the provider's own failure is told as a refusal of the request"; fi
+  grep -q 'HTTP 503' "$STATE/inconclusive-comment.md" || fail "HTTP 503 and $v: the notice does not name the status"
 done
 built="$(sort -u "$STATE/causes" | wc -l)"; classes="$(grep -cE '^ *rootcause=' "$STATE/gate.sh")"
 [[ "$(grep -cE '^ *remedy1=' "$STATE/gate.sh")" == "$classes" ]] || fail "a class of the step has no root cause or no remedy of its own"

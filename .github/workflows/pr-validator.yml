@@ -1811,12 +1811,12 @@ jobs:
             remedy2="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
           elif [ -n "$PROVIDER_ERROR" ] && [ "$ENGINE_DEFECTIVE" != "true" ]; then
             class="provider answered HTTP ${PROVIDER_ERROR} — a provider/protocol/config matter, not an engine verdict"
-            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in this run's evidence artifact. The engine completed no turn before it, so that answer is the cause."
+            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in this run's evidence artifact. That answer is the cause."
             remedy1="1. read the provider message in this run's evidence artifact — it names the reason;"
             remedy2="2. a balance, a quota, a credential or an org AI_REVIEW_* variable is the keeper's to fix (K6): ask. A request the provider refuses for its shape is fixed in the review client (opencharly/plugin-review). An HTTP 5xx is the provider's own failure: ask the keeper whether to wait for it or to change the provider."
           elif [ "$ENGINE_DEFECTIVE" = "true" ]; then
             class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97)"
-            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97)."
+            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97).${PROVIDER_ERROR:+ The log also has the answer HTTP ${PROVIDER_ERROR} of the provider.}"
             remedy1="1. route it to the engine owner (opencharly/plugin-review) with this run's evidence artifact;"
             remedy2="2. an engine change needs the keeper's sign-off (C12); when the released engine cannot judge its own repair, the umbrella's repo-setup skill says how it lands."
           elif [ "$PROVIDER_UNANSWERED" = "true" ]; then
