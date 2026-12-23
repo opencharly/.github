@@ -80,7 +80,8 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   body edit does NOT fire it, even with `edited` listed. A corrected PR body is therefore
   cleared by explicitly re-running the EXISTING failed `charly/pr-validator` run:
   **`gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/rerun`** — find the run with
-  `gh run list --repo <owner>/<repo> --json databaseId,headSha,conclusion`. Not `gh run rerun`:
+  `gh run list --repo <owner>/<repo> --json databaseId,name,headSha,conclusion`, whose `name` is
+  `charly/pr-validator`. Not `gh run rerun`:
   this workflow is defined HERE, and gh (measured on 2.100.0) resolves a run's workflow against
   the TARGET repo, gets `HTTP 404 … /actions/workflows/<id>` and exits 1 without re-running
   anything (opencharly/layer-charly-internals#71). The re-run is a new attempt on the SAME
@@ -256,7 +257,7 @@ variable is set.
 
 The next run uses the result: its log prints the parameters on the engine's `request —` line, and its
 verdict's `Model:` names the provider and the model. A review that starts between the first command and
-the last can end without a verdict: re-run it.
+the last can end without a verdict: re-run it with the REST command above.
 
 ### The engine's version
 
