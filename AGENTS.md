@@ -15,8 +15,8 @@ Canonical files:
   none and certifies that `PASS` for the head, the description and the rules it was given
   (`scripts/two-draws-certify_test.sh`). Every HOP message it reads or writes — the verdict, the
   contract's `BLOCK`, its `RCA` and `ASK` notices, the author it addresses, the threads the engine
-  reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) from its clone of
-  the umbrella's `main`; the engine posts nothing. Its coverage is
+  reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) at the
+  commit of the rules (below); the engine posts nothing. Its coverage is
   `scripts/auto-close-count_test.sh` and `scripts/hop-gate-steps_test.sh`.
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
   org-wide CalVer tag at every merge commit. It tags on the caller's `push` alone, one run per
@@ -102,13 +102,15 @@ Canonical files:
   on ANY error and hands the module to its own VCS — github.com, which the same
   job already reaches.
 - **The rules a pull request is judged by come from one commit of the umbrella's `main`.** The
-  `plan` job names it, and every later job that uses the umbrella's tools fetches them there. The step
-  `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt fails
-  it. An engine that loaded other files still returns a plausible verdict, so a verdict is discarded
-  unless the engine's own line reports the files and bytes it was given. That run ends
-  `INCONCLUSIVE`, with a notice that names the remedy, in the infrastructure class, which no auto-close
-  count holds. Coverage:
-  `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
+  `plan` job names it, and `contract`, `review` and `arm` fetch the umbrella's tools there.
+  `certify`, the merge queue's job, names its own when it starts, so a rule that changed in between
+  counts. In the umbrella's own queue both name the entry's base, the commit it merges onto. The
+  step `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt
+  fails it. An engine that loaded other files still returns a plausible verdict, so a verdict is
+  discarded unless the engine's own line reports the files and bytes it was given. That run ends
+  `INCONCLUSIVE`, with a notice that names the remedy, in the infrastructure class, which no
+  auto-close count holds. Coverage: `scripts/rules-source_test.sh` and
+  `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
   THAT.** The extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests cannot
   drift apart in how they read the workflow.

@@ -27,12 +27,14 @@
 #
 # THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
 # there, and `arm` takes the umbrella's tools from it. `certify` names its own when it starts, because
-# rules can change while the checks before it run. `cli.ts rules` writes the system prompt, which the
-# engine takes as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the
-# rules of the skills, and the target repository's AGENTS.md from its default branch. The pull request
-# supplies none of them. The engine prints how many files and bytes it loaded; a verdict is discarded
-# when that is not what the command wrote. The verdict names the commit and a digest of those texts, by
-# which `certify` compares them: most commits of the umbrella change no text the validator is given.
+# rules can change while the checks before it run. In the umbrella's own merge queue both name the
+# entry's base, the commit it merges onto. `cli.ts rules` writes the system prompt, which the engine
+# takes as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the
+# texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the rules of the skills, and the target
+# repository's AGENTS.md from its default branch. The pull request supplies none of them. The engine
+# prints how many files and bytes it loaded; a verdict is discarded when that is not what the command
+# wrote. The verdict names the commit and a digest of those texts, by which `certify` compares them:
+# most commits of the umbrella change no text the validator is given.
 #
 # THE VERDICTS are never conflated: a provider that did not answer is not a code finding, and it is
 # not a pass either.
@@ -253,7 +255,7 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
-          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          # An empty commit would fetch the newest `main` in silence, not the commit that was named.
           [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
@@ -1006,7 +1008,7 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
-          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          # An empty commit would fetch the newest `main` in silence, not the commit that was named.
           [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
@@ -2100,7 +2102,7 @@ jobs:
         env:
           RULES_SHA: ${{ steps.rules.outputs.sha }}
         run: |
-          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          # An empty commit would fetch the newest `main` in silence, not the commit that was named.
           [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
@@ -2595,7 +2597,7 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
-          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          # An empty commit would fetch the newest `main` in silence, not the commit that was named.
           [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
