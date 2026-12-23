@@ -164,7 +164,8 @@ $ gh api --method PATCH repos/opencharly/my-new-repo -f default_branch=main
 repo's current default-branch HEAD via the **git-data refs API** — the API with no
 branch-must-exist precondition (the contents API requires the branch to already
 exist). It **never** moves an existing `main` and skips a repo with nothing to seed
-from, so it is safe and idempotent. The ref creation needs only the App's
+from, so it is safe and idempotent. On a `main` it created it also installs the tag-on-merge caller,
+and the run fails when it cannot. The ref creation needs only the App's
 `contents: write` bypass; setting the repo's **default branch** is a repo-settings
 change the App cannot make (`403 Resource not accessible by integration`), so that
 final step uses the keeper's admin token.
@@ -193,8 +194,9 @@ repo**:
 1. Create `opencharly/<name>` (non-fork). Bootstrap `main` with
    `bootstrap-repo-main.yml`, then set the default branch (above).
 2. Check that the bootstrap installed `.github/workflows/tag-on-merge.yml`, a copy of the template
-   `tag-on-merge-dispatcher.yml` in this repo's `.github/workflows/` — WITHOUT it the repo merges via
-   the org validator but **never gets a CalVer tag**. Add the repo's own CI (`deploy.yml`) too.
+   `tag-on-merge-dispatcher.yml` in this repo's `.github/workflows/`; when it is missing, add that
+   copy by pull request — WITHOUT it the repo merges via the org validator but **never gets a CalVer
+   tag**. Add the repo's own CI (`deploy.yml`) too.
 3. Run `scripts/org-ruleset.sh apply` so the per-repo settings of its
    `repo_settings()` table are enforced for the new repo (the org ruleset itself covers
    it automatically once it is active + non-fork + `main`-default).
