@@ -23,7 +23,8 @@ Canonical files:
   caller holds: GitHub reads that as a deadlock and fails the job at 0 s.
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: a HOP `PR` message
   (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`,
-  `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes`, `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
+  `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes`, `## Verification`) plus the sections charly's profile in the
+  umbrella's `HOP.cue` names, ending with HOP's notice and the
   author's trailer block.
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: eight closed axes, exactly one `category:`, one
@@ -100,11 +101,12 @@ Canonical files:
   on ANY error and hands the module to its own VCS — github.com, which the same
   job already reaches.
 - **The rules a pull request is judged by come from one commit of the umbrella's `main`.** The
-  `plan` job names it, and `contract` and `review` fetch the umbrella's tools there. The step
-  `Give the engine the rules` exports the system prompt and the rule files. The engine falls back to
-  a generic prompt when it is given none, and that prompt still returns a plausible verdict, so an
-  empty prompt fails the step, and a verdict is discarded unless the engine reports the files and
-  bytes it was given. Coverage: `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
+  `plan` job names it, and every later job that uses the umbrella's tools fetches them there. The step
+  `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt fails
+  it. An engine that loaded other files still returns a plausible verdict, so a verdict is discarded
+  unless the engine's own line reports the files and bytes it was given. That run ends
+  `INCONCLUSIVE`, in the infrastructure class, which no auto-close count holds. Coverage:
+  `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
   THAT.** The extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests cannot
   drift apart in how they read the workflow.
@@ -173,12 +175,15 @@ Canonical files:
 - The rules the validator judges by are the umbrella's `AGENTS.md`, `DESIGN.md`, `HOP.md` and
   skills. `scripts/gh/validator/` there holds the system prompt and the list of what the model is
   given. A rule changes in the umbrella and is in force on the next review; nothing here carries a
-  copy, and no variable selects another source.
+  copy, and no variable selects another source. A re-run of the failed jobs alone keeps the commit
+  its run began with; the REST `/rerun` of the whole run takes the newest.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
   the head** (C12). Ask for it as soon as the head is pushed. While it is awaited the `contract` job
-  fails and posts no BLOCK; the sign-off's arrival needs a re-run of the job.
+  fails, so `validate / validate` is red, and no BLOCK is posted. An approval starts nothing: once it
+  is there, re-run the failed run once, with the REST command `README.md` gives. A new head needs a
+  new sign-off.
 - **A called job's `permissions:` stay within the OLDEST installed caller's grant.** A called
   workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
   with zero jobs and no verdict. Installed tag-on-merge callers are copies of the canonical

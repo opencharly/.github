@@ -10,7 +10,8 @@
 #      fails on an empty prompt and on a command that fails.
 #   4. Nothing else can supply a rule: no step sets AI_REVIEW_PROMPT or AI_REVIEW_CONTEXT_FILES in its
 #      `env:`, and the workflow names no other source.
-#   5. Both commands that read the keeper's sign-off are given the keeper set.
+#   5. The wiring between the steps: the commit, the count and the rules' name reach each step that
+#      uses them, and both commands that read the keeper's sign-off are given the keeper set.
 # The controls at the end break each step in a copy, and the case it belongs to must fail.
 #
 # HOW. git is real, over a local repository that stands in for the umbrella through
@@ -61,6 +62,10 @@ refuses_unreadable() {
   : >"$STATE/out"
   if GIT_CONFIG_KEY_0="url.file://$STATE/none/.insteadOf" GITHUB_OUTPUT="$STATE/out" bash -eo pipefail "$1" >/dev/null 2>&1; then return 1; fi
   [ ! -s "$STATE/out" ]
+}
+refuses_no_commit() {
+  rm -rf "$STATE/w"; mkdir -p "$STATE/w"
+  if (cd "$STATE/w" && RULES_SHA="" HOP_CLI="$STATE/w/design-src/scripts/gh/cli.ts" bash -eo pipefail "$1") >"$STATE/log" 2>&1; then return 1; fi
 }
 fetches_the_commit() {
   rm -rf "$STATE/w"; mkdir -p "$STATE/w/design-src/left-over"
@@ -114,36 +119,54 @@ check() { if "$1" "$2"; then pass "$3"; else fail "$3"; fi; }
 check names_main "$STATE/name.sh" "the commit main stands at is named"
 check refuses_unreadable "$STATE/name.sh" "an umbrella that cannot be read names no commit"
 check fetches_the_commit "$STATE/fetch.sh" "the tools are the named commit's, though main has moved on"
+check refuses_no_commit "$STATE/fetch.sh" "without a commit nothing is fetched"
 check gives_the_rules "$STATE/give.sh" "the engine is given the whole prompt, every file and their count"
-check refuses_empty_prompt "$STATE/give.sh" "an empty prompt fails the step: the engine would use its own"
+check refuses_empty_prompt "$STATE/give.sh" "an empty prompt fails the step"
 check refuses_failed_command "$STATE/give.sh" "a command that fails gives the engine nothing"
 
-if python3 -I - "$WF" <<'PY'
+# --- the wiring, which no single step's text shows -----------------------------------------------
+cat >"$STATE/wiring.py" <<'PY'
 import re, sys
 import yaml
 t = open(sys.argv[1], encoding="utf-8").read()
 jobs = yaml.safe_load(t)["jobs"]
 name = "Fetch the umbrella's tools at the rules' commit"
-fetch = [(j, s) for j, d in jobs.items() for s in d.get("steps", []) if s.get("name") == name]
+every = [(j, s) for j, d in jobs.items() for s in d.get("steps", [])]
+def one(n):
+    found = [s for _, s in every if s.get("name") == n]
+    assert len(found) == 1, f"{len(found)} steps named {n}"
+    return found[0]
+fetch = [(j, s) for j, s in every if s.get("name") == name]
 users = ["contract", "review", "certify", "arm"]
 assert [j for j, _ in fetch] == users, fetch
 assert all((s["run"], s["env"]) == (fetch[0][1]["run"], fetch[0][1]["env"]) for _, s in fetch), "the fetch steps differ"
-report = next(s for s in jobs["arm"]["steps"] if s.get("name") == "Report an unarmed head")
-assert fetch[3][1].get("if") == report["if"], "arm fetches the tools under another condition than the report that needs them"
+assert fetch[3][1].get("if") == one("Report an unarmed head")["if"], "arm fetches the tools under another condition than the report that needs them"
 assert t.count("opencharly/opencharly.git") == len(users) + 1, "the umbrella is fetched in another way too"
-for j, d in jobs.items():
-    for s in d.get("steps", []):
-        given = set(s.get("env") or {}) & {"AI_REVIEW_PROMPT", "AI_REVIEW_CONTEXT_FILES"}
-        assert not given, f"{j}: '{s.get('name')}' sets {given}"
+for j, s in every:
+    given = set(s.get("env") or {}) & {"AI_REVIEW_PROMPT", "AI_REVIEW_CONTEXT_FILES"}
+    assert not given, f"{j}: '{s.get('name')}' sets {given}"
 for j in users:
     assert "plan" in jobs[j]["needs"], f"{j} does not wait for the commit"
-# Both commands that read a sign-off are given the keeper set, by one text.
-readers = [s for d in jobs.values() for s in d.get("steps", []) if re.search(r'"\$HOP_CLI" (rules|pr-check) ', s.get("run", ""))]
+# The commit, from the step that names it to every step that uses it.
+assert one("Name the commit of the rules")["id"] == "rules"
+assert jobs["plan"]["outputs"].get("rules_sha") == "${{ steps.rules.outputs.sha }}", "plan does not hand on the commit"
+for j, s in every:
+    if re.search(r"\$\{?RULES_SHA\b", s.get("run", "")):
+        assert (s.get("env") or {}).get("RULES_SHA") == "${{ needs.plan.outputs.rules_sha }}", f"{j}: '{s.get('name')}' uses a commit it is not given"
+# Both commands that read the rules read them at that commit, and a sign-off by the keeper set.
+readers = [s for _, s in every if re.search(r'"\$HOP_CLI" (rules|pr-check) ', s.get("run", ""))]
 assert len(readers) == 2 and all(s["env"].get("AI_REVIEW_MAINTAINER") == "${{ vars.AI_REVIEW_MAINTAINER || '' }}" for s in readers), "a step reads the sign-off without the keeper set"
+assert all(re.search(r'"\$HOP_CLI" (rules|pr-check) [^\n]*--ref "\$RULES_SHA"', s["run"]) for s in readers), "a step reads the rules at another commit"
+# What the rules step counted reaches the guard, and the rules' name reaches the verdict.
+assert one("Give the engine the rules")["id"] == "rules"
+assert one("Run the review engine (assemble context, verdict)")["env"].get("RULES_LOADED") == "${{ steps.rules.outputs.loaded }}", "the guard is not given the count"
+verdict = one("Post the verdict")
+assert verdict["env"].get("RULES") == "${{ steps.rules.outputs.rules }}" and 'echo "Rules: ${RULES}"' in verdict["run"], "the verdict does not name its rules"
 assert not re.search(r"REVIEW_CONFIG_REF|runner-config|opencharly/action-review", t), "a second source of rules is named"
 PY
-then pass "nothing else supplies a rule, and every job fetches the tools by one text"
-else fail "the workflow's wiring"; fi
+wired() { python3 -I "$STATE/wiring.py" "$1" >"$STATE/log" 2>&1; }
+check wired "$WF" "nothing else supplies a rule, and every step is given the one commit, the count and the keeper set"
+[ "$fails" -eq 0 ] || tail -n 2 "$STATE/log" >&2
 
 # --- the controls ---------------------------------------------------------------------------------
 control() { # <case> <script> <sed program> <name>
@@ -154,9 +177,19 @@ control() { # <case> <script> <sed program> <name>
 }
 control fetches_the_commit "$STATE/fetch.sh" 's/origin "\$RULES_SHA"/origin main/' "the tools are main's newest"
 control fetches_the_commit "$STATE/fetch.sh" '/rm -rf design-src/d' "a previous attempt's directory stays"
+control refuses_no_commit "$STATE/fetch.sh" '/=~/d' "an empty commit fetches main's newest"
 control refuses_empty_prompt "$STATE/give.sh" '/test -n "\$prompt"/d' "an empty prompt is given"
 control gives_the_rules "$STATE/give.sh" 's/reference_bytes=.*reference_bytes\)"/reference_bytes=0"/' "the count is not the command's"
 control refuses_unreadable "$STATE/name.sh" 's/line=\$\((.*)\)$/line=$(\1 || true)/; /=~/d' "an unread umbrella is accepted"
+control wired "$WF" 's/steps\.rules\.outputs\.sha/steps.rules.outputs.commit/' "plan hands on a commit no step wrote"
+control wired "$WF" 's/(pr-check .*) --ref "\$RULES_SHA"/\1/' "the contract reads the newest main"
+control wired "$WF" 's/(rules "\$\{GITHUB_REPOSITORY\}#\$\{PR_NUMBER\}") --ref "\$RULES_SHA"/\1/' "the engine's rules are the newest main's"
+control wired "$WF" '/^ +RULES_LOADED:/d' "the guard has nothing to compare"
+control wired "$WF" '/^ +RULES: /d' "the verdict names no rules"
+control wired "$WF" '/^ +AI_REVIEW_MAINTAINER:/d' "a sign-off is read without the keeper set"
+for n in $(grep -nE '^ +RULES_SHA: ' "$WF" | cut -d: -f1); do
+  control wired "$WF" "${n}d" "the step at line $n uses a commit it is not given"
+done
 
 if [ "$fails" -ne 0 ]; then echo "rules-source_test: FAILED ($fails finding(s))" >&2; exit 1; fi
 echo "rules-source_test: OK"

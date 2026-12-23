@@ -51,7 +51,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   repo (`on: pull_request`). It runs a fresh, independent charly review (the plugin-review plugin, welded
   into the charly release) as the PR validator. A `PASS` takes two draws of the model (a first
   `PASS` is drawn again); the merge queue's run draws none and certifies that the latest verdict
-  is that `PASS` for the head and the description. It always posts a single PR comment,
+  is that `PASS` for the head and the description. It posts its verdict as one PR comment,
   and sets the required
   `charly/pr-validator` check from a deterministic `Verdict: PASS|BLOCK`
   (PASS → exit 0 — **only for a review that exited 0**: a non-zero review exit
@@ -182,10 +182,10 @@ repo**:
 | Native auto-merge (squash) | Armed by the validator on PASS; needs the per-repo setting `allow_auto_merge=true` (enforced by `scripts/org-ruleset.sh apply`). | nothing (the script sets it) |
 | Remote branch cleanup at merge | `delete_branch_on_merge=true` (enforced by the same script). | nothing |
 | The merge's record: the squash commit carries the PR title and body | `squash_merge_commit_title=PR_TITLE` + `squash_merge_commit_message=PR_BODY` (enforced by the same script). No `CHANGELOG/` is written. | nothing |
-| CalVer tag at the merge commit | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on `workflow_run` of `charly/pr-validator` + `push` to `main`) |
+| CalVer tag at the merge commit | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on a `push` to the default branch) |
 | A plugin's release image (what DESIGN says a plugin release publishes) | The org reusable `plugin-release.yml`: one multi-platform OCI image tagged with the release at `ghcr.io/<owner>/<name>`, each platform's image carrying its binary, the index listing the plugin candy, the CUE module and the repository document. | **`.github/workflows/release.yml`** — a plugin repository's thin caller, with no build logic (publishes on the successful completion of `tag-on-merge`, builds without publishing on `pull_request` and `workflow_dispatch`; the canonical text is the header of `plugin-release.yml`) |
 | The repo's own build/deploy CI (a real gate) | — | the repo's `.github/workflows/` (e.g. `deploy.yml` where it is NOT the hand-rolled candy stub) |
-| **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, installed by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
+| **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, landed by pull request and reported on by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
 
 **Checklist for a brand-new repo:**
 
@@ -227,8 +227,8 @@ charly review step as the `AI_REVIEW_*` env (`provider` / `model` / `base_url` /
 | `AI_REVIEW_BASE_URL` | variable | The endpoint |
 | `AI_REVIEW_MODEL` | variable | The exact model id in the provider's catalog, sent verbatim |
 | `AI_REVIEW_API_KEY` | secret | The provider's key (never committed) |
-| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
-| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
+| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (unset means `5`, `0` disables it) |
+| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (unset means `5`, `0` disables it; INFRA never counts) |
 
 The values in force: `gh variable list --org opencharly`. No model catalog is embedded.
 
@@ -240,8 +240,8 @@ variable is set.
 
 | Backend | `AI_REVIEW_PROVIDER` | `AI_REVIEW_BASE_URL` | `AI_REVIEW_MODEL` | Request parameters |
 |---|---|---|---|---|
-| Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
-| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`; `AI_REVIEW_TOP_P` and both penalties unset; the effort has no effect on this endpoint |
+| Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash:1214` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
+| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`; `AI_REVIEW_TOP_P`, both penalties and `AI_REVIEW_REASONING_EFFORT` unset |
 
 1. Set the key from stdin: `gh secret set AI_REVIEW_API_KEY --org opencharly --visibility all`.
 2. Set every variable of the row, the first three first:
@@ -250,7 +250,8 @@ variable is set.
    `gh variable delete <NAME> --org opencharly`.
 4. A variable of the same name on a repository overrides the org's there; remove or update it too.
 
-The next run uses the result.
+The next run uses the result: its log prints the parameters on the engine's `request —` line, and its
+verdict's `Model:` names the provider and the model.
 
 ### The engine's version
 
@@ -458,9 +459,9 @@ by the org's own workflow. **No `pr-validator.yml` is copied into a fork.** A su
 is a duplicate producer; `scripts/retire-per-repo-dispatchers.sh` (`SCOPE=forks`) deletes it.
 
 The one per-fork file is the tag-on-merge caller: GitHub has no org-level post-merge
-mechanism, so `.github/workflows/tag-on-merge.yml` is installed and kept canonical by
-`scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=forks`) — which also INSTALLS it where
-absent, and preserves a repo's SHA-pin policy with the current `opencharly/.github` sha.
+mechanism, so each fork carries `.github/workflows/tag-on-merge.yml`, landed by pull request.
+`scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=forks`) reports each copy that is absent or
+differs from the template; it writes nothing.
 
 Because the `workflows` rule blocks direct pushes, a user-token `gh repo sync` fails on a
 gated fork. Sync through `.github/workflows/sync-forks.yml`, which uses the charly-auto-merge

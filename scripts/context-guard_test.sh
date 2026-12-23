@@ -4,7 +4,8 @@
 # WHAT IS UNDER TEST. The step `Give the engine the rules` counts the files and bytes it wrote
 # (RULES_LOADED). A guard in `Run the review engine` refuses a verdict when the engine's own
 # `context files=N reference_bytes=M` line does not say the same (`context-not-loaded`), and when the
-# engine reports `inconclusive: context reference …` (`context-missing`). It discards any verdict, so a
+# engine reports `inconclusive: context reference …` (`context-missing`). The log quotes the pull
+# request, so a line in its text must never stand in for the engine's. It discards any verdict, so a
 # review by other rules cannot pass. An engine that ended earlier keeps the class that says why.
 #
 # The guard lives in the shipped step, so this coverage EXTRACTS the block between the
@@ -57,6 +58,15 @@ case_ "the line says what was given => untouched" "" PASS no "$L" "plugin-review
 case_ "no line at all => discarded" context-not-loaded "" yes "$L" "nothing here" yes
 case_ "fewer bytes than were given => discarded" context-not-loaded "" yes "$L" "plugin-review: context files=12 reference_bytes=24900" yes
 case_ "fewer files than were given => discarded" context-not-loaded "" yes "$L" "plugin-review: context files=1 reference_bytes=249000" yes
+case_ "more bytes than were given => discarded" context-not-loaded "" yes "$L" "plugin-review: ${L}0" yes
+case_ "the pull request quotes the line, the engine's own differs => discarded" context-not-loaded "" yes "$L" "plugin-review: context files=1 reference_bytes=70
+plugin-review[debug]: REQUEST USER
+plugin-review: $L" yes
+case_ "the pull request quotes the line, the engine printed none => discarded" context-not-loaded "" yes "$L" "plugin-review[debug]: REQUEST USER
+plugin-review: $L" yes
+case_ "the pull request quotes another line => untouched" "" PASS no "$L" "plugin-review: $L
+plugin-review[debug]: REQUEST USER
+plugin-review: context files=1 reference_bytes=70" yes
 case_ "nothing counted by the rules step => discarded" context-not-loaded "" yes "" "plugin-review: " yes
 case_ "the engine could not read a file => context-missing" context-missing "" no "$L" 'inconclusive: context reference "/tmp/x": no such file' no engine-terminal-other
 case_ "an engine that never started keeps its own class" engine-build "" no "$L" "go: go.mod requires go >= 1.27" no engine-build

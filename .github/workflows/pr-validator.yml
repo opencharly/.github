@@ -23,13 +23,13 @@
 #     native squash auto-merge only when all are green. So nothing merges on a head whose checks
 #     are not all green, and a busy fleet cannot redden the required check while it waits.
 #
-# THE RULES. `plan` names one commit of the umbrella's `main`, and every job that judges the pull
-# request reads the rules there. `cli.ts rules` writes the system prompt, which the engine takes
-# as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the texts
-# an author works by: AGENTS.md, DESIGN.md, HOP.md and the rules of the skills, and the target
-# repository's AGENTS.md from its default branch. The pull request supplies none of them. The engine
-# prints how many files and bytes it loaded; a verdict is discarded when that is not what the
-# command wrote. The verdict names the commit.
+# THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
+# there, and `certify` and `arm` take the umbrella's tools from it. `cli.ts rules` writes the system
+# prompt, which the engine takes as AI_REVIEW_PROMPT, and the rules as reference files,
+# AI_REVIEW_CONTEXT_FILES. They are the texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the
+# rules of the skills, and the target repository's AGENTS.md from its default branch. The pull request
+# supplies none of them. The engine prints how many files and bytes it loaded; a verdict is discarded
+# when that is not what the command wrote. The verdict names the commit.
 #
 # THE VERDICTS are never conflated: a provider that did not answer is not a code finding, and it is
 # not a pass either.
@@ -243,6 +243,8 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -592,7 +594,8 @@ jobs:
       # The author the gate's verdict and notices address: the `From:` of the `PR` description.
       author: ${{ steps.author.outputs.slug }}
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
-    # The umbrella's HOP tools, at the rules' commit: the ONE parser and writer of a HOP message. Every message this job reads or writes goes through it.
+    # The umbrella's HOP tools, at the rules' commit: the ONE parser and writer of a HOP message. Every
+    # message this job reads or writes goes through it.
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     # FAIL-HARD wall clock (opencharly/opencharly#199): without it a provider-unanswered review
@@ -993,6 +996,8 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -1035,8 +1040,8 @@ jobs:
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
 
       # THE RULES the model judges by, and the prompt that says how, all from the one commit. The engine
-      # falls back to a generic prompt of its own when AI_REVIEW_PROMPT is empty, and that prompt still
-      # returns a plausible verdict, so an empty one fails here.
+      # has no prompt of its own and refuses to run without one; an empty prompt fails here first, where
+      # the cause is named.
       - name: Give the engine the rules
         id: rules
         env:
@@ -1113,20 +1118,17 @@ jobs:
           # welded plugin is refused as INFRA rather than host-built.
           CHARLY_PLUGIN_ONLY: '1'
           # The engine STREAMS. The meaningful bound is SILENCE between chunks
-          # (the idle bound), which this workflow now passes through; the
-          # whole-request deadline is left UNSET so the engine's own generous
-          # default applies unless an org explicitly overrides it.
+          # (the idle bound); the whole-request cap is above it.
           #
-          # An org var left UNSET is forwarded as '' (`|| ''`). For the idle
-          # bound and the whole-request cap the engine treats '' as unset and
-          # applies its default (idle 3m, cap 15m on the ONE model call — the engine
-          # makes a single call, there is no turn loop). The job's timeout-minutes
-          # wall clock is the last-resort backstop above that cap.
+          # An org var left UNSET is forwarded as '' (`|| ''`), and the engine ships NO
+          # defaults: without a value there is no idle bound and no whole-request cap
+          # on its one model call, and a request parameter is not sent. The job's
+          # timeout-minutes is the backstop above both bounds.
           AI_REVIEW_STREAM_IDLE_TIMEOUT: ${{ vars.AI_REVIEW_STREAM_IDLE_TIMEOUT || '' }}
           AI_REVIEW_ATTEMPT_TIMEOUT: ${{ vars.AI_REVIEW_ATTEMPT_TIMEOUT || '' }}
           # SAMPLING (vendor-recommended for deepseek-v4.1-flash: temp=1.0,
           # top_p=0.95). Forwarded so a keeper can TUNE it from an org variable
-          # without a rebuild; empty means "the engine's own default". The
+          # without a rebuild; empty means the parameter is not sent. The
           # frequency/presence penalties are the engine's measured guard against
           # degenerate repetition; context tokens/margin size the fail-closed guard.
           AI_REVIEW_TEMPERATURE: ${{ vars.AI_REVIEW_TEMPERATURE || '' }}
@@ -1139,17 +1141,13 @@ jobs:
           # The threads the engine reads, named by `Name the threads the engine reads`.
           AI_REVIEW_ISSUES: ${{ steps.threads.outputs.issues }}
           AI_REVIEW_EXCLUDE_COMMENTS: ${{ steps.threads.outputs.exclude }}
-          # The GENERATION bounds (owned by the engine). An empty MAX_TOKENS is the
-          # engine default (262144). An empty REASONING_EFFORT is NOT, on the
-          # engine: it sends no reasoning_effort at all — which is why the
-          # org var is SET to `high` (see the header; opencharly/plugin-review#36
-          # makes empty mean the default). A keeper may override either
-          # without a rebuild.
+          # The GENERATION bounds. An empty one is not sent, and the provider then
+          # applies its own, which can be unbounded: the org sets both (see the
+          # header). A keeper may override either without a rebuild.
           AI_REVIEW_REASONING_EFFORT: ${{ vars.AI_REVIEW_REASONING_EFFORT || '' }}
           AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS || '' }}
           # The OUTPUT/completion cap (distinct from the reasoning+answer budget
-          # above). The engine reads AI_REVIEW_MAX_COMPLETION_TOKENS but the gate
-          # never forwarded it, so the org could not pin it — forward it now.
+          # above), for a provider that separates the two.
           AI_REVIEW_MAX_COMPLETION_TOKENS: ${{ vars.AI_REVIEW_MAX_COMPLETION_TOKENS || '' }}
           # FULL DEBUG TRACE (opt-in via vars). AI_REVIEW_DEBUG makes the engine
           # emit, per turn, the wall time, prompt/context bytes, reasoning bytes,
@@ -1311,9 +1309,12 @@ jobs:
           # RULES NOT LOADED. The engine prints `context files=N reference_bytes=M` for what it
           # loaded, and the rules step says what it wrote. When they differ, the model judged by
           # something else: DISCARD any verdict and classify INFRA. A file the engine could not read
-          # carries `inconclusive: context reference …`, the same INFRA class.
+          # carries `inconclusive: context reference …`, the same INFRA class. With AI_REVIEW_DEBUG the
+          # log quotes the pull request, whose text can hold such a line too. The engine prints its own
+          # before it quotes anything, so only the FIRST one ahead of the first quoted request counts.
+          engine_loaded=$(awk '/^plugin-review\[debug\]: REQUEST /{exit} /^plugin-review: context files=/{print; exit}' "$RUNNER_TEMP/review.log")
           reference_loaded=false
-          if [ -n "${RULES_LOADED:-}" ] && grep -qxF "plugin-review: $RULES_LOADED" "$RUNNER_TEMP/review.log"; then
+          if [ -n "${RULES_LOADED:-}" ] && [ "$engine_loaded" = "plugin-review: $RULES_LOADED" ]; then
             reference_loaded=true
           fi
           if [ "$reference_loaded" != "true" ]; then
@@ -1760,7 +1761,7 @@ jobs:
             remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
             class="the engine did not load the rules it was given — its verdict was discarded"
-            rootcause="**Root cause (measured in this run).** The step \`Give the engine the rules\` wrote the rules from \`main\` and counted them, and the review log carries no \`context files=N reference_bytes=M\` line with the same numbers. The model judged by something else, or never started, so nothing it wrote counts. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
+            rootcause="**Root cause (measured in this run).** The step \`Give the engine the rules\` wrote the rules from \`main\` and counted them, and the engine's own \`context files=N reference_bytes=M\` line in the review log is missing or gives other numbers. The model judged by something else, or never started, so nothing it wrote counts. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
             remedy1="1. compare the two lines in this run's log; if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
             remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
@@ -1798,7 +1799,7 @@ jobs:
             class="provider unanswered (the provider stopped answering within the stream-idle bound)"
             rootcause="**Root cause.** The model endpoint stopped answering — no response headers, or a stream that went silent past \`AI_REVIEW_STREAM_IDLE_TIMEOUT\`. That is a provider/endpoint matter, not a code finding."
             remedy1="1. escalate to the keeper: the provider and its \`AI_REVIEW_*\` configuration are theirs;"
-            remedy2="2. a fresh attempt must be a CLEAN PR from scratch (a fresh branch): this thread is auto-closed by policy on ONE \`INCONCLUSIVE\`, so never re-run or re-open it (C5)."
+            remedy2="2. re-run this review once the provider answers again; this run counts toward neither auto-close bound, so the thread stays open."
           elif [ "$DISCARDED_VERDICT" = "true" ]; then
             class="charly review exited rc=${REVIEW_RC} with a non-BLOCK"
             class="$class verdict — FAIL-CLOSED: a non-zero review exit may"
@@ -2071,6 +2072,8 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -2547,6 +2550,8 @@ jobs:
         env:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
+          # An empty commit would fetch the newest `main` instead, which no other job judges by.
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
