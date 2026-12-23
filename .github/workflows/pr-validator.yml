@@ -365,13 +365,11 @@ jobs:
   # `validate / validate`, so nothing else enforces a repository's own checks. Two gates do:
   #
   # GATE A, this job — THE REPOSITORY'S DECLARED LINT, which its own CI may never run, by the
-  # configuration of the base branch. It runs golangci-lint over each Go module root that a DECLARED
-  # configuration governs and SKIPS the rest: golangci-lint's standard set would be a policy the
-  # repository never declared. `static` judges it, so no model reads a head that fails it. It is no
-  # finding: no verdict is written and the auto-close counter is untouched.
+  # configuration of the base branch. A repository that declares none is not linted: golangci-lint's
+  # standard set would be a policy it never declared. `static` judges it, so no model reads a head
+  # that fails it. It is no finding: no verdict is written and the auto-close counter is untouched.
   # `ci/lint_plan.py` says which configurations judge a module, and why the pull request's own counts
-  # beside the base's. Each is passed with `--config`, so golangci-lint looks up none itself and the
-  # tree under judgment is not written to.
+  # beside the base's. Each is passed with `--config`, so golangci-lint looks up none itself.
   # `GOWORK=off` is REQUIRED: a module that is no member of the repository's go.work makes the linter
   # fail instead of linting it.
   #
@@ -516,13 +514,21 @@ jobs:
           # `fail` would be lost in a subshell and the gate would always exit green. It has its own
           # descriptor, so nothing the linter starts can read the rest of the plan as its input.
           passed=""
+          EMPTY="$RUNNER_TEMP/empty-module"
+          mkdir -p "$EMPTY"
+          printf 'module empty\n\ngo 1.27\n' > "$EMPTY/go.mod"
+          printf '// Package empty holds nothing.\npackage empty\n' > "$EMPTY/empty.go"
           while IFS= read -r -d '' -u 3 whose && IFS= read -r -d '' -u 3 module && IFS= read -r -d '' -u 3 config; do
-            echo "== golangci-lint: ${module#"$GITHUB_WORKSPACE/"} by the $whose configuration ${config#"$GITHUB_WORKSPACE/"} ==" | tee -a "$FINDINGS"
-            # A base configuration that this linter does not load judges nobody, and no pull request
-            # could repair it. The pull request that brings one the module passes is that repair.
-            if [ "$whose" = base ] && [ "$passed" = "$module" ] && ! "$BIN" linters --config "$config" > /dev/null; then
-              echo "::notice::the linter does not load the base's configuration; the pull request's own judged this module"
-              continue
+            printf '== golangci-lint: %q by the %s configuration %q ==\n' "${module#"$GITHUB_WORKSPACE/"}" "$whose" "${config#"$GITHUB_WORKSPACE/"}" | tee -a "$FINDINGS"
+            # A base configuration that this linter refuses fails every module, so no pull request
+            # could repair it. The one whose own configuration the module passed is that repair. The
+            # linter refuses some settings only in a run, with exit 3, so it is asked on an empty module.
+            if [ "$whose" = base ] && [ "$passed" = "$module" ]; then
+              rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) > /dev/null || rc=$?
+              if [ "$rc" -eq 3 ]; then
+                echo "::notice::the linter refuses the base's configuration; the pull request's own judged this module"
+                continue
+              fi
             fi
             # ⚑ THE `if … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
             # workflow's `-eo pipefail` the pipeline reports the linter's status, not

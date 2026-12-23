@@ -40,35 +40,40 @@ want() {
   local name="$1" got expected; shift
   plan || { echo "  FAIL  $name: the plan failed" >&2; fails=$((fails + 1)); return 0; }
   expected="$(printf '%s\n' "$@")"
-  got="$(tr '\n\0' '?\n' <"$W/plan" | paste -d' ' - - - | sed -e "s# $W/tree # . #" -e "s# $W/tree/# #g" -e "s# $W/# #g")"
+  got="$(tr '\n\0' '?\n' <"$W/plan" | paste -d' ' - - - | sed -e "s# $W/tree # . #" -e "s# $W/tree/# #g" -e "s/base-[a-z0-9_]*[.]/base-_./")"
   if [ "$got" = "$expected" ]; then echo "  PASS  $name"
   else echo "  FAIL  $name: got [$got], want [$expected]" >&2; fails=$((fails + 1)); fi
 }
 
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=strict go.mod=m a/go.mod=m
-want "an unchanged configuration judges each module once" "base . lint-base/.golangci.yml" "base a lint-base/.golangci.yml"
+want "an unchanged configuration judges each module once" "base . .golangci.base-_.yml" "base a .golangci.base-_.yml"
 changed() { fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m; }
-changed; want "a changed configuration counts beside the base's" "own . .golangci.yml" "base . lint-base/.golangci.yml"
+changed; want "a changed configuration counts beside the base's" "own . .golangci.yml" "base . .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree go.mod=m
-want "a deleted configuration judges on" "base . lint-base/.golangci.yml"
-fresh; put lint-base .golangci.yaml=strict; put tree .golangci.yaml=strict .golangci.yml=loose go.mod=m
-want "a second name does not shadow the base's" "own . .golangci.yml" "base . lint-base/.golangci.yaml"
+want "a deleted configuration judges on" "base . .golangci.base-_.yml"
+fresh; put lint-base .golangci.yaml=strict; put tree .golangci.yaml=strict .golangci.yml=strict .golangci.json=loose go.mod=m
+want "a second name does not shadow the base's" "own . .golangci.json" "base . .golangci.base-_.yaml"
 fresh; put lint-base a/.golangci.yml=strict; put tree a/.golangci.yml=strict a/go.mod=m .golangci.yml=loose
-want "a new one at the root does not replace a module's" "own a .golangci.yml" "base a lint-base/a/.golangci.yml"
+want "a new one at the root does not replace a module's" "own a .golangci.yml" "base a a/.golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml/x=loose go.mod=m
-want "a directory in its place changes nothing" "base . lint-base/.golangci.yml"
+want "a directory in its place changes nothing" "base . .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree go.mod=m; ln -s nowhere/.golangci.yml "$W/tree/a"
-want "a link in the tree changes nothing" "base . lint-base/.golangci.yml"
+want "a link in the tree changes nothing" "base . .golangci.base-_.yml"
 moved() { fresh; put lint-base a/.golangci.yml=strict; put tree go.mod=m; }
-moved; want "a module moved out of reach is judged by the base's" "base . lint-base/a/.golangci.yml"
+moved; want "a module moved out of reach is judged by the base's, from its own directory" "base . .golangci.base-_.yml"
 fresh; put lint-base a/.golangci.yml=strict; put tree b/go.mod=m b/.golangci.yml=loose
-want "and by the one it brings" "own b b/.golangci.yml" "base b lint-base/a/.golangci.yml"
+want "and by the one it brings" "own b b/.golangci.yml" "base b b/.golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree vendor/a/go.mod=m
-want "a module under vendor is judged" "base vendor/a lint-base/.golangci.yml"
+want "a module under vendor is judged" "base vendor/a .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree $'go.mod\nx/go.mod=m' go.mod=m
-want "a line break in a name is part of the name" "base . lint-base/.golangci.yml" "base go.mod?x lint-base/.golangci.yml"
-if [ -f "$W/tree/go.mod" ]; then echo "  PASS  and nothing in the tree is removed"
-else echo "  FAIL  the plan changed the tree" >&2; fails=$((fails + 1)); fi
+want "a line break in a name is part of the name" "base . .golangci.base-_.yml" "base go.mod?x .golangci.base-_.yml"
+fresh; put lint-base a/.golangci.yml=strict; put tree b/go.mod=m; ln -s ../../outside "$W/tree/a"; mkdir "$W/../outside"
+want "a link in the place of the configuration's directory is not followed" "base b b/.golangci.base-_.yml"
+fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/x=1
+before="$(cd "$W/tree" && find . -type f -exec sha256sum {} + | sort)"; plan
+if [ "$before" = "$(cd "$W/tree" && find . -type f ! -name '.golangci.base-*' -exec sha256sum {} + | sort)" ] && [ -z "$(ls -A "$W/../outside")" ]; then
+  echo "  PASS  the plan changes no file of the tree and writes nothing outside it"
+else echo "  FAIL  the plan changed a file" >&2; fails=$((fails + 1)); fi
 fresh; put tree .golangci.yml=first go.mod=m
 want "a repository's first configuration counts" "own . .golangci.yml"
 fresh; put tree go.mod=m
@@ -83,8 +88,10 @@ command="$1"
 while [ $# -gt 0 ]; do [ "$1" = --config ] && config="$2"; shift; done
 case "$command" in
   version) echo "version 0.0.0" ;;
-  linters) ! grep -q broken "$config" ;;
-  run) cat >/dev/null; ! grep -qE 'broken|strict' "$config" ;;
+  run)
+    cat >/dev/null
+    if grep -q broken "$config"; then exit 3; fi
+    if [ "${PWD##*/}" != empty-module ] && grep -q strict "$config"; then exit 1; fi ;;
 esac
 STUB
 chmod +x "$BIN"

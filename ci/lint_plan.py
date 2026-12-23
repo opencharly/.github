@@ -4,24 +4,30 @@
 Usage: lint_plan.py --tree DIR --base DIR --out FILE
 
 DIR of --tree is the pull request merged into its base; DIR of --base holds the .golangci.* files of
-that base. A module is linted by the configuration at the root, or else by the nearest one in its
+that base. A module is governed by the configuration at the root, or else by the nearest one in its
 directory or above. That is asked of both trees:
 
-- The base's always counts. A module that none of them governs, as one the pull request moves, is
-  linted by every configuration of the base.
-- The pull request's own counts as well where it differs, so a configuration that does not load, or
-  that its own code fails, does not reach the base. Where the base has none, it is the only one.
+- The base's judges the module. A module that none of the base's governs, as one the pull request
+  moves, is judged by every configuration of the base.
+- The pull request's own judges it as well where it differs, so one that governs a module reaches the
+  base only when it loads and the module passes it. Where the base has none, it is the only one.
+
+golangci-lint reads the path patterns of a configuration from the directory the file is in. So each
+configuration of the base is put into the tree under a new name, in the directory it has in the base,
+or in the module's own where the pull request has no such directory. No file of the tree is changed.
 
 FILE gets three fields per run, each ended by a NUL because a path may hold any other character:
-`own` or `base`, the module's directory, the configuration. The own ones of a module come first.
-Nothing in either tree is written. Exits 1 when a directory cannot be read.
+`own` or `base`, the module's directory, the configuration. The own one of a module comes first.
+Exits 1 when a directory cannot be read.
 """
 import argparse
 import filecmp
 import os
 import sys
+import tempfile
 
-NAMES = (".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json")
+# The order golangci-lint takes them in when a directory has several.
+NAMES = (".golangci.json", ".golangci.toml", ".golangci.yaml", ".golangci.yml")
 
 
 def refuse(error):
@@ -35,7 +41,7 @@ def walk(root):
 
 
 def configs(root):
-    """The configuration of each directory that has one, by golangci-lint's order of names."""
+    """The configuration of each directory that has one."""
     found = {}
     for directory, files in walk(root):
         names = [n for n in NAMES if n in files]
@@ -52,16 +58,26 @@ def governing(found, module):
     return found.get(module)
 
 
+def put(config, directory):
+    handle, path = tempfile.mkstemp(prefix=".golangci.base-", suffix=os.path.splitext(config)[1], dir=directory)
+    with os.fdopen(handle, "wb") as out, open(config, "rb") as source:
+        out.write(source.read())
+    return path
+
+
 def plan(tree, base):
     of_base, of_tree = configs(base), configs(tree)
-    for module in [d for d, files in walk(tree) if "go.mod" in files]:
+    # The walk follows no link, so a directory it names is one of the tree itself.
+    directories = {d: "go.mod" in files for d, files in walk(tree)}
+    for module in [d for d, is_module in directories.items() if is_module]:
         nearest = governing(of_base, module)
         judges = [nearest] if nearest else list(of_base.values())
         own = governing(of_tree, module)
         if own and not any(filecmp.cmp(own, judge, shallow=False) for judge in judges):
             yield "own", module, own
         for judge in judges:
-            yield "base", module, judge
+            home = os.path.relpath(os.path.dirname(judge), base)
+            yield "base", module, put(judge, os.path.normpath(os.path.join(tree, home if home in directories else module)))
 
 
 def main():
