@@ -59,7 +59,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   discarded (fail-closed) — BLOCK → exit 1, no trustworthy verdict →
   **INCONCLUSIVE** + exit 3 — the required check stays RED, so a provider that
   never answered can neither pass unreviewed code nor be mistaken for a code
-  finding — mixed verdict → exit 2).
+  finding).
 - **`.github/workflows/org-wide-pr-validator-required.yml`** — the org-level
   REQUIRED WORKFLOW the org ruleset names. GitHub runs it on every PR in every
   targeted repo (definition read once from this repo at the pinned ref); it calls

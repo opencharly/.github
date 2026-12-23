@@ -112,13 +112,14 @@ Canonical files:
   auto-close count holds. Coverage: `scripts/rules-source_test.sh` and
   `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
-  THAT.** The extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests cannot
-  drift apart in how they read the workflow.
+  THAT.** Most tests extract it with the shared functions in `scripts/lib-org.sh`, so that they do
+  not drift apart in how they read the workflow; a test that needs a part of a step cuts it itself.
 - The **engine-pin ASSET PROBE** in `Ensure charly` decides whether the pinned release's
   assets are actually FETCHABLE before a review is attempted, and NAMES the class when
-  they are not: a 5xx / transport failure / a body that is not the asset is the DOWNLOAD
+  they are not: a 5xx / transport failure is the DOWNLOAD
   PATH failing (the pin and the release are both fine — the remedy is a RE-RUN), a 4xx is
-  the release not serving the asset (re-upload), and a dead tag is the pin itself. It
+  the release not serving the asset, a body that is not the asset holds no engine (re-upload the
+  asset in both cases), and a dead tag is the pin itself. It
   exists because the gate called every one of those "a partial upload" and sent the
   keeper to move a pin that was already correct (opencharly/.github#285). Its coverage
   is `scripts/engine-pin-asset_test.sh` — it extracts the shipped step and runs THAT

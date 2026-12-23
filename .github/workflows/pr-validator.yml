@@ -38,17 +38,20 @@
 #
 # THE VERDICTS are never conflated: a provider that did not answer is not a code finding, and it is
 # not a pass either.
-#   PASS         -> exit 0, auto-merge armed. FAIL-CLOSED: only a review that EXITED 0 can pass. A
-#                   non-zero exit may carry a BLOCK; any other verdict such a run wrote is discarded.
+#   PASS         -> exit 0; `arm` arms auto-merge once every check on the head is green. FAIL-CLOSED:
+#                   only a review that EXITED 0 can pass. A non-zero exit may carry a BLOCK; any other
+#                   verdict such a run wrote is discarded.
 #   BLOCK        -> exit 1, a finding, whatever the review's exit code was.
-#   AMBIGUOUS    -> exit 2, PASS and BLOCK lines in one review.
+#   AMBIGUOUS    -> exit 2, a review file with PASS and BLOCK lines. The engine refuses such an
+#                   answer itself and writes no file, so that run is INCONCLUSIVE.
 #   INCONCLUSIVE -> exit 3, no trustworthy verdict. The check stays RED, so unreviewed code never
-#                   merges. The class comes from the engine's OWN terminal line (`inconclusive: …`),
-#                   and the notice quotes that line and the engine's `request —` line.
+#                   merges. Where the engine ends with its own line (`inconclusive: …`), the class
+#                   comes from it, and the notice quotes it and the engine's `request —` line; the
+#                   gate names the other classes from what it measured.
 # Nothing is retried in the job (C5): a run with no verdict is a class to report.
 # The auto-close counts BLOCKs and the INCONCLUSIVEs the engine is answerable for
 # (AI_REVIEW_AUTO_CLOSE_AFTER, AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER). An INFRASTRUCTURE
-# INCONCLUSIVE — the provider or the runner failed, so no diff was read — is in neither count.
+# INCONCLUSIVE (the review step lists them) is in neither count.
 # The review TEXT is NEVER routed through $GITHUB_OUTPUT (see below).
 #
 # THE ENGINE is the LATEST PUBLISHED charly release, resolved per run from the release API and
@@ -66,8 +69,7 @@
 # THIS FILE IS A GUARDED SURFACE: a change to it needs the keeper's sign-off on the head (C12). So
 # does a change to the engine (opencharly/plugin-review), which is judged by the engine it replaces;
 # when the released engine cannot judge its own repair, the umbrella's repo-setup skill says how it
-# lands, and the class `engine-defective` below names the condition. Serving the engine from the pull
-# request would let it approve itself.
+# lands. Serving the engine from the pull request would let it approve itself.
 name: charly/pr-validator
 
 # No workflow-level concurrency, by design: the org-wide required caller dedupes per PR (below).
@@ -383,7 +385,7 @@ jobs:
   # ---------------------------------------------------------------------------
   lint:
     name: lint
-    # Reads the PR (its head), the tree and the head's check runs; writes nothing. The pulls read
+    # Reads the PR (its head) and the tree; writes nothing. The pulls read
     # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
     permissions:
       contents: read
@@ -614,7 +616,7 @@ jobs:
     # FAIL-HARD wall clock (opencharly/opencharly#199): without it a provider-unanswered review
     # holds a runner for GitHub's default of 360 minutes. A review takes up to two draws and the
     # observed draws take 1 to 13 minutes; at the cap the required check goes red and the gate is
-    # re-run explicitly (`gh workflow run pr-validator.yml -f pr-number=<N>`), never in-job (C5).
+    # re-run explicitly, by the REST command in README.md, never in-job (C5).
     timeout-minutes: 40
     steps:
       - id: pr
@@ -1437,10 +1439,9 @@ jobs:
             n=$(printf '%s\n' "$found" | grep -cE '^Verdict:')
           fi
           if [ "$n" -eq 0 ]; then
-            # NO Verdict line — never exit 2 blindly here: the two classes behind
-            # this (provider unanswered / verdict-less review output) are NOT code
-            # findings. Classify INCONCLUSIVE; the Gate (inconclusive) step reports
-            # it honestly on the PR and keeps the required check RED. The class
+            # NO Verdict line — never exit 2 blindly here: no class of a run
+            # without a verdict is a code finding. Classify INCONCLUSIVE; the Gate
+            # (inconclusive) step keeps the required check RED. The class
             # carries the INFRA/EVAL split so the auto-close step can exclude a
             # clear infra failure from the max (opencharly/.github#170).
             echo "verdict=INCONCLUSIVE" >> "$GITHUB_OUTPUT"
@@ -1523,12 +1524,10 @@ jobs:
       # NOT count toward either bound.
       #
       # CLASS SPLIT (carried from the review step as `inconclusive_infra`):
-      #   * INFRA (counts toward NEITHER bound): provider stall / HTTP rejection, whole-request
-      #     attempt cap, generation-budget empty completion, a discarded non-BLOCK verdict, and
-      #     a killed step (rc 124/137). These are provider/GitHub conditions.
-      #   * EVAL (counts toward BOTH bounds): engine-defective, an unrecognised engine-terminal
-      #     marker, and any other verdict-less run — the engine ran and produced an unusable
-      #     result.
+      #   * INFRA (counts toward NEITHER bound): the classes the review step lists, and an engine
+      #     that could not be obtained.
+      #   * EVAL (counts toward BOTH bounds): every other verdict-less run — the engine ran and
+      #     produced an unusable result.
       # The check still goes RED for BOTH (unreviewed code must never merge); only the
       # counting differs, and the notice says so. `0` on either variable disables that bound;
       # both `0` disables auto-close. Runs BEFORE the BLOCK/INCONCLUSIVE gates so the close +
@@ -1626,13 +1625,12 @@ jobs:
             if (closed.state !== 'closed') throw new Error('auto-close postcondition failed');
 
       # ---------------------------------------------------------------------------
-      # ---------------------------------------------------------------------------
       # THE VERDICT GATES — IN THIS JOB, ON PURPOSE, AND THEY MUST STAY HERE.
       #
       # A BLOCK (exit 1), an AMBIGUOUS parse (exit 2) and an INCONCLUSIVE (exit 3) each fail
-      # THIS job, which the REQUIRED context `validate` needs, so the check goes RED, the
-      # comment says why, and the merge is blocked by branch protection. This is the one place
-      # in the workflow where a red check is the POINT: moving these into the non-required
+      # THIS job, which the REQUIRED context `validate` needs, so the check goes RED
+      # and the merge is blocked by branch protection. A BLOCK and an INCONCLUSIVE also say why in a
+      # comment. This is the one place in the workflow where a red check is the POINT: moving these into the non-required
       # `arm` job would let reviewer-rejected or unreviewed code merge with the required check
       # green.
       #
@@ -1775,7 +1773,7 @@ jobs:
             remedy1="1. the gate must supply the release bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
             remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
-            class="the engine did not load the rules it was given — its verdict was discarded"
+            class="the engine did not load the rules it was given — no verdict of this run counts"
             rootcause="**Root cause (measured in this run).** The step \`Give the engine the rules\` wrote the rules from \`main\` and counted them, and the engine's own \`context files=N reference_bytes=M\` line in the review log is missing or gives other numbers. The model judged by something else, or never started, so nothing it wrote counts. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
             remedy1="1. compare the two lines in this run's log; if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
             remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
@@ -1787,8 +1785,8 @@ jobs:
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
-            rootcause="**Root cause (measured in this run).** The engine classified the run ITSELF, and its terminal line is quoted below. For a marker this workflow has no bespoke narrative for, the gate does not re-derive a cause from a signature: the engine's own line IS the diagnosis, and the instruction that line carries (every engine class names the knob to change) is the remedy. A signature heuristic must never overwrite what the engine stated."
-            remedy1="1. act on the instruction in the engine's quoted line above — it names the knob and the direction;"
+            rootcause="**Root cause (measured in this run).** The engine classified the run ITSELF, and its terminal line is quoted below. For a marker this workflow has no bespoke narrative for, the gate does not re-derive a cause from a signature: the engine's own line IS the diagnosis, and where it names a knob to change, that is the remedy. A signature heuristic must never overwrite what the engine stated."
+            remedy1="1. act on the engine's quoted line above: where it names a knob, change that knob;"
             remedy2="2. if the marker is one the gate does not recognise, this workflow's decision table is missing a row: report the marker so the table learns it (a new engine class is a contract change, not a wording change)."
           elif [ "$ENGINE_DEFECTIVE" = "true" ] && [ -n "$PROVIDER_ERROR" ]; then
             class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97)"
@@ -2168,7 +2166,8 @@ jobs:
   # ===========================================================================
   # THE REQUIRED CONTEXT (`validate / validate`). It runs whatever happened before it
   # (`always()`): GitHub reports a SKIPPED job to the merge gate as a success, so the required
-  # job is never the skipped one, and it passes only when every job it names succeeded.
+  # job is never the skipped one, and it passes only when `static` and the run's own job, `review` or
+  # `certify`, succeeded.
   # ===========================================================================
   validate:
     name: validate

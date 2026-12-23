@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hop-gate-steps_test.sh — the reusable validator's HOP steps, run as shipped.
 #
-# WHAT IT PINS. Every HOP message the `validate` job reads or writes goes through the umbrella's
+# WHAT IT PINS. Every HOP message the `contract` and `review` jobs read or write goes through the umbrella's
 # ONE parser and writer (`scripts/gh/cli.ts`, HOP.md section 2):
 #   - `Resolve the author the gate addresses` reads the `From:` of the `PR` description;
 #   - `Name the threads the engine reads` names the issue that description implements;
