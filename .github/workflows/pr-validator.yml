@@ -1906,9 +1906,9 @@ jobs:
           exit 2
 
       # ---------------------------------------------------------------------------
-      # THE EVIDENCE (always). The INCONCLUSIVE notice quotes only the engine's own lines, and a
-      # run log expires. So the review log and the verdict files are kept as an artifact, and the
-      # run's Summary page shows the effective configuration.
+      # THE EVIDENCE (always). The INCONCLUSIVE notice quotes only the engine's own lines. The review
+      # log and the verdict files are uploaded as an artifact, and the run's Summary page shows the exit
+      # code, the runner, the class inputs, and the provider, model and endpoint the variables name.
       # ---------------------------------------------------------------------------
       - name: Evidence bundle (always)
         id: evidence
@@ -1942,7 +1942,7 @@ jobs:
           D="${RUNNER_TEMP}/validator-evidence"
           mkdir -p "$D"
           # The manifest is the machine-readable answer to "what happened": the class
-          # inputs, the exit code, the provider/model/base_url ACTUALLY in force, and the
+          # inputs, the exit code, the provider/model/base_url the variables name, and the
           # file inventory. Written even when a log is missing — an absent file is itself
           # evidence (a 3-line review log means the review never started; 500 lines mean it
           # ran and failed partway).
