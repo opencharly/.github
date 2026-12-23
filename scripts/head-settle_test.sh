@@ -345,6 +345,11 @@ expect_class() {
   got="$(sed -n 's/^class=//p' "${out%.out}.ghout" | tail -1)"
   [[ "$got" == "$want" ]] \
     || { echo "FAIL: ${out} reported class [${got}], want [${want}]" >&2; exit 1; }
+  # The report of these classes prints the re-run command, which the step hands over before it ends.
+  if [[ "$want" == [234] ]]; then
+    grep -q '^rerun=gh api ' "${out%.out}.ghout" \
+      || { echo "FAIL: ${out}: class ${want} hands no re-run command to the report" >&2; exit 1; }
+  fi
 }
 
 # ---- the runner --------------------------------------------------------------------

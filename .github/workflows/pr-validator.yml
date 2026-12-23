@@ -1685,8 +1685,11 @@ jobs:
           rootcause="**Root cause.** The review plan produced no Verdict line, and this log carries NONE of the recognised signatures: no completed turn 1, no stall marker, and no HTTP rejection. The gate therefore REPORTS the class instead of inventing a cause."
           remedy1="1. open this run's evidence artifact — it holds the full review log and names the failing step;"
           remedy2="2. classify from THAT evidence (a provider status, a stall, a timeout, a crashed plan) rather than from this template."
-          # The last step of every notice, and the only one that says to re-run. A class whose failing
-          # hop is transient has nothing to fix, so it says "now".
+          # The two remedies of a request that a limit refused, for both classes that end that way.
+          limit_account="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
+          limit_context="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
+          # When to re-run, said by the last step alone and never by a remedy. A class whose failing hop
+          # is transient has nothing to fix, so it says "now".
           rerun_when="once the cause is fixed, and not before, re-run this run."
           rerun_now="RE-RUN this run now: the failing hop is transient, and the gate keeps NO in-job retry (C5)."
           # The ENGINE-TERMINAL classes come FIRST among the LOG-SIGNATURE heuristics below:
@@ -1802,13 +1805,13 @@ jobs:
           elif [ "$ENGINE_DEFECTIVE" = "true" ] && [[ "$PROVIDER_ERROR" == 4* ]]; then
             class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97)"
             rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in this run's evidence artifact. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
-            remedy1="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
-            remedy2="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
+            remedy1="$limit_account"
+            remedy2="$limit_context"
           elif [[ "$PROVIDER_ERROR" == 4* ]] && [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider rejected the request (HTTP ${PROVIDER_ERROR}) and another attempt stalled without headers — the unbounded-context class (opencharly/.github#97)"
             rootcause="**Root cause.** This log carries BOTH signatures: the endpoint REFUSED a request with **HTTP ${PROVIDER_ERROR}**, and another attempt stalled without response headers. Neither is asserted alone, because both are the unbounded-context class — each turn appends its tool results, and past a size or rate limit the request is either refused outright or is too large to answer. A blind retry answers neither."
-            remedy1="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
-            remedy2="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
+            remedy1="$limit_account"
+            remedy2="$limit_context"
           elif [ -n "$PROVIDER_ERROR" ] && [ "$ENGINE_DEFECTIVE" != "true" ]; then
             class="provider answered HTTP ${PROVIDER_ERROR} — a provider/protocol/config matter, not an engine verdict"
             rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in this run's evidence artifact. That answer is the cause."
@@ -1886,9 +1889,10 @@ jobs:
               echo '```sh'
               echo "gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/rerun"
               echo '```'
+              echo
+              echo "$thread_note"
             fi
             echo
-            if [ "${THREAD_CLOSED:-}" != "true" ]; then echo "$thread_note"; echo; fi
             echo 'A run that produced no verdict keeps this required check **RED**: unreviewed code must never merge.'
             echo
             # The review-log diagnostics are deliberately NOT embedded in this comment.

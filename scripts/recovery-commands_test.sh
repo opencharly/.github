@@ -3,7 +3,7 @@
 #
 # The validator is a workflow that a ruleset requires. For its runs `gh run view` and `gh run rerun` answer
 # 404, so a printed command has to be REST. This test extracts the shipped steps, reads the command out
-# of what they print, and RUNS it against a `gh` that knows one run and its jobs.
+# of the text or the output they write, and RUNS it against a `gh` that knows one run and its jobs.
 #
 # usage: scripts/recovery-commands_test.sh [--workflow <path>] [--no-controls]
 set -euo pipefail
@@ -63,6 +63,22 @@ build() { # build <label> <VAR=value>…: the notice of these measurements
     THREAD_CLOSED="" RUNNER_TEMP="$STATE" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 "$@" \
     bash -e -o pipefail "$STATE/gate.sh" > "$STATE/gate.log" 2>&1 || rc=$?
   [[ "$rc" == 3 ]] || { cat "$STATE/gate.log" >&2; fail "$label: the step ended with $rc, not 3"; }
+  if grep -nE 'diagnostics below|stays open' "$STATE/inconclusive-comment.md" >&2; then fail "$label: the notice points to what it does not have"; fi
+  # Beside the last step, a remedy may name a re-run of the release's own workflow, and what to do when
+  # a class comes back.
+  remedy | sed '/^```sh$/,/^```$/d' | grep -v "^$(remedy | grep -oE '^[0-9]\. ' | tail -1)" \
+    | sed -E 's/re-run(ning)? `release-binary\.yml//; s/comes back after a re-run//' > "$STATE/beside"
+  if grep -iE 're-?run' "$STATE/beside" >&2; then fail "$label: the notice says beside its last step when to re-run"; fi
+}
+# remedy — the notice from its remedy on.
+remedy() { sed -n '/^\*\*Durable remedy/,$p' "$STATE/inconclusive-comment.md"; }
+# steps <label> <numbers> <words>: the remedy's steps have these numbers, and the last one begins with these words.
+steps() {
+  local all got
+  all="$(remedy | grep -E '^[0-9]\. ')"
+  got="$(cut -c1-3 <<<"$all" | tr -d '\n')"
+  [[ "$got" == "$2" ]] || fail "$1: the steps of the remedy are numbered '$got', not '$2'"
+  [[ "${all##*$'\n'}" == "${got: -3}$3"* ]] || fail "$1: the last step does not begin with '$3'"
 }
 : > "$STATE/causes"
 notice() { # notice <label> <now|fixed|the words of the last step> <VAR=value>…
@@ -70,7 +86,12 @@ notice() { # notice <label> <now|fixed|the words of the last step> <VAR=value>�
   build "$label" "$@"
   leads_to "$label" "$(fenced "$STATE/inconclusive-comment.md")" "api -X POST repos/o/r/actions/runs/4242/rerun"
   case "$when" in fixed) ;; now) words="RE-RUN this run now" ;; *) words="$when" ;; esac
-  grep -qE "^[23]\. $words" "$STATE/inconclusive-comment.md" || fail "$label: the notice does not say '$words'"
+  # The classes with one remedy; every other class has two.
+  case "$label" in
+    "class empty-completion"|"class engine-build"|"class context-not-loaded"|"class context-missing"|"provider unanswered") steps "$label" "1. 2. " "$words" ;;
+    *) steps "$label" "1. 2. 3. " "$words" ;;
+  esac
+  grep -qF '**Thread policy.**' "$STATE/inconclusive-comment.md" || fail "$label: the notice of an open thread has no thread policy"
   grep -m1 '^\*\*Root cause' "$STATE/inconclusive-comment.md" >> "$STATE/causes"
 }
 notice "no signature" fixed
@@ -85,27 +106,32 @@ done
 for c in attempt-cap empty-completion engine-build context-not-loaded context-missing engine-terminal-other; do
   notice "class $c" fixed INCONCLUSIVE_CLASS="$c"
 done
-for v in "ENGINE_DEFECTIVE=true" "PROVIDER_UNANSWERED=true" "DISCARDED_VERDICT="; do
-  notice "HTTP 402 and $v" fixed PROVIDER_ERROR=402 "$v"
-  grep -q "the keeper's to" "$STATE/inconclusive-comment.md" || fail "HTTP 402 and $v: the notice does not name who restores the account"
-done
+# The class of an HTTP answer: only a 4xx, which refuses the request, makes one of the two context classes.
+http() { # http <notice|build> <code> <VAR=value> <the class line's first words> <words of the remedy>
+  local label="HTTP $2 and $3"
+  if [[ "$1" == notice ]]; then notice "$label" fixed PROVIDER_ERROR="$2" "$3"; else build "$label" PROVIDER_ERROR="$2" "$3"; fi
+  grep -qF -- "- class: $4" "$STATE/inconclusive-comment.md" || { grep -- '- class:' "$STATE/inconclusive-comment.md" >&2; fail "$label: the class is not '$4'"; }
+  grep -q "HTTP $2" "$STATE/inconclusive-comment.md" || fail "$label: the notice does not name the status"
+  grep -qF "$5" "$STATE/inconclusive-comment.md" || fail "$label: the notice does not say '$5'"
+}
+http notice 402 ENGINE_DEFECTIVE=true "provider rejected a LATER request (HTTP 402)" "is the keeper's to lift"
+http notice 402 PROVIDER_UNANSWERED=true "provider rejected the request (HTTP 402) and another attempt stalled" "is the keeper's to lift"
+http notice 402 DISCARDED_VERDICT= "provider answered HTTP 402" "is the keeper's to fix"
+http build 429 ENGINE_DEFECTIVE=true "provider rejected a LATER request (HTTP 429)" "is the keeper's to lift"
+http build 429 PROVIDER_UNANSWERED=true "provider rejected the request (HTTP 429) and another attempt stalled" "is the keeper's to lift"
+http build 400 DISCARDED_VERDICT= "provider answered HTTP 400" "is fixed in the review client"
+http build 503 ENGINE_DEFECTIVE=true "engine-defective" "engine owner"
+http build 503 PROVIDER_UNANSWERED=true "provider answered HTTP 503" "ask the keeper whether to wait"
+http build 503 DISCARDED_VERDICT= "provider answered HTTP 503" "ask the keeper whether to wait"
 notice "engine-defective" fixed ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA=""
 notice "provider unanswered" fixed PROVIDER_UNANSWERED=true
 notice "discarded verdict" fixed DISCARDED_VERDICT=true
-for v in "ENGINE_DEFECTIVE=true" "PROVIDER_UNANSWERED=true" "DISCARDED_VERDICT="; do
-  build "HTTP 503 and $v" PROVIDER_ERROR=503 "$v"
-  if grep -niE 'provider rejected|the rejection|REFUSED|context-growth|unbounded' "$STATE/inconclusive-comment.md" >&2; then fail "HTTP 503 and $v: the provider's own failure is told as a refusal of the request"; fi
-  grep -q 'HTTP 503' "$STATE/inconclusive-comment.md" || fail "HTTP 503 and $v: the notice does not name the status"
-done
+grep -qF "the engine (opencharly/plugin-review), the runner or the provider" "$STATE/inconclusive-comment.md" || fail "discarded verdict: the notice does not name the three places of the fault"
 built="$(sort -u "$STATE/causes" | wc -l)"; classes="$(grep -cE '^ *rootcause=' "$STATE/gate.sh")"
 [[ "$(grep -cE '^ *remedy1=' "$STATE/gate.sh")" == "$classes" ]] || fail "a class of the step has no root cause or no remedy of its own"
 [[ "$built" == "$classes" ]] || fail "$built of the step's $classes classes are built: add the new one above"
 if grep -niE '(clean|fresh|new|another|successor) (pr|pull)|from scratch|gh run ' "$STATE/gate.sh" >&2; then
   fail "a notice asks for another pull request or for \`gh run\`, where the same run can be repeated over REST"
-fi
-# Two remedies may name a re-run: of the release's own workflow, and what to do when a class comes back.
-if grep -E '^ *remedy[12]=' "$STATE/gate.sh" | sed -E 's/re-run(ning)? \\`release-binary\.yml//; s/comes back after a re-run//' | grep -iE 're-?run' >&2; then
-  fail "a class says itself when to re-run, beside the notice's last step"
 fi
 echo "ok  a run without a verdict -> the re-run of this run, for all $classes classes"
 
@@ -113,14 +139,16 @@ echo "ok  a run without a verdict -> the re-run of this run, for all $classes cl
 # scripts/auto-close-count_test.sh proves that the auto-close step sets the output when it closes.
 build "closed thread" ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA="" THREAD_CLOSED=true
 [[ -z "$(fenced "$STATE/inconclusive-comment.md")" ]] || fail "closed thread: the notice prints a re-run of a run whose thread is closed"
-if grep -E 'stays open|NOT closed|Thread policy' "$STATE/inconclusive-comment.md" >&2; then fail "closed thread: the notice says that the thread is open"; fi
-grep -q '^3\. do not re-run this run' "$STATE/inconclusive-comment.md" || fail "closed thread: the notice does not say that a re-run is wrong"
+if grep -E 'NOT closed|Thread policy' "$STATE/inconclusive-comment.md" >&2; then fail "closed thread: the notice says that the thread is open"; fi
+steps "closed thread" "1. 2. 3. " "do not re-run this run"
+grep -qF 'The gate'"'"'s `ASK` on this thread says how the work continues.' "$STATE/inconclusive-comment.md" || fail "closed thread: the notice does not say where the work continues"
 extract_step_yaml "$WF" '^ *- name: Gate [(]inconclusive[)]$' "$STATE/gate.yaml"
 grep -qF 'THREAD_CLOSED: ${{ steps.auto-close.outputs.closed }}' "$STATE/gate.yaml" || fail "closed thread: the step does not read what the auto-close step did"
 echo "ok  a run that closed its thread -> no re-run"
 
 # ---- a head that was not armed: the settle step makes the command and hands it to the report ----
 grep -E '^ *(rerun_arm=|echo "rerun=)' "$STATE/settle.sh" > "$STATE/arm.sh" || fail "the settle step makes no command"
+: > "$STATE/arm.out"
 GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 GITHUB_OUTPUT="$STATE/arm.out" bash "$STATE/arm.sh"
 rerun="$(sed -n 's/^rerun=//p' "$STATE/arm.out")"
 leads_to "the settle step" "$rerun" "api -X POST repos/o/r/actions/jobs/9/rerun"
@@ -128,9 +156,11 @@ extract_step_yaml "$WF" '^ *- name: Report an unarmed head' "$STATE/report.yaml"
 grep -qF 'RERUN: ${{ steps.head-checks.outputs.rerun }}' "$STATE/report.yaml" || fail "the report does not read the settle step's command"
 # shellcheck disable=SC2016 # the variable is the step's
 [[ "$(grep -cF 'echo "::error::  $rerun_arm"' "$STATE/settle.sh")" == 2 ]] || fail "the settle step does not print the command for both classes that a re-run answers"
+if grep -E '^ *echo .*gh run ' "$STATE/settle.sh" >&2; then fail "the settle step prints a \`gh run\` command"; fi
 
 report() { # report <class>
   RERUN="$rerun" node "$root/scripts/unarmed-report_test.mjs" --workflow "$WF" --print "$1" > "$STATE/report.md" || fail "the report step failed for class $1"
+  if grep 'gh run ' "$STATE/report.md" >&2; then fail "the report of class $1 names a \`gh run\` command"; fi
 }
 for c in 2 3 4; do
   report "$c"
@@ -159,10 +189,13 @@ PY
   control "the job by its short name" "the printed command fails" 'text.replace("select(.name|endswith(\\\"/ arm\\\"))", "select(.name==\\\"arm\\\")")'
   control "a report that reads no command" "does not read the settle step" 'text.replace("steps.head-checks.outputs.rerun", "steps.head-checks.outputs.again")'
   control "a new pull request" "asks for another pull request" 'text.replace("remedy1=\"1. raise", "remedy1=\"1. open a CLEAN PR from scratch, or raise")'
-  control "a class with its own re-run" "says itself when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, and rerun the review;")'
+  control "a class with its own re-run" "says beside its last step when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, and rerun the review;")'
   control "a class that is not built" "classes are built" 'text.replace("          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n", "          elif [ \"$REVIEW_RC\" = 99 ]; then\n            rootcause=\"**Root cause.** New.\"\n            remedy1=\"1. new.\"\n          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n")'
   control "a re-run of a closed thread" "closed thread" 'text.replace("if [ \"${THREAD_CLOSED:-}\" = \"true\" ]", "if false")'
-  control "a closed thread called open" "the thread is open" 'text.replace("if [ \"${THREAD_CLOSED:-}\" != \"true\" ]", "if true")'
-  echo "ok  8 controls turn this test red"
+  control "a closed thread called open" "the thread is open" 'text.replace("              echo \"$thread_note\"\n            fi\n", "            fi\n            echo \"$thread_note\"\n")'
+  control "a 5xx after a turn told as the provider's class" "the class is not 'engine-defective'" 'text.replace("[ -n \"$PROVIDER_ERROR\" ] && [ \"$ENGINE_DEFECTIVE\" != \"true\" ]", "[ -n \"$PROVIDER_ERROR\" ]")'
+  control "a step number printed twice" "are numbered" 'text.replace("echo \"$remedy2\"; last=3; fi", "echo \"$remedy2\"; fi")'
+  control "a remedy left out" "are numbered" 'text.replace("if [ -n \"$remedy2\" ]; then echo \"$remedy2\"; last=3; fi", "")'
+  echo "ok  11 controls turn this test red"
 fi
 echo "recovery-commands_test: OK"
