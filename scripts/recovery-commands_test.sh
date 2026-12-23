@@ -92,6 +92,10 @@ done
 notice "engine-defective" fixed ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA=""
 notice "provider unanswered" fixed PROVIDER_UNANSWERED=true
 notice "discarded verdict" fixed DISCARDED_VERDICT=true
+for v in "ENGINE_DEFECTIVE=true" "PROVIDER_UNANSWERED=true" "DISCARDED_VERDICT="; do
+  build "HTTP 503 and $v" PROVIDER_ERROR=503 "$v"
+  if grep -niE 'provider rejected|the rejection|REFUSED|context-growth|unbounded' "$STATE/inconclusive-comment.md" >&2; then fail "HTTP 503 and $v: the provider's own failure is told as a refusal of the request"; fi
+done
 built="$(sort -u "$STATE/causes" | wc -l)"; classes="$(grep -cE '^ *rootcause=' "$STATE/gate.sh")"
 [[ "$(grep -cE '^ *remedy1=' "$STATE/gate.sh")" == "$classes" ]] || fail "a class of the step has no root cause or no remedy of its own"
 [[ "$built" == "$classes" ]] || fail "$built of the step's $classes classes are built: add the new one above"

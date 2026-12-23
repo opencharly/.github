@@ -1797,20 +1797,22 @@ jobs:
             rootcause="**Root cause (measured in this run).** The engine classified the run ITSELF, and its terminal line is quoted below. For a marker this workflow has no bespoke narrative for, the gate does not re-derive a cause from a signature: the engine's own line IS the diagnosis, and where it names a knob to change, that is the remedy. A signature heuristic must never overwrite what the engine stated."
             remedy1="1. act on the engine's quoted line above: where it names a knob, change that knob;"
             remedy2="2. if the marker is one the gate does not recognise, this workflow's decision table is missing a row: report the marker so the table learns it (a new engine class is a contract change, not a wording change)."
-          elif [ "$ENGINE_DEFECTIVE" = "true" ] && [ -n "$PROVIDER_ERROR" ]; then
+          # A 4xx refuses the request; a 5xx is the provider's own failure and says nothing about the
+          # request, so only a 4xx makes one of the two context classes.
+          elif [ "$ENGINE_DEFECTIVE" = "true" ] && [[ "$PROVIDER_ERROR" == 4* ]]; then
             class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97)"
-            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in the diagnostics below. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
-            remedy1="1. read the provider message in the diagnostics — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
+            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in this run's evidence artifact. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
+            remedy1="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
             remedy2="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
-          elif [ -n "$PROVIDER_ERROR" ] && [ "$PROVIDER_UNANSWERED" = "true" ]; then
+          elif [[ "$PROVIDER_ERROR" == 4* ]] && [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider rejected the request (HTTP ${PROVIDER_ERROR}) and another attempt stalled without headers — the unbounded-context class (opencharly/.github#97)"
             rootcause="**Root cause.** This log carries BOTH signatures: the endpoint REFUSED a request with **HTTP ${PROVIDER_ERROR}**, and another attempt stalled without response headers. Neither is asserted alone, because both are the unbounded-context class — each turn appends its tool results, and past a size or rate limit the request is either refused outright or is too large to answer. A blind retry answers neither."
-            remedy1="1. read the provider message in the diagnostics — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
+            remedy1="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
             remedy2="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
-          elif [ -n "$PROVIDER_ERROR" ]; then
-            class="provider rejected the request (HTTP ${PROVIDER_ERROR}) — a provider/protocol/config matter, not an engine verdict"
-            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in the diagnostics below. This log carries NO stall marker (which is what the no-headers class requires) and no completed-turn-1-then-stall pair (which is the engine-defective signature), so neither of those classes describes this run: that answer itself is the cause."
-            remedy1="1. read the provider message in the diagnostics below — it names the reason;"
+          elif [ -n "$PROVIDER_ERROR" ] && [ "$ENGINE_DEFECTIVE" != "true" ]; then
+            class="provider answered HTTP ${PROVIDER_ERROR} — a provider/protocol/config matter, not an engine verdict"
+            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in this run's evidence artifact. The engine completed no turn before it, so that answer is the cause."
+            remedy1="1. read the provider message in this run's evidence artifact — it names the reason;"
             remedy2="2. a balance, a quota, a credential or an org AI_REVIEW_* variable is the keeper's to fix (K6): ask. A request the provider refuses for its shape is fixed in the review client (opencharly/plugin-review). An HTTP 5xx is the provider's own failure: ask the keeper whether to wait for it or to change the provider."
           elif [ "$ENGINE_DEFECTIVE" = "true" ]; then
             class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97)"
