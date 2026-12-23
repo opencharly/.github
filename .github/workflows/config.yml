@@ -48,18 +48,26 @@ jobs:
           if [ -z "${CHARLY_VERSION:-}" ]; then
             CHARLY_VERSION="$(gh release view --repo opencharly/charly --json tagName --jq .tagName)"
           fi
-          P="$RUNNER_TEMP/charly-pin"; rm -rf "$P"; mkdir -p "$P/bin" "$P/plugins"
-          for asset in charly-linux-amd64 charly-plugins-linux-amd64.tar.gz; do
-            gh release download "$CHARLY_VERSION" --repo opencharly/charly --pattern "$asset" --dir "$P"
-            digest="$(gh api "repos/opencharly/charly/releases/tags/$CHARLY_VERSION" \
-              --jq ".assets[] | select(.name == \"$asset\") | .digest")"
-            test -n "$digest" || { echo "::error::$CHARLY_VERSION publishes no digest for $asset"; exit 1; }
-            echo "${digest#sha256:}  $P/$asset" | sha256sum --check --quiet -
-          done
-          mv "$P/charly-linux-amd64" "$P/bin/charly" && chmod +x "$P/bin/charly"
-          tar -xzf "$P/charly-plugins-linux-amd64.tar.gz" -C "$P/plugins"
+          P="$RUNNER_TEMP/charly-pin"; rm -rf "$P"; mkdir -p "$P/bin"
+          gh release download "$CHARLY_VERSION" --repo opencharly/charly --pattern charly-linux-amd64 --output "$P/bin/charly"
+          digest="$(gh api "repos/opencharly/charly/releases/tags/$CHARLY_VERSION" \
+            --jq '.assets[] | select(.name == "charly-linux-amd64") | .digest')"
+          test -n "$digest" || { echo "::error::$CHARLY_VERSION publishes no digest for charly-linux-amd64"; exit 1; }
+          echo "${digest#sha256:}  $P/bin/charly" | sha256sum --check --quiet -
+          chmod +x "$P/bin/charly"
           echo "$P/bin" >> "$GITHUB_PATH"
-          echo "CHARLY_PLUGIN_DIR=$P/plugins" >> "$GITHUB_ENV"
+
+      # A repository's own plugin judges its own document, so charly builds it from the checked-out
+      # tree (D-PLUG-4, D-PLUG-8), with the Go version the repository names.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version-file: go.mod
+          # Off: a fleet runner keeps its module cache between jobs (scripts/setup-go-cache_test.sh).
+          cache: false
 
       - name: charly box validate
+        env:
+          # The pipe falls through to a module's own repository on any refusal of the proxy.
+          GOPROXY: https://proxy.golang.org|direct
         run: charly box validate
