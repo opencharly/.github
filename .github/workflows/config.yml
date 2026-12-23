@@ -19,7 +19,7 @@ on:
       corpus:
         description: Whether the committed corpus must be what charly generates.
         type: boolean
-        default: false
+        required: true
 
 permissions:
   contents: read
