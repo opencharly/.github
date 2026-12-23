@@ -2357,7 +2357,9 @@ jobs:
           budget=$(( backstop - margin ))
           # The one command that re-runs this job alone. `gh run view` and `gh run rerun` answer 404 for a
           # run of a workflow that a ruleset requires, and a called workflow's job carries its caller's name.
+          # The report of an unarmed head prints it too, from this step's output.
           rerun_arm="gh api -X POST \"repos/${GITHUB_REPOSITORY}/actions/jobs/\$(gh api 'repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100' --jq '.jobs[]|select(.name|endswith(\"/ arm\")).id')/rerun\""
+          echo "rerun=$rerun_arm" >> "$GITHUB_OUTPUT"
           interval="${SETTLE_POLL_INTERVAL_SECONDS:-15}"
           deadline=$(( $(date +%s) + budget ))
 
@@ -2628,6 +2630,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           ARM_CLASS: ${{ steps.head-checks.outputs.class }}
+          RERUN: ${{ steps.head-checks.outputs.rerun }}
           ENABLE_OUTCOME: ${{ steps.arm-token.outcome == 'failure' && 'failure' || steps.enable.outcome }}
           REVIEWED_HEAD: ${{ needs.validate.outputs.head_sha }}
           AUTHOR: ${{ needs.validate.outputs.author }}
@@ -2652,11 +2655,7 @@ jobs:
               ? '`Enable auto-merge` failed — see that step\'s log.'
               : 'this head was not armed — see the `arm` job log.');
             const keeperToo = cls === '0' || (!remedies[cls] && process.env.ENABLE_OUTCOME === 'failure');
-            // The command that the settle step prints too; that step's comment says why it is REST.
-            const run = `repos/${process.env.GITHUB_REPOSITORY}/actions`;
-            const rerun = ['2', '3', '4'].includes(cls)
-              ? ['```sh', `gh api -X POST "${run}/jobs/$(gh api '${run}/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100' --jq '.jobs[]|select(.name|endswith("/ arm")).id')/rerun"`, '```', '']
-              : [];
+            const rerun = ['2', '3', '4'].includes(cls) ? ['```sh', process.env.RERUN, '```', ''] : [];
             // The message is written by the umbrella's `cli.ts build` (HOP.md section 2): an
             // automation that runs no model signs with `Harness:` and no `Model:` (`--no-model`).
             const text = [

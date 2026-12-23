@@ -119,22 +119,22 @@ extract_step_yaml "$WF" '^ *- name: Gate [(]inconclusive[)]$' "$STATE/gate.yaml"
 grep -qF 'THREAD_CLOSED: ${{ steps.auto-close.outputs.closed }}' "$STATE/gate.yaml" || fail "closed thread: the step does not read what the auto-close step did"
 echo "ok  a run that closed its thread -> no re-run"
 
-# ---- a head that was not armed: the settle step and the report print the same command ----
-grep -E '^ *rerun_arm=' "$STATE/settle.sh" > "$STATE/arm.sh" || fail "the settle step has no rerun_arm"
-# shellcheck disable=SC2016 # the variable is the extracted line's
-echo 'cat <<<"$rerun_arm"' >> "$STATE/arm.sh"
-GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 bash "$STATE/arm.sh" > "$STATE/arm.txt"
-leads_to "the settle step" "$(cat "$STATE/arm.txt")" "api -X POST repos/o/r/actions/jobs/9/rerun"
+# ---- a head that was not armed: the settle step makes the command and hands it to the report ----
+grep -E '^ *(rerun_arm=|echo "rerun=)' "$STATE/settle.sh" > "$STATE/arm.sh" || fail "the settle step makes no command"
+GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 GITHUB_OUTPUT="$STATE/arm.out" bash "$STATE/arm.sh"
+rerun="$(sed -n 's/^rerun=//p' "$STATE/arm.out")"
+leads_to "the settle step" "$rerun" "api -X POST repos/o/r/actions/jobs/9/rerun"
+extract_step_yaml "$WF" '^ *- name: Report an unarmed head' "$STATE/report.yaml"
+grep -qF 'RERUN: ${{ steps.head-checks.outputs.rerun }}' "$STATE/report.yaml" || fail "the report does not read the settle step's command"
 # shellcheck disable=SC2016 # the variable is the step's
 [[ "$(grep -cF 'echo "::error::  $rerun_arm"' "$STATE/settle.sh")" == 2 ]] || fail "the settle step does not print the command for both classes that a re-run answers"
 
 report() { # report <class>
-  node "$root/scripts/unarmed-report_test.mjs" --workflow "$WF" --print "$1" > "$STATE/report.md" || fail "the report step failed for class $1"
+  RERUN="$rerun" node "$root/scripts/unarmed-report_test.mjs" --workflow "$WF" --print "$1" > "$STATE/report.md" || fail "the report step failed for class $1"
 }
 for c in 2 3 4; do
   report "$c"
-  leads_to "the report of class $c" "$(fenced "$STATE/report.md")" "api -X POST repos/o/r/actions/jobs/9/rerun"
-  [[ "$(fenced "$STATE/report.md")" == "$(cat "$STATE/arm.txt")" ]] || fail "the report of class $c and the settle step print different commands"
+  [[ "$(fenced "$STATE/report.md")" == "$rerun" ]] || fail "the report of class $c does not print the settle step's command"
 done
 for c in 0 1; do
   report "$c"
@@ -157,7 +157,7 @@ PY
   }
   control "gh run rerun in the notice" "the printed command fails" 'text.replace("gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/rerun", "gh run rerun ${GITHUB_RUN_ID}")'
   control "the job by its short name" "the printed command fails" 'text.replace("select(.name|endswith(\\\"/ arm\\\"))", "select(.name==\\\"arm\\\")")'
-  control "the report by another name" "the printed command fails" 'text.replace("select(.name|endswith(\"/ arm\"))", "select(.name==\"arm\")")'
+  control "a report that reads no command" "does not read the settle step" 'text.replace("steps.head-checks.outputs.rerun", "steps.head-checks.outputs.again")'
   control "a new pull request" "asks for another pull request" 'text.replace("remedy1=\"1. raise", "remedy1=\"1. open a CLEAN PR from scratch, or raise")'
   control "a class with its own re-run" "says itself when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, and rerun the review;")'
   control "a class that is not built" "classes are built" 'text.replace("          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n", "          elif [ \"$REVIEW_RC\" = 99 ]; then\n            rootcause=\"**Root cause.** New.\"\n            remedy1=\"1. new.\"\n          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n")'
