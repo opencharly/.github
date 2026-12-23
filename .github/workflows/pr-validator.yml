@@ -381,7 +381,7 @@ jobs:
   # ---------------------------------------------------------------------------
   lint:
     name: lint
-    # Reads the PR and the tree; writes nothing. The pulls read
+    # Reads the PR and the tree; writes nothing to GitHub. The pulls read
     # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
     permissions:
       contents: read
@@ -516,30 +516,32 @@ jobs:
           passed=""
           EMPTY="$RUNNER_TEMP/empty-module"
           mkdir -p "$EMPTY"
-          printf 'module empty\n\ngo 1.27\n' > "$EMPTY/go.mod"
+          printf 'module empty\n\ngo 1.21\n' > "$EMPTY/go.mod"
           printf '// Package empty holds nothing.\npackage empty\n' > "$EMPTY/empty.go"
           while IFS= read -r -d '' -u 3 whose && IFS= read -r -d '' -u 3 module && IFS= read -r -d '' -u 3 config; do
             printf '== golangci-lint: %q by the %s configuration %q ==\n' "${module#"$GITHUB_WORKSPACE/"}" "$whose" "${config#"$GITHUB_WORKSPACE/"}" | tee -a "$FINDINGS"
+            # ⚑ `|| rc=$?` IS LOAD-BEARING (opencharly/.github#221 review). Under the workflow's
+            # `-eo pipefail` the pipeline reports the linter's status, not `tee`'s; unguarded, it would
+            # end the shell AT THE PIPELINE, before fail=1 is set and before the summary and ::error::
+            # below ever run.
+            rc=0
+            ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              if [ "$whose" = own ]; then passed="$module"; fi
+              continue
+            fi
             # A base configuration that this linter refuses fails every module, so no pull request
             # could repair it. The one whose own configuration the module passed is that repair. The
-            # linter refuses some settings only in a run, with exit 3, so it is asked on an empty module.
-            if [ "$whose" = base ] && [ "$passed" = "$module" ]; then
+            # linter ends a refusal with exit 3, and it must end so on an empty module as well: there
+            # neither the module's code nor a finding can be the reason.
+            if [ "$whose" = base ] && [ "$passed" = "$module" ] && [ "$rc" -eq 3 ]; then
               rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) > /dev/null || rc=$?
               if [ "$rc" -eq 3 ]; then
                 echo "::notice::the linter refuses the base's configuration; the pull request's own judged this module"
                 continue
               fi
             fi
-            # ⚑ THE `if … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
-            # workflow's `-eo pipefail` the pipeline reports the linter's status, not
-            # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
-            # set and before the summary and ::error:: below ever run. A command in an `if`
-            # condition is exempt from errexit, so this records the status and survives it.
-            if ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS"; then
-              if [ "$whose" = own ]; then passed="$module"; fi
-            else
-              fail=1
-            fi
+            fail=1
           done 3< "$RUNNER_TEMP/lint.plan"
           if [ "$fail" -ne 0 ]; then
             # THE FINDINGS MUST SURVIVE THE JOB (opencharly/.github#219). They were echoed to

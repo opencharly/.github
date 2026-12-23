@@ -67,6 +67,8 @@ fresh; put lint-base .golangci.yml=strict; put tree vendor/a/go.mod=m
 want "a module under vendor is judged" "base vendor/a .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree $'go.mod\nx/go.mod=m' go.mod=m
 want "a line break in a name is part of the name" "base . .golangci.base-_.yml" "base go.mod?x .golangci.base-_.yml"
+fresh; put lint-base a/.golangci.yml=strict; put tree b/go.mod=m a/README.md=x
+want "nor from the old directory when that one is left behind" "base b b/.golangci.base-_.yml"
 fresh; put lint-base a/.golangci.yml=strict; put tree b/go.mod=m; ln -s ../../outside "$W/tree/a"; mkdir "$W/../outside"
 want "a link in the place of the configuration's directory is not followed" "base b b/.golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/x=1
@@ -91,6 +93,7 @@ case "$command" in
   run)
     cat >/dev/null
     if grep -q broken "$config"; then exit 3; fi
+    if [ "${PWD##*/}" = empty-module ] && grep -q fussy "$config"; then exit 3; fi
     if [ "${PWD##*/}" != empty-module ] && grep -q strict "$config"; then exit 1; fi ;;
 esac
 STUB
@@ -115,6 +118,7 @@ both loose broken; lints "one that does not load" refused
 both broken loose; lints "the repair of a base that does not load" ok
 both broken strict; lints "a repair its code fails" refused
 both broken broken; lints "a base that does not load, not repaired" refused
+both strict-fussy loose; lints "a base refused on the empty module alone still judges" refused
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/go.mod=m
 lints "a finding in an earlier module" refused
 
@@ -164,6 +168,8 @@ loosened() { both strict loose; }
 repaired() { both broken loose; }
 control "without the base's configuration a loosening passes" "$ROOT/ci/lint_plan.py" 's/for judge in judges:$/for judge in []:/' PLAN loosened ok
 control "without every configuration of the base a moved module passes" "$ROOT/ci/lint_plan.py" 's/else list(of_base.values())/else []/' PLAN moved ok
+fussy() { both strict-fussy loose; }
+control "without the module's own refusal the empty module excuses a loosening" "$STATE/lint.sh" 's/ && \[ "\$rc" -eq 3 \]; then$/; then/' LINT fussy ok
 control "without the exception a broken base cannot be repaired" "$STATE/lint.sh" 's/"\$passed" = "\$module"/"" = "$module"/' LINT repaired refused
 
 [ "$fails" -eq 0 ] || { echo "lint-config-source_test: $fails finding(s)" >&2; exit 1; }

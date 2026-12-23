@@ -13,8 +13,8 @@ directory or above. That is asked of both trees:
   base only when it loads and the module passes it. Where the base has none, it is the only one.
 
 golangci-lint reads the path patterns of a configuration from the directory the file is in. So each
-configuration of the base is put into the tree under a new name, in the directory it has in the base,
-or in the module's own where the pull request has no such directory. No file of the tree is changed.
+configuration of the base is put into the tree under a new name: in the directory it has in the base
+where it governs the module, and in the module's own where it does not. No file of the tree is changed.
 
 FILE gets three fields per run, each ended by a NUL because a path may hold any other character:
 `own` or `base`, the module's directory, the configuration. The own one of a module comes first.
@@ -67,17 +67,16 @@ def put(config, directory):
 
 def plan(tree, base):
     of_base, of_tree = configs(base), configs(tree)
-    # The walk follows no link, so a directory it names is one of the tree itself.
-    directories = {d: "go.mod" in files for d, files in walk(tree)}
-    for module in [d for d, is_module in directories.items() if is_module]:
+    # The walk follows no link, so a module it finds is in the tree itself, and so is each directory above it.
+    for module in [d for d, files in walk(tree) if "go.mod" in files]:
         nearest = governing(of_base, module)
         judges = [nearest] if nearest else list(of_base.values())
         own = governing(of_tree, module)
         if own and not any(filecmp.cmp(own, judge, shallow=False) for judge in judges):
             yield "own", module, own
         for judge in judges:
-            home = os.path.relpath(os.path.dirname(judge), base)
-            yield "base", module, put(judge, os.path.normpath(os.path.join(tree, home if home in directories else module)))
+            home = os.path.relpath(os.path.dirname(judge), base) if nearest else module
+            yield "base", module, put(judge, os.path.normpath(os.path.join(tree, home)))
 
 
 def main():
