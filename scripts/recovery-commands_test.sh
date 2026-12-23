@@ -65,11 +65,11 @@ build() { # build <label> <VAR=value>…: the notice of these measurements
   [[ "$rc" == 3 ]] || { cat "$STATE/gate.log" >&2; fail "$label: the step ended with $rc, not 3"; }
 }
 : > "$STATE/causes"
-notice() { # notice <label> <now|fixed> <VAR=value>…
+notice() { # notice <label> <now|fixed|the words of the last step> <VAR=value>…
   local label="$1" when="$2" words="once the cause is fixed, and not before"; shift 2
   build "$label" "$@"
   leads_to "$label" "$(fenced "$STATE/inconclusive-comment.md")" "api -X POST repos/o/r/actions/runs/4242/rerun"
-  [[ "$when" == fixed ]] || words="RE-RUN this run now"
+  case "$when" in fixed) ;; now) words="RE-RUN this run now" ;; *) words="$when" ;; esac
   grep -qE "^[23]\. $words" "$STATE/inconclusive-comment.md" || fail "$label: the notice does not say '$words'"
   grep -m1 '^\*\*Root cause' "$STATE/inconclusive-comment.md" >> "$STATE/causes"
 }
@@ -78,7 +78,8 @@ notice "latest-unavailable" now ENGINE_UNRESOLVED=true ASSET_STATE=latest-unavai
 notice "no tag" fixed ENGINE_UNRESOLVED=true RELEASE_STATE=no-tag
 notice "no release" fixed ENGINE_UNRESOLVED=true RELEASE_STATE=absent
 notice "endpoint-failed" now ENGINE_UNRESOLVED=true ASSET_STATE=endpoint-failed
-for s in absent digest-unavailable self-test-failed incomplete-bundle wrong-body; do
+notice "asset digest-unavailable" "once the command above lists both digests" ENGINE_UNRESOLVED=true ASSET_STATE=digest-unavailable
+for s in absent self-test-failed incomplete-bundle wrong-body; do
   notice "asset $s" fixed ENGINE_UNRESOLVED=true ASSET_STATE="$s"
 done
 for c in attempt-cap empty-completion engine-build context-not-loaded context-missing engine-terminal-other; do
@@ -92,11 +93,13 @@ notice "engine-defective" fixed ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA=""
 notice "provider unanswered" fixed PROVIDER_UNANSWERED=true
 notice "discarded verdict" fixed DISCARDED_VERDICT=true
 built="$(sort -u "$STATE/causes" | wc -l)"; classes="$(grep -cE '^ *rootcause=' "$STATE/gate.sh")"
+[[ "$(grep -cE '^ *remedy1=' "$STATE/gate.sh")" == "$classes" ]] || fail "a class of the step has no root cause or no remedy of its own"
 [[ "$built" == "$classes" ]] || fail "$built of the step's $classes classes are built: add the new one above"
-if grep -niE 'clean pr|clean pull|from scratch|new pull request|gh run ' "$STATE/gate.sh" >&2; then
+if grep -niE '(clean|fresh|new|another|successor) (pr|pull)|from scratch|gh run ' "$STATE/gate.sh" >&2; then
   fail "a notice asks for another pull request or for \`gh run\`, where the same run can be repeated over REST"
 fi
-if grep -E '^ *remedy[12]=' "$STATE/gate.sh" | grep -iE "re-run (this|after|with|the same)|(then|do not) (re-run|retry)" >&2; then
+# Two remedies may name a re-run: of the release's own workflow, and what to do when a class comes back.
+if grep -E '^ *remedy[12]=' "$STATE/gate.sh" | sed -E 's/re-run(ning)? \\`release-binary\.yml//; s/comes back after a re-run//' | grep -iE 're-?run' >&2; then
   fail "a class says itself when to re-run, beside the notice's last step"
 fi
 echo "ok  a run without a verdict -> the re-run of this run, for all $classes classes"
@@ -105,6 +108,7 @@ echo "ok  a run without a verdict -> the re-run of this run, for all $classes cl
 # scripts/auto-close-count_test.sh proves that the auto-close step sets the output when it closes.
 build "closed thread" ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA="" THREAD_CLOSED=true
 [[ -z "$(fenced "$STATE/inconclusive-comment.md")" ]] || fail "closed thread: the notice prints a re-run of a run whose thread is closed"
+if grep -E 'stays open|NOT closed|Thread policy' "$STATE/inconclusive-comment.md" >&2; then fail "closed thread: the notice says that the thread is open"; fi
 grep -q '^3\. do not re-run this run' "$STATE/inconclusive-comment.md" || fail "closed thread: the notice does not say that a re-run is wrong"
 extract_step_yaml "$WF" '^ *- name: Gate [(]inconclusive[)]$' "$STATE/gate.yaml"
 grep -qF 'THREAD_CLOSED: ${{ steps.auto-close.outputs.closed }}' "$STATE/gate.yaml" || fail "closed thread: the step does not read what the auto-close step did"
@@ -150,9 +154,10 @@ PY
   control "the job by its short name" "the printed command fails" 'text.replace("select(.name|endswith(\\\"/ arm\\\"))", "select(.name==\\\"arm\\\")")'
   control "the report by another name" "the printed command fails" 'text.replace("select(.name|endswith(\"/ arm\"))", "select(.name==\"arm\")")'
   control "a new pull request" "asks for another pull request" 'text.replace("remedy1=\"1. raise", "remedy1=\"1. open a CLEAN PR from scratch, or raise")'
-  control "a class with its own re-run" "says itself when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, then re-run this review;")'
-  control "a class that is not built" "classes are built" 'text.replace("          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n", "          elif [ \"$REVIEW_RC\" = 99 ]; then\n            rootcause=\"**Root cause.** New.\"\n          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n")'
+  control "a class with its own re-run" "says itself when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, and rerun the review;")'
+  control "a class that is not built" "classes are built" 'text.replace("          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n", "          elif [ \"$REVIEW_RC\" = 99 ]; then\n            rootcause=\"**Root cause.** New.\"\n            remedy1=\"1. new.\"\n          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n")'
   control "a re-run of a closed thread" "closed thread" 'text.replace("if [ \"${THREAD_CLOSED:-}\" = \"true\" ]", "if false")'
-  echo "ok  7 controls turn this test red"
+  control "a closed thread called open" "the thread is open" 'text.replace("if [ \"${THREAD_CLOSED:-}\" != \"true\" ]", "if true")'
+  echo "ok  8 controls turn this test red"
 fi
 echo "recovery-commands_test: OK"
