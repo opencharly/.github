@@ -105,7 +105,8 @@ Canonical files:
   `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt fails
   it. An engine that loaded other files still returns a plausible verdict, so a verdict is discarded
   unless the engine's own line reports the files and bytes it was given. That run ends
-  `INCONCLUSIVE`, in the infrastructure class, which no auto-close count holds. Coverage:
+  `INCONCLUSIVE`, with a notice that names the remedy, in the infrastructure class, which no auto-close
+  count holds. Coverage:
   `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
   THAT.** The extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests cannot

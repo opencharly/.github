@@ -72,7 +72,8 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   runs the existing owner-script policy tests and governance reconciliation.
   Validate changes to the review/landing path by running `pr-validator.yml` on
   the actual PR branch and checking the live GitHub state and complete job log.
-- **Body-only fix after a push — MANUAL (the REST re-run).** A REQUIRED workflow acts ONLY on
+- **A red run that no push answers — MANUAL (the REST re-run).** This is the way after a corrected
+  body, after the keeper's sign-off, and after a rule was corrected on the umbrella's `main`. A REQUIRED workflow acts ONLY on
   the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
   by the GitHub docs ("Troubleshooting rules": ruleset workflows ignore `branches`/`paths`/
   `types`; they run only on the default activity types `opened, synchronize, reopened`), so a
@@ -191,8 +192,9 @@ repo**:
 
 1. Create `opencharly/<name>` (non-fork). Bootstrap `main` with
    `bootstrap-repo-main.yml`, then set the default branch (above).
-2. Add `.github/workflows/tag-on-merge.yml` (copy an existing repo's caller) — WITHOUT
-   it the repo merges via the org validator but **never gets a CalVer tag**. Add the repo's own CI (`deploy.yml`) too.
+2. Check that the bootstrap installed `.github/workflows/tag-on-merge.yml`, a copy of the template
+   `tag-on-merge-dispatcher.yml` in this repo's `.github/workflows/` — WITHOUT it the repo merges via
+   the org validator but **never gets a CalVer tag**. Add the repo's own CI (`deploy.yml`) too.
 3. Run `scripts/org-ruleset.sh apply` so the per-repo settings of its
    `repo_settings()` table are enforced for the new repo (the org ruleset itself covers
    it automatically once it is active + non-fork + `main`-default).
@@ -241,7 +243,7 @@ variable is set.
 | Backend | `AI_REVIEW_PROVIDER` | `AI_REVIEW_BASE_URL` | `AI_REVIEW_MODEL` | Request parameters |
 |---|---|---|---|---|
 | Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash:1214` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
-| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` (this endpoint ignores it); `AI_REVIEW_TOP_P` and both penalties unset |
+| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` `128000`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` (this endpoint ignores it); `AI_REVIEW_TOP_P` and both penalties unset |
 
 1. Set the key from stdin: `gh secret set AI_REVIEW_API_KEY --org opencharly --visibility all`.
 2. Set every variable of the row, the first three first:
@@ -251,7 +253,8 @@ variable is set.
 4. A variable of the same name on a repository overrides the org's there; remove or update it too.
 
 The next run uses the result: its log prints the parameters on the engine's `request —` line, and its
-verdict's `Model:` names the provider and the model.
+verdict's `Model:` names the provider and the model. A review that starts between the first command and
+the last can end without a verdict: re-run it.
 
 ### The engine's version
 
@@ -461,7 +464,7 @@ is a duplicate producer; `scripts/retire-per-repo-dispatchers.sh` (`SCOPE=forks`
 The one per-fork file is the tag-on-merge caller: GitHub has no org-level post-merge
 mechanism, so each fork carries `.github/workflows/tag-on-merge.yml`, landed by pull request.
 `scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=forks`) reports each copy that is absent or
-differs from the template; it writes nothing.
+differs from the template, `.github/workflows/tag-on-merge-dispatcher.yml`; it writes nothing.
 
 Because the `workflows` rule blocks direct pushes, a user-token `gh repo sync` fails on a
 gated fork. Sync through `.github/workflows/sync-forks.yml`, which uses the charly-auto-merge
