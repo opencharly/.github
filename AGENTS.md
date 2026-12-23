@@ -105,12 +105,13 @@ Canonical files:
   The `plan` job names it, and `contract`, `review` and `arm` fetch the umbrella's tools there.
   `certify`, the merge queue's job, names its own when it starts, so a rule that changed in between
   counts. In the umbrella's own queue both name the entry's base, the commit it merges onto. The
-  step `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt
-  fails it. An engine that loaded other files still returns a plausible verdict, so a verdict is
-  discarded unless the engine's own line reports the files and bytes it was given. That run ends
-  `INCONCLUSIVE`, with a notice that names the remedy, in the infrastructure class, which no
-  auto-close count holds. Coverage: `scripts/rules-source_test.sh` and
-  `scripts/context-guard_test.sh`.
+  keeper's emergency variable `RULES_COMMIT` moves both to an earlier commit of `main`, on the
+  umbrella alone and for its repair only (README.md). The step `Give the engine the rules` exports
+  the system prompt and the rule files, and an empty prompt fails it. An engine that loaded other
+  files still returns a plausible verdict, so a verdict is discarded unless the engine's own line
+  reports the files and bytes it was given. That run ends `INCONCLUSIVE`, with a notice that names
+  the remedy, in the infrastructure class, which no auto-close count holds. Coverage:
+  `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
   THAT.** Most tests extract it with the shared functions in `scripts/lib-org.sh`, so that they do
   not drift apart in how they read the workflow; a test that needs a part of a step cuts it itself.
