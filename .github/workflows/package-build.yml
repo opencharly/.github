@@ -73,15 +73,17 @@ jobs:
           PKGREL: ${{ inputs.pkgrel }}
         run: |
           set -euo pipefail
+          # The version that is packaged is the LATEST release: everybody who installs charly from
+          # a package repository gets it. The newest entry of the release list can be a pre-release.
           if [ -n "${WANT_VERSION:-}" ]; then
             version="$WANT_VERSION"
           else
-            version="$(gh release list --repo opencharly/charly --limit 1 --json tagName --jq '.[0].tagName' | sed 's/^v//')"
+            version="$(gh release view --repo opencharly/charly --json tagName --jq .tagName | sed 's/^v//')"
           fi
           if [ -n "${WANT_LIB:-}" ]; then
             lib="$WANT_LIB"
           else
-            lib="$(gh release list --repo opencharly/charly-lib --limit 1 --json tagName --jq '.[0].tagName')"
+            lib="$(gh release view --repo opencharly/charly-lib --json tagName --jq .tagName)"
           fi
           # Idempotent: nothing to do when the SERVED index already carries this release, so a
           # run that published but crashed before recording state still converges.
