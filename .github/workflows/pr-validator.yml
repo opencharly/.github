@@ -14,9 +14,8 @@
 #     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
 #     is the gate's `PASS` for its head, its description and the rules it was given. Rules that have
-#     changed when this job starts, or that cannot be read, certify nothing, so nothing merges until the
-#     author has run the review again. Outside the umbrella a rule that changes after that moment is
-#     missed.
+#     changed when this job starts need a new review, and rules that cannot be read fail this run.
+#     Outside the umbrella a rule that changes after that moment is missed.
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
 #     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
@@ -95,8 +94,8 @@ on:
       ai_review_base_url:
         type: string
         required: false
-    # Every secret this workflow reads, declared so a caller passes each by NAME rather than
-    # handing over every secret it holds (`secrets: inherit`, opencharly/.github#340).
+    # The secrets a caller hands over, declared so that it passes each by NAME rather than
+    # every secret it holds (`secrets: inherit`, opencharly/.github#340).
     secrets:
       AI_REVIEW_API_KEY:
         required: false
@@ -353,7 +352,7 @@ jobs:
             echo
             jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
             echo
-            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`${RULES_SHA}\`; the author runs the same command for the same list."
+            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`${RULES_SHA}\`; the author runs the same command."
           } > "$RUNNER_TEMP/contract-block.md"
           node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
             --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
@@ -1907,14 +1906,9 @@ jobs:
           exit 2
 
       # ---------------------------------------------------------------------------
-      # FAILURE EVIDENCE (always). The INCONCLUSIVE notice carries only the last 25
-      # lines of the review log, and a run log is transient — so a failure deep in a
-      # long review (turn 7 of a 20-turn loop; a provider rejection mid-plan) is only
-      # findable by scrolling an expiring log. This step preserves the FULL evidence as
-      # a downloadable artifact AND puts the class + the effective configuration on the
-      # run own Summary page, so a reader never has to guess WHICH log to open — the gap
-      # that made the 2026-09-12 org-wide outage (an HTTP 400 the model endpoint named
-      # explicitly) take longer to diagnose than the evidence warranted.
+      # THE EVIDENCE (always). The INCONCLUSIVE notice quotes only the engine's own lines, and a
+      # run log expires. So the review log and the verdict files are kept as an artifact, and the
+      # run's Summary page shows the effective configuration.
       # ---------------------------------------------------------------------------
       - name: Evidence bundle (always)
         id: evidence
@@ -1994,7 +1988,7 @@ jobs:
               echo "| provider / model / base_url | \`${AI_REVIEW_PROVIDER:-<unset>}\` / \`${AI_REVIEW_MODEL:-<unset>}\` / \`${AI_REVIEW_BASE_URL:-<unset>}\` |"
               echo "| attempt-cap var | \`${ATTEMPT_TIMEOUT:-<unset>}\` |"
               echo
-              echo "**Evidence:** the artifact named \`validator-evidence\` holds the FULL review log and the verdict files; the comment on the pull request names the class."
+              echo "**Evidence:** the artifact named \`validator-evidence\` holds the FULL review log and the verdict files."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -2067,10 +2061,9 @@ jobs:
   # ===========================================================================
   # THE MERGE QUEUE CERTIFIES, IT DOES NOT REVIEW. A queue entry is the head the gate already
   # judged, so a new model call could only contradict the verdict that armed the landing. The
-  # deterministic checks above have run on the merged tree; this job proves that the latest
-  # verdict on the pull request is the gate's PASS for this head, this description and the rules as
-  # they stand when it starts. A later BLOCK, a new head, an edited description or a changed rule
-  # fails it, and a new review is the only way back.
+  # deterministic checks above have run again; this job proves that the latest verdict on the pull
+  # request is the gate's PASS for this head, this description and the rules as they stand when it
+  # starts. A later BLOCK, a new head, an edited description or a changed rule fails it.
   # ===========================================================================
   certify:
     name: certify

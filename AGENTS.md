@@ -184,8 +184,8 @@ Canonical files:
   blocks too much is taken back the same way, by a pull request that reverts it. On a pull request's
   run, a re-run of the failed jobs alone keeps the commit `plan` named; the REST `/rerun` of the
   whole run takes the newest. Shortly before a merge, `certify` compares the texts the `PASS` was
-  given with those at the commit it names: when one of them or the keeper's sign-off changed, it
-  refuses the entry, and the author re-runs the pull request's whole run.
+  given with the same texts as they stand then: when one of them or the keeper's sign-off changed,
+  it refuses the entry, and the author re-runs the pull request's whole run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
