@@ -51,7 +51,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   repo (`on: pull_request`). It runs a fresh, independent charly review (the plugin-review plugin, welded
   into the charly release) as the PR validator. A `PASS` takes two draws of the model (a first
   `PASS` is drawn again); the merge queue's run draws none and certifies that the latest verdict
-  is that `PASS` for the head and the description. It always posts a single PR comment,
+  is that `PASS` for the head, the description and the rules it was given. It posts its verdict as one PR comment,
   and sets the required
   `charly/pr-validator` check from a deterministic `Verdict: PASS|BLOCK`
   (PASS → exit 0 — **only for a review that exited 0**: a non-zero review exit
@@ -59,7 +59,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   discarded (fail-closed) — BLOCK → exit 1, no trustworthy verdict →
   **INCONCLUSIVE** + exit 3 — the required check stays RED, so a provider that
   never answered can neither pass unreviewed code nor be mistaken for a code
-  finding — mixed verdict → exit 2).
+  finding).
 - **`.github/workflows/org-wide-pr-validator-required.yml`** — the org-level
   REQUIRED WORKFLOW the org ruleset names. GitHub runs it on every PR in every
   targeted repo (definition read once from this repo at the pinned ref); it calls
@@ -72,14 +72,17 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   runs the existing owner-script policy tests and governance reconciliation.
   Validate changes to the review/landing path by running `pr-validator.yml` on
   the actual PR branch and checking the live GitHub state and complete job log.
-- **Body-only fix after a push — MANUAL (the REST re-run).** A REQUIRED workflow acts ONLY on
-  the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
+- **A red run that no push answers — MANUAL (the REST re-run).** This is the way after a corrected
+  body, after the keeper's sign-off, and after a rule changed on the umbrella's `main`, also when the
+  merge queue refused a `PASS` for it: its `certify` job then names the run and the command.
+  A REQUIRED workflow acts ONLY on the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
   by the GitHub docs ("Troubleshooting rules": ruleset workflows ignore `branches`/`paths`/
   `types`; they run only on the default activity types `opened, synchronize, reopened`), so a
   body edit does NOT fire it, even with `edited` listed. A corrected PR body is therefore
   cleared by explicitly re-running the EXISTING failed `charly/pr-validator` run:
   **`gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/rerun`** — find the run with
-  `gh run list --repo <owner>/<repo> --json databaseId,headSha,conclusion`. Not `gh run rerun`:
+  `gh run list --repo <owner>/<repo> --json databaseId,name,headSha,conclusion`, whose `name` is
+  `charly/pr-validator`. Not `gh run rerun`:
   this workflow is defined HERE, and gh (measured on 2.100.0) resolves a run's workflow against
   the TARGET repo, gets `HTTP 404 … /actions/workflows/<id>` and exits 1 without re-running
   anything (opencharly/layer-charly-internals#71). The re-run is a new attempt on the SAME
@@ -131,7 +134,7 @@ guard in `.github/workflows/org-wide-pr-validator-required.yml`.
 rules including the `workflows` rule) targets the active forks on `~DEFAULT_BRANCH`, so a
 fork's `validate / validate` is produced by the ORG's required workflow — **no per-fork
 validator caller is copied**. The fork's ONLY per-repo file is the tag-on-merge caller,
-installed and reconciled by this repo. Because the `workflows` rule blocks a direct push,
+landed by pull request and reported on by this repo. Because the `workflows` rule blocks a direct push,
 a **user-token `gh repo sync` fails**; mirror sync runs through
 `.github/workflows/sync-forks.yml` with the charly-auto-merge App token (the ruleset
 bypass actor). A fork created after the last `apply` is absent from the fork ruleset's
@@ -160,10 +163,11 @@ $ gh api --method PATCH repos/opencharly/my-new-repo -f default_branch=main
 
 `scripts/bootstrap-repo-main.sh` (run by
 `.github/workflows/bootstrap-repo-main.yml`) creates `refs/heads/main` from the
-repo's current default-branch HEAD via the **git-data refs API** — the API with no
+head of one of the repo's other branches via the **git-data refs API** — the API with no
 branch-must-exist precondition (the contents API requires the branch to already
 exist). It **never** moves an existing `main` and skips a repo with nothing to seed
-from, so it is safe and idempotent. The ref creation needs only the App's
+from, so it is safe and idempotent. On a `main` it created it also installs the tag-on-merge caller,
+and the run fails when it cannot. The ref creation needs only the App's
 `contents: write` bypass; setting the repo's **default branch** is a repo-settings
 change the App cannot make (`403 Resource not accessible by integration`), so that
 final step uses the keeper's admin token.
@@ -182,21 +186,27 @@ repo**:
 | Native auto-merge (squash) | Armed by the validator on PASS; needs the per-repo setting `allow_auto_merge=true` (enforced by `scripts/org-ruleset.sh apply`). | nothing (the script sets it) |
 | Remote branch cleanup at merge | `delete_branch_on_merge=true` (enforced by the same script). | nothing |
 | The merge's record: the squash commit carries the PR title and body | `squash_merge_commit_title=PR_TITLE` + `squash_merge_commit_message=PR_BODY` (enforced by the same script). No `CHANGELOG/` is written. | nothing |
-| CalVer tag at the merge commit | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on `workflow_run` of `charly/pr-validator` + `push` to `main`) |
+| CalVer tag at the merge commit | The org reusable `tag-on-merge.yml`. | **`.github/workflows/tag-on-merge.yml`** — the per-repo caller (fires on a `push` to the default branch) |
 | A plugin's release image (what DESIGN says a plugin release publishes) | The org reusable `plugin-release.yml`: one multi-platform OCI image tagged with the release at `ghcr.io/<owner>/<name>`, each platform's image carrying its binary, the index listing the plugin candy, the CUE module and the repository document. | **`.github/workflows/release.yml`** — a plugin repository's thin caller, with no build logic (publishes on the successful completion of `tag-on-merge`, builds without publishing on `pull_request` and `workflow_dispatch`; the canonical text is the header of `plugin-release.yml`) |
 | The repo's own build/deploy CI (a real gate) | — | the repo's `.github/workflows/` (e.g. `deploy.yml` where it is NOT the hand-rolled candy stub) |
-| **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, installed by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
+| **Fork**: the same `validate / validate` and branch rules | Ruleset B for the active forks (`~DEFAULT_BRANCH`), the SAME required workflow. **No per-fork validator caller.** | **only** `.github/workflows/tag-on-merge.yml`, landed by pull request and reported on by this repo's `scope=forks` reconcile; sync from upstream with `sync-forks.yml` |
 
 **Checklist for a brand-new repo:**
 
-1. Create `opencharly/<name>` (non-fork). Bootstrap `main` with
-   `bootstrap-repo-main.yml`, then set the default branch (above).
-2. Add `.github/workflows/tag-on-merge.yml` (copy an existing repo's caller) — WITHOUT
-   it the repo merges via the org validator but **never gets a CalVer tag**. Add the repo's own CI (`deploy.yml`) too.
+1. Create `opencharly/<name>` (non-fork) and push its first commit to another branch
+   (`git push origin HEAD:refs/heads/seed`), because the bootstrap needs a commit to start `main` from.
+   Bootstrap `main` with `bootstrap-repo-main.yml`, which takes write access to this repository, then
+   have the keeper set the default branch (above).
+2. Check that the bootstrap installed `.github/workflows/tag-on-merge.yml`, a copy of the template
+   `tag-on-merge-dispatcher.yml` in this repo's `.github/workflows/`; when it is missing, add that
+   copy by pull request — WITHOUT it the repo merges via the org validator but **never gets a CalVer
+   tag**. Add the repo's own CI (`deploy.yml`) too.
 3. Run `scripts/org-ruleset.sh apply` so the per-repo settings of its
    `repo_settings()` table are enforced for the new repo (the org ruleset itself covers
    it automatically once it is active + non-fork + `main`-default).
-4. Land the first change via a PR; the org validator is the gate (never a direct push).
+4. Land the first change via a PR; the org validator is the gate (never a direct push). When that PR
+   merged by itself and `git ls-remote --tags origin` shows a tag at the merge, the review, the
+   auto-merge and the tagging all work.
 5. Add it to the umbrella as a submodule and bump the pin via `charly task sync` + PR.
 
 **Excluded by design** — excluded from the ORG-WIDE AUTOMATIC coverage only.
@@ -212,7 +222,7 @@ targets:
   because GitHub rejects pushes and new PRs.
 
 A first-party **fork is not in this set**: it is gated by ruleset B and, if it should mint
-CalVer, carries the tag-on-merge caller this repo installs. A repo that should have the
+CalVer, carries the tag-on-merge caller. A repo that should have the
 full ORG-WIDE coverage must be active and, for ruleset A, default to `main`.
 
 ## Required org-level configuration
@@ -221,32 +231,54 @@ Nothing is hardcoded and no credential is committed. The workflow reads
 provider/model/endpoint/key from the GitHub environment and passes them to the
 charly review step as the `AI_REVIEW_*` env (`provider` / `model` / `base_url` / `api_key`). Set these as **org-level** variables/secret (Settings → Secrets and variables → Actions → New repository secret / New variable, org level, **visibility: all**):
 
-| Name | Kind | Default | Purpose |
-|---|---|---|---|
-| `AI_REVIEW_PROVIDER` | variable | `anthropic` | LLM provider name |
-| `AI_REVIEW_BASE_URL` | variable | `https://api.anthropic.com/v1/` | Provider base URL override (empty = built-in) |
-| `AI_REVIEW_MODEL` | variable | `claude-sonnet-5-5` | Exact model ID in the provider's catalog |
-| `AI_REVIEW_API_KEY` | secret | — | Provider API key (never committed) |
-| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | `5` | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (`0` disables it) |
-| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | `5` | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (`0` disables it; INFRA never counts) |
+| Name | Kind | Purpose |
+|---|---|---|
+| `AI_REVIEW_PROVIDER` | variable | The provider's label, used for attribution |
+| `AI_REVIEW_BASE_URL` | variable | The endpoint |
+| `AI_REVIEW_MODEL` | variable | The exact model id in the provider's catalog, sent verbatim |
+| `AI_REVIEW_API_KEY` | secret | The provider's key (never committed) |
+| `AI_REVIEW_AUTO_CLOSE_AFTER` | variable | Bound on a thread's `BLOCK` + engine/eval `INCONCLUSIVE` verdicts (unset means `5`, `0` disables it) |
+| `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` | variable | Independent bound on a thread's engine/eval `INCONCLUSIVE` verdicts (unset means `5`, `0` disables it; INFRA never counts) |
 
-The model id is passed **verbatim** to the provider's chat-completions endpoint
-(`claude-sonnet-5-5` is served at `https://api.anthropic.com/v1/`; the backend swap recipe is in
-`opencharly/action-review` `docs/action-review.md`); `base_url`
-selects the endpoint; no `models.json` is written and no model catalog is embedded. The
-gate is charly-native: plugin-review is welded into the charly release, driven by
-`charly review --plan review-plan.yml` (plan + prompt live in
-opencharly/action-review@main — the validator spec's single config source, updated without
-touching the workflow). The gate-mechanism version surface is the **latest published charly
+The values in force: `gh variable list --org opencharly`. No model catalog is embedded.
+
+### Swap the model backend
+
+The engine speaks one OpenAI-compatible chat-completions protocol with Bearer auth, so any endpoint
+that does serves the gate, and no code names a provider. It sends a request parameter only when its
+variable is set.
+
+| Backend | `AI_REVIEW_PROVIDER` | `AI_REVIEW_BASE_URL` | `AI_REVIEW_MODEL` | Request parameters |
+|---|---|---|---|---|
+| Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash:1214` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
+| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` `128000`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` (this endpoint ignores it); `AI_REVIEW_TOP_P` and both penalties unset |
+
+1. Set the key from stdin: `gh secret set AI_REVIEW_API_KEY --org opencharly --visibility all`.
+2. Set every variable of the row, the first three first:
+   `gh variable set <NAME> --org opencharly --visibility all --body <value>`.
+3. Delete every request parameter the row does not list:
+   `gh variable delete <NAME> --org opencharly`.
+4. A variable of the same name on a repository overrides the org's there; remove or update it too.
+
+The next run uses the result: its log prints the parameters on the engine's `request —` line, and its
+verdict's `Model:` names the provider and the model. A review that starts between the first command and
+the last can end without a verdict: re-run it with the REST command above.
+
+### The engine's version
+
+plugin-review is welded into the charly release. The gate runs the **latest published charly
 release**, resolved per run from the release API
-(`GET /repos/opencharly/charly/releases/latest`); every run logs `engine_source=latest` and
-the resolved tag. The engine binary is always that release's digest-verified asset, installed
-into the job's own directory; a charly installed on the runner is never run.
+(`GET /repos/opencharly/charly/releases/latest`); every review logs `engine_source=latest` and
+the resolved tag, unless an override is set. The engine binary is always the resolved release's
+digest-verified asset, installed into the job's own directory; a charly installed on the runner is
+never run.
 `vars.CHARLY_VERSION` is an **emergency override** only: set it
 (repo-scoped, **never at org scope**) to the last-good tag when a release breaks validation,
 and the run announces `engine_source=override` with the latest tag beside it. An
 unresolvable latest release **fails loudly** (`exit 3`, the INCONCLUSIVE class) rather than
-silently downgrading to an older engine. Remove an override once the fixed release is out:
+silently downgrading to an older engine. A run that ends without a verdict judged nothing: it says
+nothing against the pull request. The override stays until the fixed release is out, also after the
+pull request that needed it has merged, because every later review here would fail again. Then remove it:
 
 ```
 gh variable set    CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag>
@@ -282,33 +314,15 @@ the gate deliberately does NOT fall back to that route, because a silent second 
 hide the class instead of naming it (C5). It is the keeper's diagnostic when the path is
 down.
 
-## Scope & evidence baseline (honest capability statement)
+## What the review can and cannot do
 
-This gate is a **static diff + thread review** run by a fresh independent validator
-(`charly review`, the plugin-review plugin welded into the charly release). It runs
-read-only GitHub tools — `get_pr_diff`, `get_pr_commits`, `get_pr_thread` (the CURRENT
-live body is authoritative + prior comments), `get_pr_meta` — and **no shell**. For every claim
-it verifies it either (a) derives it from the diff/commits/thread, or (b)
-**cross-checks the author's pasted evidence for internal consistency** and states
-an explicit tool-limited disposition ("could not re-run from this environment")
-where independent re-execution would be required. It never fabricates a run and
-never lets a missing re-run pass on the author's word alone.
-
-Consequence for **runtime / Go / schema** classes: the gate validates pasted
-bed/regen/lint output statically — it cannot independently re-run it. Deep
-independent re-execution of runtime-class evidence remains the full shell-enabled
-fresh-evaluator agent's job in the `charly` repo; this gate is the org-wide first
-line. Authors must paste complete, self-consistent, fraud-free evidence. No more
-is overclaimed.
-
-## Self-install note
-
-On the PR that first installs this gate, the gate's end-to-end green check is not
-observable before the gate itself merges (a self-install). The validator guidance
-accordingly never treats that as a blocking finding: it verifies the mechanism
-statically, accepts an explicit keeper sign-off, and passes unless a genuinely
-fixable, non-self-blocking defect remains. This is the only instance where the
-gate's own check is not independently green.
+The model reads the pull request in one call: the description, the full diff, the commits and the
+threads, together with the rules from the umbrella's `main` and the repository's own `AGENTS.md` from
+its default branch. It has no tools and no shell. It derives what it can from those texts and checks
+the author's pasted evidence for consistency; it cannot re-run a bed, a generator or a linter, and it
+says so. The deterministic jobs run the lint on the head and, where the repository's class plans them,
+the Go suite and the configuration check on the head merged into its base. An author therefore pastes
+complete evidence.
 
 ## The `charly-auto-merge` App (org secrets)
 
@@ -461,9 +475,9 @@ by the org's own workflow. **No `pr-validator.yml` is copied into a fork.** A su
 is a duplicate producer; `scripts/retire-per-repo-dispatchers.sh` (`SCOPE=forks`) deletes it.
 
 The one per-fork file is the tag-on-merge caller: GitHub has no org-level post-merge
-mechanism, so `.github/workflows/tag-on-merge.yml` is installed and kept canonical by
-`scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=forks`) — which also INSTALLS it where
-absent, and preserves a repo's SHA-pin policy with the current `opencharly/.github` sha.
+mechanism, so each fork carries `.github/workflows/tag-on-merge.yml`, landed by pull request.
+`scripts/reconcile-tag-on-merge-callers.sh` (`SCOPE=forks`) reports each copy that is absent or
+differs from the template, `.github/workflows/tag-on-merge-dispatcher.yml`; it writes nothing.
 
 Because the `workflows` rule blocks direct pushes, a user-token `gh repo sync` fails on a
 gated fork. Sync through `.github/workflows/sync-forks.yml`, which uses the charly-auto-merge

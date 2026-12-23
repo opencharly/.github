@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # reconcile-tag-on-merge-callers_live_test.sh — the GitHub boundary, live or visibly skipped.
 #
-# D-CODE-5: the contents-API boundary the reconciler writes through is exercised against the real
+# C9: the contents-API boundary the reconciler writes through is exercised against the real
 # service or skipped visibly when a credential is absent. The read-only verify leg always runs when
 # a credential exists; the WRITE leg runs only on a repository the operator designates with
 # RECONCILE_LIVE_REPO, and otherwise says so and exits 0.

@@ -12,10 +12,11 @@ Canonical files:
 - `.github/workflows/pr-validator.yml` — the reusable `charly/pr-validator` gate
   (a fresh independent `charly review`; `Verdict: PASS|BLOCK`; the required
   `validate / validate` check). A `PASS` takes two draws of the model; the merge queue's run draws
-  none and certifies that `PASS` for the head and the description. Every HOP message it reads or writes — the verdict, the
+  none and certifies that `PASS` for the head, the description and the rules it was given
+  (`scripts/two-draws-certify_test.sh`). Every HOP message it reads or writes — the verdict, the
   contract's `BLOCK`, its `RCA` and `ASK` notices, the author it addresses, the threads the engine
-  reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) from its clone of
-  the umbrella's `main`; the engine posts nothing. Its coverage is
+  reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) at the
+  commit of the rules (below); the engine posts nothing. Its coverage is
   `scripts/auto-close-count_test.sh` and `scripts/hop-gate-steps_test.sh`.
 - `.github/workflows/tag-on-merge.yml` (+ `tag-on-merge-dispatcher.yml`) — the
   org-wide CalVer tag at every merge commit. It tags on the caller's `push` alone, one run per
@@ -23,7 +24,8 @@ Canonical files:
   caller holds: GitHub reads that as a deadlock and fails the job at 0 s.
 - `.github/PULL_REQUEST_TEMPLATE.md` — the inherited PR template: a HOP `PR` message
   (`## PR`, `From: your-slug`), HOP's pull request template (`## Issue`,
-  `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes`, `## Verification`) plus the sections the rulebook's L1 names, ending with HOP's notice and the
+  `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes`, `## Verification`) plus the sections charly's profile in the
+  umbrella's `HOP.cue` names, ending with HOP's notice and the
   author's trailer block.
 - `labels/taxonomy.json` + `labels/category-rules.json` + `scripts/labels.sh` — the
   org-wide issue-label taxonomy: eight closed axes, exactly one `category:`, one
@@ -99,21 +101,25 @@ Canonical files:
   `GOPROXY: https://proxy.golang.org|direct`, whose PIPE separator falls through
   on ANY error and hands the module to its own VCS — github.com, which the same
   job already reaches.
-- The **`validate` job loads the org rulebook and asserts it is in force** before it
-  reviews anything: `Load the org rulebook` reads `rulebook/rulebook.md` from its
-  `runner-config/` checkout of `opencharly/action-review` and exports it as the engine's
-  `AI_REVIEW_PROMPT`. The engine replaces its generic prompt with that value, so a
-  missing rulebook does not fail — it silently falls back to the generic prompt, which
-  still returns a plausible verdict, so nothing reddens and the drift stays invisible.
-  The assert makes it loud; its coverage is `scripts/assert-org-rulebook_test.sh`. A step that lives inside the
-  reusable is judged by EXTRACTING its shipped text and running THAT — the
-  extraction is the shared one in `scripts/lib-org.sh`, so the step-level tests
-  cannot drift apart in how they read the workflow.
+- **The org-wide rules a pull request is judged by come from one commit of the umbrella's `main`.**
+  The `plan` job names it, and `contract`, `review` and `arm` fetch the umbrella's tools there.
+  `certify`, the merge queue's job, names its own when it starts, so a rule that changed in between
+  counts. In the umbrella's own queue both name the entry's base, the commit it merges onto. The
+  step `Give the engine the rules` exports the system prompt and the rule files, and an empty prompt
+  fails it. An engine that loaded other files still returns a plausible verdict, so a verdict is
+  discarded unless the engine's own line reports the files and bytes it was given. That run ends
+  `INCONCLUSIVE`, with a notice that names the remedy, in the infrastructure class, which no
+  auto-close count holds. Coverage: `scripts/rules-source_test.sh` and
+  `scripts/context-guard_test.sh`.
+- **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
+  THAT.** Most tests extract it with the shared functions in `scripts/lib-org.sh`, so that they do
+  not drift apart in how they read the workflow; a test that needs a part of a step cuts it itself.
 - The **engine-pin ASSET PROBE** in `Ensure charly` decides whether the pinned release's
   assets are actually FETCHABLE before a review is attempted, and NAMES the class when
-  they are not: a 5xx / transport failure / a body that is not the asset is the DOWNLOAD
+  they are not: a 5xx / transport failure is the DOWNLOAD
   PATH failing (the pin and the release are both fine — the remedy is a RE-RUN), a 4xx is
-  the release not serving the asset (re-upload), and a dead tag is the pin itself. It
+  the release not serving the asset, a body that is not the asset holds no engine (re-upload the
+  asset in both cases), and a dead tag is the pin itself. It
   exists because the gate called every one of those "a partial upload" and sent the
   keeper to move a pin that was already correct (opencharly/.github#285). Its coverage
   is `scripts/engine-pin-asset_test.sh` — it extracts the shipped step and runs THAT
@@ -134,7 +140,7 @@ Canonical files:
   seam cannot pass a green suite; and a coverage claim in a PR body names its executed case.
 - **A gate warning in a file this change touches is cured or filed**; "pre-existing" is never a
   disposition, because a warning in a touched file is the cutover's own output.
-- The **comments in this repo are present-state** (the org rulebook's C6): a workflow's or a
+- The **comments in this repo are present-state** (C6): a workflow's or a
   script's comment states what the code IS, and the incident history lives in the PR body. A
   reader judges it — the cold reader before the push and the validator after it — never a script
   that matches words (the umbrella's GUIDANCE.md, *Who judges a page*).
@@ -171,23 +177,23 @@ Canonical files:
   `org-wide-pr-validator-required.yml` here, never a per-repo copy (there are
   none — `.github/workflows/retire-per-repo-dispatchers.yml` deletes any that
   survive).
-- The validator rulebook in force is `rulebook/rulebook.md` of `opencharly/action-review`
-  at the ref the gate checks out (`vars.REVIEW_CONFIG_REF`, default `main`); the
-  `AI_REVIEW_*` defaults are that repo's `charly.yml`. No org variable carries the
-  rulebook, so a merge there is in force on the next review, and the keeper serves another
-  revision by pinning `REVIEW_CONFIG_REF`. A governance change is reconciled across the
-  validator rulebook, the umbrella `AGENTS.md`, `charly/AGENTS.md`, and the
-  skill source + its projection in the same change.
+- The rules the validator judges by are the umbrella's `AGENTS.md`, `DESIGN.md`, `HOP.md` and
+  skills, and the target repository's own `AGENTS.md` from its default branch.
+  `scripts/gh/validator/` in the umbrella holds the system prompt and the list of what the model is
+  given. An org-wide rule changes in the umbrella alone and is in force on the next review: nothing
+  in `opencharly/action-review` supplies one, and no variable selects another source. A rule that
+  blocks too much is taken back the same way, by a pull request that reverts it. On a pull request's
+  run, a re-run of the failed jobs alone keeps the commit `plan` named; the REST `/rerun` of the
+  whole run takes the newest. Shortly before a merge, `certify` compares the texts the `PASS` was
+  given with the same texts as they stand then: when one of them or the keeper's sign-off changed,
+  it refuses the entry, and the author re-runs the pull request's whole run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
-- **A change to `pr-validator.yml` is the gate ITSELF (T4): it needs a
-  KEEPER SIGN-OFF on the PR, and the sign-off goes up BEFORE the run that
-  is expected to produce a verdict** — the posting ACCOUNT is the gate
-  (`atrawog`/`aitrawog`, the keeper set), the sign-off names the head, and a sign-off
-  posted at the keeper's direction says so. Without it the review BLOCKs on T4
-  alone, whatever the diff proves (`opencharly/.github#196` was first BLOCKed on exactly
-  this; `#287` repeats the shape). Raise it when you START the change, not after the
-  first BLOCK: the gate cannot merge a promise of a future sign-off.
+- **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
+  the head** (C12). Ask for it as soon as the head is pushed. While it is awaited the `contract` job
+  fails, so `validate / validate` is red, and no BLOCK is posted. An approval starts nothing: once it
+  is there, re-run the failed run once, with the REST command `README.md` gives. A new head needs a
+  new sign-off.
 - **A called job's `permissions:` stay within the OLDEST installed caller's grant.** A called
   workflow whose job declares a scope above its caller's grant fails the WHOLE run at startup,
   with zero jobs and no verdict. Installed tag-on-merge callers are copies of the canonical
@@ -205,13 +211,13 @@ Canonical files:
   (`contents: write`, `pull-requests: read`).
 
 - **A gate repair uses the narrowest bootstrap.** The required caller reads this repository's
-  reusable from `main`, so a PR repairing it cannot be judged by its own text. The engine is
-  the LATEST published charly release by default; when that release itself is the broken
-  input, set a repo-scoped `CHARLY_VERSION` on this repository to a published release already
-  proven to produce a verdict — the EMERGENCY OVERRIDE path (empty means latest, the normal
-  state) — rerun, merge, and DELETE it: one repository, recorded in the PR body with its
-  removal. Never set `CHARLY_VERSION` at org scope, add a ruleset bypass, patch the fleet's
-  on-PATH charly, or merge past a red required check.
+  reusable from `main`, so a PR repairing it cannot be judged by its own text. The engine is the
+  LATEST published charly release by default; when that release itself is the broken input, set a
+  repo-scoped `CHARLY_VERSION` on this repository to a published release already proven to produce a
+  verdict — the EMERGENCY OVERRIDE path (empty means latest, the normal state) — rerun and merge,
+  and DELETE it once the latest release gives verdicts again: one repository, recorded in the PR
+  body with its removal. Never set `CHARLY_VERSION` at org scope, add a ruleset bypass, patch the
+  fleet's on-PATH charly, or merge past a red required check.
 
 ## Landing
 

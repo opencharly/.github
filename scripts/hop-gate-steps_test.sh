@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hop-gate-steps_test.sh — the reusable validator's HOP steps, run as shipped.
 #
-# WHAT IT PINS. Every HOP message the `validate` job reads or writes goes through the umbrella's
+# WHAT IT PINS. Every HOP message the `contract` and `review` jobs read or write goes through the umbrella's
 # ONE parser and writer (`scripts/gh/cli.ts`, HOP.md section 2):
 #   - `Resolve the author the gate addresses` reads the `From:` of the `PR` description;
 #   - `Name the threads the engine reads` names the issue that description implements;
@@ -98,13 +98,14 @@ else fail "the threads step did not name the issue: $(cat "$STATE/github-output"
 
 # 3. the verdict: PASS to the author on the judged head, without its Verdict: line, signed.
 printf '## Review — PASS\n\nChecked.\n\nVerdict: PASS\n' >"$STATE/review.txt"
-if VERDICT=PASS AUTHOR=hop-footer REVIEWED_HEAD="$HEAD_SHA" PROVIDER=deepseek MODEL=deepseek-flash \
+if VERDICT=PASS AUTHOR=hop-footer REVIEWED_HEAD="$HEAD_SHA" PROVIDER=deepseek MODEL=deepseek-flash RULES=opencharly/opencharly@abc \
      run_step '^ *- name: Post the verdict$' "$STATE/verdict.out" &&
    python3 -I - "$STATE/verdict.out" "$HEAD_SHA" <<'PY'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 assert t.startswith(f"## PASS\n\nFrom: pr-validator\nTo: hop-footer\nHead: {sys.argv[2]}\n\n"), t[:200]
 assert "Verdict:" not in t, "the Verdict: line was posted"
+assert "\nRules: opencharly/opencharly@abc\n" in t, "the verdict does not name the commit of the rules"
 assert "[View action run](https://github.com/opencharly/opencharly/actions/runs/1)" in t, t
 assert t.rstrip().endswith("Harness: charly review\nSession: 1\nModel: deepseek deepseek-flash\nConfidence: documentation reviewed"), t[-200:]
 PY
@@ -120,12 +121,13 @@ else fail "the verdict step failed without naming the model: $(head -c 300 "$STA
 
 # 4. the contract's BLOCK: every finding by its rule id, signed with no Model:.
 printf '{"item":"opencharly/opencharly#1827","head":"%s","author":"hop-footer","findings":[{"id":"L1","what":"one"},{"id":"C3","what":"two"}]}' "$HEAD_SHA" >"$STATE/contract.json"
-if AUTHOR=hop-footer DESIGN_SHA=abc run_step "^ *- name: Post the contract's BLOCK$" "$STATE/block.out" &&
+if AUTHOR=hop-footer RULES_SHA=abc run_step "^ *- name: Post the contract's BLOCK$" "$STATE/block.out" &&
    python3 -I - "$STATE/block.out" "$HEAD_SHA" <<'PY'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 assert t.startswith(f"## BLOCK\n\nFrom: pr-validator\nTo: hop-footer\nHead: {sys.argv[2]}\n\n"), t[:200]
 assert "1. **L1 — one**\n2. **C3 — two**" in t, t
+assert "from the umbrella at `abc`" in t, t
 assert "Model:" not in t, "an automation signs with no Model:"
 assert t.rstrip().endswith("Harness: node scripts/gh/cli.ts pr-check\nSession: 1\nConfidence: analysed on a live system"), t[-200:]
 PY
