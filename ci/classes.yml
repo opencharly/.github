@@ -8,6 +8,7 @@
 # Checks:
 #   go      build, vet, gofmt and test of every Go module outside testdata/
 #   config  `charly box validate`
+#   corpus  the committed corpus is what `charly marketplace generate` writes (in the config job)
 # A check applies only where its subject exists (a go.mod, a charly.yml). Every repository also
 # runs the checks of the gate itself: contract and its declared golangci-lint.
 classes:
@@ -22,8 +23,11 @@ classes:
     checks: [go, config]
 named:
   - name: core
-    repositories: [charly, sdk, spec, marketplace, docs, .github, opencharly, action-review, dsh-opencharly]
+    repositories: [charly, sdk, spec, docs, .github, opencharly, action-review, dsh-opencharly]
     checks: [go, config]
+  - name: corpus
+    repositories: [marketplace]
+    checks: [go, config, corpus]
   - name: product
     repositories: [Qwen3-TTS, charly-streamer, gst-wayland-display, news-podcast, openclaw-plugin, pixelflux]
     checks: [go, config]

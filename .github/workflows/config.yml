@@ -16,6 +16,10 @@ on:
         description: The submodules charly.yml names by a local path, space separated.
         type: string
         default: ""
+      corpus:
+        description: Whether the committed corpus must be what charly generates.
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -58,11 +62,12 @@ jobs:
           echo "$P/bin" >> "$GITHUB_PATH"
 
       # A repository's own plugin judges its own document, so charly builds it from the checked-out
-      # tree (D-PLUG-4, D-PLUG-8), with the Go version the repository names.
+      # tree (D-PLUG-4, D-PLUG-8), with the Go version the repository names. The corpus generator is such a
+      # plugin, in a module of its own.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
-        if: hashFiles('go.mod') != ''
+        if: hashFiles('go.mod') != '' || inputs.corpus
         with:
-          go-version-file: go.mod
+          go-version-file: ${{ hashFiles('go.mod') != '' && 'go.mod' || 'tools/marketplace-cli/go.mod' }}
           # Off: a fleet runner keeps its module cache between jobs (scripts/setup-go-cache_test.sh).
           cache: false
 
@@ -71,3 +76,22 @@ jobs:
           # The pipe falls through to a module's own repository on any refusal of the proxy.
           GOPROXY: https://proxy.golang.org|direct
         run: charly box validate
+
+      # Nobody reviews generated files line by line, so this proves that nobody wrote them. It runs
+      # no script of the repository: a pull request could switch off a check of its own.
+      - name: The committed corpus is what charly generates
+        if: inputs.corpus
+        env:
+          GOPROXY: https://proxy.golang.org|direct
+          # A fleet host's packaged plugins never stand in for the ones the repository names.
+          CHARLY_PLUGIN_ONLY: "1"
+        run: |
+          set -euo pipefail
+          charly marketplace generate --root "$PWD" --out "$PWD"
+          moved="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$moved" ]; then
+            printf '%s\n' "$moved"
+            echo "::error::the committed corpus is not what charly generates: change the source, regenerate, and commit the result"
+            exit 1
+          fi
+          echo "the committed corpus is what charly generates"
