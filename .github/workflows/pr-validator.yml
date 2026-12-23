@@ -13,7 +13,8 @@
 #     `static`, so no model reads a change that a script refuses. A `PASS` takes two draws: a first
 #     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
-#     is the gate's `PASS` for its head and its description.
+#     is the gate's `PASS` for its head, its description and the rules it was given. Rules that changed
+#     since, or that cannot be read, certify nothing, so nothing merges; the review runs again.
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
 #     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
@@ -23,13 +24,14 @@
 #     native squash auto-merge only when all are green. So nothing merges on a head whose checks
 #     are not all green, and a busy fleet cannot redden the required check while it waits.
 #
-# THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
-# there, and `certify` and `arm` take the umbrella's tools from it. `cli.ts rules` writes the system
+# THE RULES. `plan` names one commit of the umbrella's `main`. `contract`, `review` and `certify` read the
+# rules there, and `arm` takes the umbrella's tools from it. `cli.ts rules` writes the system
 # prompt, which the engine takes as AI_REVIEW_PROMPT, and the rules as reference files,
 # AI_REVIEW_CONTEXT_FILES. They are the texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the
 # rules of the skills, and the target repository's AGENTS.md from its default branch. The pull request
 # supplies none of them. The engine prints how many files and bytes it loaded; a verdict is discarded
-# when that is not what the command wrote. The verdict names the commit.
+# when that is not what the command wrote. The verdict names the commit and a digest of those texts, by
+# which `certify` compares them: most commits of the umbrella change no text the validator is given.
 #
 # THE VERDICTS are never conflated: a provider that did not answer is not a code finding, and it is
 # not a pass either.
@@ -1063,8 +1065,10 @@ jobs:
             echo "$delim"
             jq -r '"AI_REVIEW_CONTEXT_FILES=\([.files[].path] | join(","))"' "$RUNNER_TEMP/rules.json"
           } >> "$GITHUB_ENV"
-          jq -r '"rules=\(.rules)", "loaded=context files=\(.files | length) reference_bytes=\(.reference_bytes)"' \
-            "$RUNNER_TEMP/rules.json" >> "$GITHUB_OUTPUT"
+          jq -r '"loaded=context files=\(.files | length) reference_bytes=\(.reference_bytes)"' "$RUNNER_TEMP/rules.json" >> "$GITHUB_OUTPUT"
+          # The texts the model is given, by one digest: the queue certifies a PASS for these alone.
+          given=$(jq -ec '[.prompt.sha256, .files[].sha256] | if all(type == "string") then . else error("a text has no digest") end' "$RUNNER_TEMP/rules.json")
+          echo "rules=$(jq -r .rules "$RUNNER_TEMP/rules.json") sha256:$(sha256sum <<<"$given" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # THE THREADS the engine reads, named by the umbrella's one parser: the issue the `PR`
       # description implements, and the ids of this gate's own notices (its `RCA` and `ASK` from
@@ -2084,15 +2088,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0, node24
         with:
           node-version: '26'
-      - name: The gate's PASS stands for this head and description
+      - name: The gate's PASS stands for this head, description and rules
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
+          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
           head=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
           # The exact bytes the review job digested: the body string, no newline added.
-          body_sha256=$(jq -j '.body // ""' "$RUNNER_TEMP/pr.json" | sha256sum | cut -d' ' -f1)
+          jq -j '.body // ""' "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/pr-body.md"
+          body_sha256=$(sha256sum "$RUNNER_TEMP/pr-body.md" | cut -d' ' -f1)
           # Only the gate's account speaks for the validator (HOP.md section 11).
           gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | @base64' > "$RUNNER_TEMP/gate-comments"
@@ -2117,11 +2124,24 @@ jobs:
             echo "::error::the PASS judged head ${judged}, the pull request is at ${head}"
             exit 1
           fi
-          if ! grep -qxF "Description: sha256:${body_sha256}" <(tr -d '\r' < "$RUNNER_TEMP/latest.md"); then
-            echo "::error::the description changed after the PASS (sha256:${body_sha256} is not the digest it judged); run the review again"
+          # The gate's own lines follow the model's text, which can quote any line: the last one counts.
+          said() { tr -d '\r' < "$RUNNER_TEMP/latest.md" | sed -n "s/^$1: //p" | tail -n 1; }
+          again="re-run the validator's run on the pull request: gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/$(said Session)/rerun"
+          if [ "$(said Description)" != "sha256:${body_sha256}" ]; then
+            echo "::error::the description changed after the PASS (sha256:${body_sha256} is not the digest it judged); $again"
             exit 1
           fi
-          echo "certified: PASS on ${head}, description sha256:${body_sha256}"
+          # The rules as the validator would be given them now. A commit or a text that cannot be read
+          # fails the step, so nothing is certified by rules nobody could read.
+          node "$HOP_CLI" rules "${GITHUB_REPOSITORY}#${PR_NUMBER}" --ref "$RULES_SHA" \
+            --body-file "$RUNNER_TEMP/pr-body.md" --out "$RUNNER_TEMP/rules" > "$RUNNER_TEMP/rules.json"
+          given=$(jq -ec '[.prompt.sha256, .files[].sha256] | if all(type == "string") then . else error("a text has no digest") end' "$RUNNER_TEMP/rules.json")
+          rules_sha256=$(sha256sum <<<"$given" | cut -d' ' -f1)
+          if [ "$(sed 's/.* //' <<<"$(said Rules)")" != "sha256:${rules_sha256}" ]; then
+            echo "::error::the rules changed after the PASS: it judged by $(said Rules), and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
+            exit 1
+          fi
+          echo "certified: PASS on ${head}, description sha256:${body_sha256}, rules sha256:${rules_sha256}"
 
   # ===========================================================================
   # THE REQUIRED CONTEXT (`validate / validate`). It runs whatever happened before it

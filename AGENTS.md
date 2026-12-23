@@ -12,7 +12,8 @@ Canonical files:
 - `.github/workflows/pr-validator.yml` — the reusable `charly/pr-validator` gate
   (a fresh independent `charly review`; `Verdict: PASS|BLOCK`; the required
   `validate / validate` check). A `PASS` takes two draws of the model; the merge queue's run draws
-  none and certifies that `PASS` for the head and the description. Every HOP message it reads or writes — the verdict, the
+  none and certifies that `PASS` for the head, the description and the rules it was given
+  (`scripts/two-draws-certify_test.sh`). Every HOP message it reads or writes — the verdict, the
   contract's `BLOCK`, its `RCA` and `ASK` notices, the author it addresses, the threads the engine
   reads — goes through the umbrella's `scripts/gh/cli.ts` (HOP.md section 2) from its clone of
   the umbrella's `main`; the engine posts nothing. Its coverage is
@@ -177,7 +178,9 @@ Canonical files:
   skills. `scripts/gh/validator/` there holds the system prompt and the list of what the model is
   given. A rule changes in the umbrella and is in force on the next review; nothing here carries a
   copy, and no variable selects another source. A re-run of the failed jobs alone keeps the commit
-  its run began with; the REST `/rerun` of the whole run takes the newest.
+  its run began with; the REST `/rerun` of the whole run takes the newest. A `PASS` holds in the
+  merge queue only while `main` gives the validator the same texts: when one of them changed, the
+  queue refuses the entry, and the whole run is re-run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on

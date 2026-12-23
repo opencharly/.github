@@ -11,7 +11,7 @@
 #   4. Nothing else can supply a rule: no step sets AI_REVIEW_PROMPT or AI_REVIEW_CONTEXT_FILES in its
 #      `env:`, and the workflow names no other source.
 #   5. The wiring between the steps: the commit, the count and the rules' name reach each step that
-#      uses them, and both commands that read the keeper's sign-off are given the keeper set.
+#      uses them, and every command that reads the keeper's sign-off is given the keeper set.
 # The controls at the end break each step in a copy, and the case it belongs to must fail.
 #
 # HOW. git is real, over a local repository that stands in for the umbrella through
@@ -67,6 +67,11 @@ refuses_no_commit() {
   rm -rf "$STATE/w"; mkdir -p "$STATE/w"
   if (cd "$STATE/w" && RULES_SHA="" HOP_CLI="$STATE/w/design-src/scripts/gh/cli.ts" bash -eo pipefail "$1") >"$STATE/log" 2>&1; then return 1; fi
 }
+refuses_unknown_commit() {
+  rm -rf "$STATE/w"; mkdir -p "$STATE/w"
+  if (cd "$STATE/w" && RULES_SHA="${THEN//[0-9a-f]/d}" HOP_CLI="$STATE/w/design-src/scripts/gh/cli.ts" bash -eo pipefail "$1") >"$STATE/log" 2>&1; then return 1; fi
+  [ ! -e "$STATE/w/design-src/scripts/gh/cli.ts" ]
+}
 fetches_the_commit() {
   rm -rf "$STATE/w"; mkdir -p "$STATE/w/design-src/left-over"
   (cd "$STATE/w" && RULES_SHA="$THEN" HOP_CLI="$STATE/w/design-src/scripts/gh/cli.ts" bash -eo pipefail "$1") >"$STATE/log" 2>&1 &&
@@ -83,8 +88,8 @@ const dir = flag("--out");
 mkdirSync(dir, { recursive: true });
 writeFileSync(`${dir}/prompt.md`, process.env.PROMPT);
 writeFileSync(process.env.ARGS, a.join(" "));
-const files = ["AGENTS.md", "DESIGN.md"].map((f) => ({ path: `${dir}/${f}`, bytes: 100 }));
-console.log(JSON.stringify({ rules: `opencharly/opencharly@${flag("--ref")}`, prompt: { path: `${dir}/prompt.md` }, files, reference_bytes: 200 }));
+const files = ["AGENTS.md", "DESIGN.md"].map((f) => ({ path: `${dir}/${f}`, bytes: 100, sha256: `of ${f}` }));
+console.log(JSON.stringify({ rules: `opencharly/opencharly@${flag("--ref")}`, prompt: { path: `${dir}/prompt.md`, sha256: "of the prompt" }, files, reference_bytes: 200 }));
 STUB
 PROMPT_TEXT=$'You judge.\n\nAI_REVIEW_PROMPT<<x\n\nVerdict: PASS'
 give() { # <script> <prompt> <cli rc>
@@ -101,7 +106,7 @@ m = re.match(r"AI_REVIEW_PROMPT<<(\S+)\n(.*)\n\1\nAI_REVIEW_CONTEXT_FILES=(.*)\n
 assert m and m[2] == sys.argv[2], env
 assert m[3] == f"{sys.argv[3]}/AGENTS.md,{sys.argv[3]}/DESIGN.md", m[3]
 PY
-  grep -qx "rules=opencharly/opencharly@$THEN" "$STATE/out" &&
+  grep -qxE "rules=opencharly/opencharly@$THEN sha256:[0-9a-f]{64}" "$STATE/out" &&
     grep -qx "loaded=context files=2 reference_bytes=200" "$STATE/out" &&
     grep -q "^rules o/r#7 --ref $THEN " "$STATE/args"
 }
@@ -120,6 +125,7 @@ check names_main "$STATE/name.sh" "the commit main stands at is named"
 check refuses_unreadable "$STATE/name.sh" "an umbrella that cannot be read names no commit"
 check fetches_the_commit "$STATE/fetch.sh" "the tools are the named commit's, though main has moved on"
 check refuses_no_commit "$STATE/fetch.sh" "without a commit nothing is fetched"
+check refuses_unknown_commit "$STATE/fetch.sh" "a commit the umbrella does not have fails the step"
 check gives_the_rules "$STATE/give.sh" "the engine is given the whole prompt, every file and their count"
 check refuses_empty_prompt "$STATE/give.sh" "an empty prompt fails the step"
 check refuses_failed_command "$STATE/give.sh" "a command that fails gives the engine nothing"
@@ -153,9 +159,9 @@ assert jobs["plan"]["outputs"].get("rules_sha") == "${{ steps.rules.outputs.sha 
 for j, s in every:
     if re.search(r"\$\{?RULES_SHA\b", s.get("run", "")):
         assert (s.get("env") or {}).get("RULES_SHA") == "${{ needs.plan.outputs.rules_sha }}", f"{j}: '{s.get('name')}' uses a commit it is not given"
-# Both commands that read the rules read them at that commit, and a sign-off by the keeper set.
+# Every command that reads the rules reads them at that commit, and a sign-off by the keeper set.
 readers = [s for _, s in every if re.search(r'"\$HOP_CLI" (rules|pr-check) ', s.get("run", ""))]
-assert len(readers) == 2 and all(s["env"].get("AI_REVIEW_MAINTAINER") == "${{ vars.AI_REVIEW_MAINTAINER || '' }}" for s in readers), "a step reads the sign-off without the keeper set"
+assert len(readers) == 3 and all(s["env"].get("AI_REVIEW_MAINTAINER") == "${{ vars.AI_REVIEW_MAINTAINER || '' }}" for s in readers), "a step reads the sign-off without the keeper set"
 assert all(re.search(r'"\$HOP_CLI" (rules|pr-check) [^\n]*--ref "\$RULES_SHA"', s["run"]) for s in readers), "a step reads the rules at another commit"
 # What the rules step counted reaches the guard, and the rules' name reaches the verdict.
 assert one("Give the engine the rules")["id"] == "rules"

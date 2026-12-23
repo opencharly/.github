@@ -51,7 +51,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   repo (`on: pull_request`). It runs a fresh, independent charly review (the plugin-review plugin, welded
   into the charly release) as the PR validator. A `PASS` takes two draws of the model (a first
   `PASS` is drawn again); the merge queue's run draws none and certifies that the latest verdict
-  is that `PASS` for the head and the description. It posts its verdict as one PR comment,
+  is that `PASS` for the head, the description and the rules it was given. It posts its verdict as one PR comment,
   and sets the required
   `charly/pr-validator` check from a deterministic `Verdict: PASS|BLOCK`
   (PASS → exit 0 — **only for a review that exited 0**: a non-zero review exit
@@ -73,8 +73,9 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   Validate changes to the review/landing path by running `pr-validator.yml` on
   the actual PR branch and checking the live GitHub state and complete job log.
 - **A red run that no push answers — MANUAL (the REST re-run).** This is the way after a corrected
-  body, after the keeper's sign-off, and after a rule was corrected on the umbrella's `main`. A REQUIRED workflow acts ONLY on
-  the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
+  body, after the keeper's sign-off, and after a rule changed on the umbrella's `main`, also when the
+  merge queue refused a `PASS` for it: its `certify` job then names the run and the command.
+  A REQUIRED workflow acts ONLY on the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
   by the GitHub docs ("Troubleshooting rules": ruleset workflows ignore `branches`/`paths`/
   `types`; they run only on the default activity types `opened, synchronize, reopened`), so a
   body edit does NOT fire it, even with `edited` listed. A corrected PR body is therefore
