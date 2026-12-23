@@ -244,7 +244,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -997,7 +997,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -1120,9 +1120,9 @@ jobs:
           # The engine STREAMS. The meaningful bound is SILENCE between chunks
           # (the idle bound); the whole-request cap is above it.
           #
-          # An org var left UNSET is forwarded as '' (`|| ''`), and the engine ships NO
-          # defaults: without a value there is no idle bound and no whole-request cap
-          # on its one model call, and a request parameter is not sent. The job's
+          # An org var left UNSET is forwarded as '' (`|| ''`). Without a value the idle
+          # bound is the engine's client's own (3 minutes), its one model call has no
+          # whole-request cap, and a request parameter is not sent. The job's
           # timeout-minutes is the backstop above both bounds.
           AI_REVIEW_STREAM_IDLE_TIMEOUT: ${{ vars.AI_REVIEW_STREAM_IDLE_TIMEOUT || '' }}
           AI_REVIEW_ATTEMPT_TIMEOUT: ${{ vars.AI_REVIEW_ATTEMPT_TIMEOUT || '' }}
@@ -1799,7 +1799,7 @@ jobs:
             class="provider unanswered (the provider stopped answering within the stream-idle bound)"
             rootcause="**Root cause.** The model endpoint stopped answering — no response headers, or a stream that went silent past \`AI_REVIEW_STREAM_IDLE_TIMEOUT\`. That is a provider/endpoint matter, not a code finding."
             remedy1="1. escalate to the keeper: the provider and its \`AI_REVIEW_*\` configuration are theirs;"
-            remedy2="2. re-run this review once the provider answers again; this run counts toward neither auto-close bound, so the thread stays open."
+            remedy2="2. re-run this review once the provider answers again."
           elif [ "$DISCARDED_VERDICT" = "true" ]; then
             class="charly review exited rc=${REVIEW_RC} with a non-BLOCK"
             class="$class verdict — FAIL-CLOSED: a non-zero review exit may"
@@ -2073,7 +2073,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -2551,7 +2551,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src

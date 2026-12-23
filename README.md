@@ -131,7 +131,7 @@ guard in `.github/workflows/org-wide-pr-validator-required.yml`.
 rules including the `workflows` rule) targets the active forks on `~DEFAULT_BRANCH`, so a
 fork's `validate / validate` is produced by the ORG's required workflow — **no per-fork
 validator caller is copied**. The fork's ONLY per-repo file is the tag-on-merge caller,
-installed and reconciled by this repo. Because the `workflows` rule blocks a direct push,
+landed by pull request and reported on by this repo. Because the `workflows` rule blocks a direct push,
 a **user-token `gh repo sync` fails**; mirror sync runs through
 `.github/workflows/sync-forks.yml` with the charly-auto-merge App token (the ruleset
 bypass actor). A fork created after the last `apply` is absent from the fork ruleset's
@@ -212,7 +212,7 @@ targets:
   because GitHub rejects pushes and new PRs.
 
 A first-party **fork is not in this set**: it is gated by ruleset B and, if it should mint
-CalVer, carries the tag-on-merge caller this repo installs. A repo that should have the
+CalVer, carries the tag-on-merge caller. A repo that should have the
 full ORG-WIDE coverage must be active and, for ruleset A, default to `main`.
 
 ## Required org-level configuration
@@ -241,7 +241,7 @@ variable is set.
 | Backend | `AI_REVIEW_PROVIDER` | `AI_REVIEW_BASE_URL` | `AI_REVIEW_MODEL` | Request parameters |
 |---|---|---|---|---|
 | Ollama Cloud | `ollama-cloud` | `https://ollama.com/v1` | `deepseek-v4.1-flash:1214` | `AI_REVIEW_MAX_TOKENS` `393216`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_TOP_P` `0.95`, `AI_REVIEW_FREQUENCY_PENALTY` `0.5`, `AI_REVIEW_PRESENCE_PENALTY` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` |
-| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`; `AI_REVIEW_TOP_P`, both penalties and `AI_REVIEW_REASONING_EFFORT` unset |
+| Anthropic | `anthropic` | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | `AI_REVIEW_MAX_TOKENS` at most `128000`, `AI_REVIEW_TEMPERATURE` `1.0`, `AI_REVIEW_REASONING_EFFORT` `low` (this endpoint ignores it); `AI_REVIEW_TOP_P` and both penalties unset |
 
 1. Set the key from stdin: `gh secret set AI_REVIEW_API_KEY --org opencharly --visibility all`.
 2. Set every variable of the row, the first three first:
