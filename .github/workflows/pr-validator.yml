@@ -13,8 +13,9 @@
 #     `static`, so no model reads a change that a script refuses. A `PASS` takes two draws: a first
 #     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
-#     is the gate's `PASS` for its head, its description and the rules it was given. Rules that changed
-#     since, or that cannot be read, certify nothing, so nothing merges; the review runs again.
+#     is the gate's `PASS` for its head, its description and the rules it was given. Rules that have
+#     changed when this job starts, or that cannot be read, certify nothing, so nothing merges; the
+#     review runs again. Outside the umbrella a rule that changes after that moment is missed.
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
 #     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
@@ -24,10 +25,10 @@
 #     native squash auto-merge only when all are green. So nothing merges on a head whose checks
 #     are not all green, and a busy fleet cannot redden the required check while it waits.
 #
-# THE RULES. `plan` names one commit of the umbrella's `main`. `contract`, `review` and `certify` read the
-# rules there, and `arm` takes the umbrella's tools from it. `cli.ts rules` writes the system
-# prompt, which the engine takes as AI_REVIEW_PROMPT, and the rules as reference files,
-# AI_REVIEW_CONTEXT_FILES. They are the texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the
+# THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
+# there, and `arm` takes the umbrella's tools from it. `certify` names its own when it starts, because
+# rules can change while the checks before it run. `cli.ts rules` writes the system prompt, which the
+# engine takes as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the
 # rules of the skills, and the target repository's AGENTS.md from its default branch. The pull request
 # supplies none of them. The engine prints how many files and bytes it loaded; a verdict is discarded
 # when that is not what the command wrote. The verdict names the commit and a digest of those texts, by
@@ -177,13 +178,20 @@ jobs:
           # A manual dispatch runs on the default branch, so it names the head; a pull request
           # and a merge group check the event's own commit.
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
-      # The one commit whose rules judge this run: the umbrella's `main`, never the pull request's.
+      # The commit whose rules judge this run: the umbrella's `main`, never the pull request's. In the
+      # umbrella's own merge queue it is the entry's base, which holds the entries that merge before it.
       - name: Name the commit of the rules
         id: rules
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
-          line=$(git ls-remote --exit-code https://github.com/opencharly/opencharly.git refs/heads/main)
-          sha=${line%%[[:space:]]*}
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
+            sha=$BASE_SHA
+          else
+            line=$(git ls-remote --exit-code https://github.com/opencharly/opencharly.git refs/heads/main)
+            sha=${line%%[[:space:]]*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
           echo "rules=opencharly/opencharly@$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
@@ -246,7 +254,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -999,7 +1007,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -2056,12 +2064,13 @@ jobs:
   # THE MERGE QUEUE CERTIFIES, IT DOES NOT REVIEW. A queue entry is the head the gate already
   # judged, so a new model call could only contradict the verdict that armed the landing. The
   # deterministic checks above have run on the merged tree; this job proves that the latest
-  # verdict on the pull request is the gate's PASS for this head and this description. A later
-  # BLOCK, a new head or an edited description fails it, and a new review is the only way back.
+  # verdict on the pull request is the gate's PASS for this head, this description and the rules as
+  # they stand when it starts. A later BLOCK, a new head, an edited description or a changed rule
+  # fails it, and a new review is the only way back.
   # ===========================================================================
   certify:
     name: certify
-    needs: [plan, static]
+    needs: [static]
     if: ${{ !cancelled() && needs.static.result == 'success' && github.event_name == 'merge_group' }}
     permissions:
       contents: read
@@ -2072,12 +2081,27 @@ jobs:
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     steps:
+      # Named here and not by `plan`, whose commit is minutes old when this job starts.
+      - name: Name the commit of the rules
+        id: rules
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
+            sha=$BASE_SHA
+          else
+            line=$(git ls-remote --exit-code https://github.com/opencharly/opencharly.git refs/heads/main)
+            sha=${line%%[[:space:]]*}
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
+          echo "rules=opencharly/opencharly@$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Fetch the umbrella's tools at the rules' commit
         env:
-          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
+          RULES_SHA: ${{ steps.rules.outputs.sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src
@@ -2093,7 +2117,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
           AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
-          RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
+          RULES_SHA: ${{ steps.rules.outputs.sha }}
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
           head=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
@@ -2139,7 +2163,7 @@ jobs:
           rules_sha256=$(sha256sum <<<"$given" | cut -d' ' -f1)
           judged_rules=$(said Rules)
           if [ "${judged_rules##* }" != "sha256:${rules_sha256}" ]; then
-            echo "::error::the rules changed after the PASS: it judged by ${judged_rules:-none it names}, and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
+            echo "::error::the rules or the keeper's sign-off changed after the PASS: it judged by ${judged_rules:-none it names}, and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
             exit 1
           fi
           echo "certified: PASS on ${head}, description sha256:${body_sha256}, rules sha256:${rules_sha256}"
@@ -2572,7 +2596,7 @@ jobs:
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           # An empty commit would fetch the newest `main` instead, which no other job judges by.
-          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the plan job named no commit of the rules: '$RULES_SHA'"; exit 1; }
+          [[ "$RULES_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules was named: '$RULES_SHA'"; exit 1; }
           # A re-run finds the previous attempt's directory; actions/checkout cleans only its own.
           rm -rf design-src
           git init -q design-src

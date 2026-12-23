@@ -180,8 +180,8 @@ Canonical files:
   nothing in `opencharly/action-review` supplies one, and no variable selects another source. A rule
   that blocks too much is taken back the same way, by a pull request that reverts it. A re-run of
   the failed jobs alone keeps the commit its run began with; the REST `/rerun` of the whole run
-  takes the newest. A `PASS` holds in the merge queue only while `main` gives the validator the same
-  texts: when one of them changed, the queue refuses the entry, and the whole run is re-run.
+  takes the newest. Shortly before a merge, the queue compares the texts the `PASS` was given with
+  those `main` gives then: when one of them changed, it refuses the entry, and the whole run is re-run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on

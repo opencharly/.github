@@ -206,7 +206,9 @@ if python3 -I - "$WF" <<'PY'
 import sys
 import yaml
 jobs = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]
-assert "plan" in jobs["certify"]["needs"] and "certify" in jobs["validate"]["needs"]
+assert "certify" in jobs["validate"]["needs"]
+# What the certification reads: the contents, the pull request and its comments.
+assert jobs["certify"]["permissions"] == {"contents": "read", "pull-requests": "read", "issues": "read"}
 assert "validate" in jobs["arm"]["needs"]
 assert "needs.validate.result == 'success'" in jobs["arm"]["if"], jobs["arm"]["if"]
 assert "needs.validate.outputs.verdict == 'PASS'" in jobs["arm"]["if"], jobs["arm"]["if"]

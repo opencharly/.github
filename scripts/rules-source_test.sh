@@ -2,8 +2,8 @@
 # rules-source_test.sh — the rules a pull request is judged by come from one commit of `main`.
 #
 # WHAT IT PINS, on the shipped text of each step (extracted from the workflow and run):
-#   1. `Name the commit of the rules` publishes the commit `main` stands at, and fails when the
-#      umbrella cannot be read.
+#   1. `Name the commit of the rules` publishes the commit `main` stands at, or the entry's base in the
+#      umbrella's own merge queue, and fails when it has neither. `plan` runs it, and `certify` again.
 #   2. `Fetch the umbrella's tools at the rules' commit` checks out THAT commit: `main` has moved on
 #      in the fixture, and its newer files must not appear. Every job that runs it carries one text.
 #   3. `Give the engine the rules` hands the engine the whole prompt, every file and their count, and
@@ -54,13 +54,25 @@ step "Fetch the umbrella's tools at the rules' commit" "$STATE/fetch.sh"
 step "Give the engine the rules" "$STATE/give.sh"
 
 # --- the cases, each a function of the script it runs, so a control can run a broken copy --------
-names_main() {
+name() { # <script> <event> <repository> <the entry's base>
   : >"$STATE/out"
-  GITHUB_OUTPUT="$STATE/out" bash -eo pipefail "$1" >/dev/null 2>&1 && grep -qx "sha=$LATER" "$STATE/out"
+  GITHUB_EVENT_NAME="$2" GITHUB_REPOSITORY="$3" BASE_SHA="$4" GITHUB_OUTPUT="$STATE/out" bash -eo pipefail "$1" >/dev/null 2>&1
+}
+names_main() {
+  name "$1" pull_request opencharly/opencharly "" && grep -qx "sha=$LATER" "$STATE/out"
+}
+names_main_in_a_queue() { # another repository's base is no commit of the umbrella
+  name "$1" merge_group opencharly/spec "$THEN" && grep -qx "sha=$LATER" "$STATE/out"
+}
+names_the_base() { # `main` can still lack an entry that merges first; the base holds it
+  name "$1" merge_group opencharly/opencharly "$THEN" && grep -qx "sha=$THEN" "$STATE/out"
+}
+refuses_no_base() {
+  if name "$1" merge_group opencharly/opencharly ""; then return 1; fi
+  [ ! -s "$STATE/out" ]
 }
 refuses_unreadable() {
-  : >"$STATE/out"
-  if GIT_CONFIG_KEY_0="url.file://$STATE/none/.insteadOf" GITHUB_OUTPUT="$STATE/out" bash -eo pipefail "$1" >/dev/null 2>&1; then return 1; fi
+  if GIT_CONFIG_KEY_0="url.file://$STATE/none/.insteadOf" name "$1" pull_request opencharly/spec ""; then return 1; fi
   [ ! -s "$STATE/out" ]
 }
 refuses_no_commit() {
@@ -122,6 +134,9 @@ refuses_failed_command() {
 # check <case> <script> <what it says>
 check() { if "$1" "$2"; then pass "$3"; else fail "$3"; fi; }
 check names_main "$STATE/name.sh" "the commit main stands at is named"
+check names_main_in_a_queue "$STATE/name.sh" "another repository's queue is given main's commit too"
+check names_the_base "$STATE/name.sh" "the umbrella's queue is given the entry's base"
+check refuses_no_base "$STATE/name.sh" "a queue entry of the umbrella without a base names no commit"
 check refuses_unreadable "$STATE/name.sh" "an umbrella that cannot be read names no commit"
 check fetches_the_commit "$STATE/fetch.sh" "the tools are the named commit's, though main has moved on"
 check refuses_no_commit "$STATE/fetch.sh" "without a commit nothing is fetched"
@@ -145,20 +160,26 @@ def one(n):
 fetch = [(j, s) for j, s in every if s.get("name") == name]
 users = ["contract", "review", "certify", "arm"]
 assert [j for j, _ in fetch] == users, fetch
-assert all((s["run"], s["env"]) == (fetch[0][1]["run"], fetch[0][1]["env"]) for _, s in fetch), "the fetch steps differ"
+assert all(s["run"] == fetch[0][1]["run"] for _, s in fetch), "the fetch steps differ"
 assert fetch[3][1].get("if") == one("Report an unarmed head")["if"], "arm fetches the tools under another condition than the report that needs them"
-assert t.count("opencharly/opencharly.git") == len(users) + 1, "the umbrella is fetched in another way too"
+assert t.count("opencharly/opencharly.git") == len(users) + 2, "the umbrella is fetched in another way too"
 for j, s in every:
     given = set(s.get("env") or {}) & {"AI_REVIEW_PROMPT", "AI_REVIEW_CONTEXT_FILES"}
     assert not given, f"{j}: '{s.get('name')}' sets {given}"
+# The commit, from the step that names it to every step that uses it. `certify` names its own, first
+# of all: `plan` ran minutes earlier, and a rule can change in between.
+naming = [(j, s) for j, s in every if s.get("name") == "Name the commit of the rules"]
+assert [j for j, _ in naming] == ["plan", "certify"], naming
+assert naming[0][1] == naming[1][1] and naming[0][1]["id"] == "rules", "plan and certify name the commit in two ways"
+assert naming[0][1]["env"] == {"BASE_SHA": "${{ github.event.merge_group.base_sha }}"}, "the queue entry's base is not given"
+assert jobs["certify"]["steps"][0] == naming[1][1], "certify does not start with the commit"
+commit = {j: "${{ steps.rules.outputs.sha }}" if j == "certify" else "${{ needs.plan.outputs.rules_sha }}" for j in users}
 for j in users:
-    assert "plan" in jobs[j]["needs"], f"{j} does not wait for the commit"
-# The commit, from the step that names it to every step that uses it.
-assert one("Name the commit of the rules")["id"] == "rules"
+    assert j == "certify" or "plan" in jobs[j]["needs"], f"{j} does not wait for the commit"
 assert jobs["plan"]["outputs"].get("rules_sha") == "${{ steps.rules.outputs.sha }}", "plan does not hand on the commit"
 for j, s in every:
     if re.search(r"\$\{?RULES_SHA\b", s.get("run", "")):
-        assert (s.get("env") or {}).get("RULES_SHA") == "${{ needs.plan.outputs.rules_sha }}", f"{j}: '{s.get('name')}' uses a commit it is not given"
+        assert (s.get("env") or {}).get("RULES_SHA") == commit[j], f"{j}: '{s.get('name')}' uses a commit it is not given"
 # Every command that reads the rules reads them at that commit, and a sign-off by the keeper set.
 readers = [s for _, s in every if re.search(r'"\$HOP_CLI" (rules|pr-check) ', s.get("run", ""))]
 assert len(readers) == 3 and all(s["env"].get("AI_REVIEW_MAINTAINER") == "${{ vars.AI_REVIEW_MAINTAINER || '' }}" for s in readers), "a step reads the sign-off without the keeper set"
@@ -187,7 +208,12 @@ control refuses_no_commit "$STATE/fetch.sh" '/=~/d' "an empty commit fetches mai
 control refuses_empty_prompt "$STATE/give.sh" '/test -n "\$prompt"/d' "an empty prompt is given"
 control gives_the_rules "$STATE/give.sh" 's/reference_bytes=.*reference_bytes\)"/reference_bytes=0"/' "the count is not the command's"
 control refuses_unreadable "$STATE/name.sh" 's/line=\$\((.*)\)$/line=$(\1 || true)/; /=~/d' "an unread umbrella is accepted"
-control wired "$WF" 's/steps\.rules\.outputs\.sha/steps.rules.outputs.commit/' "plan hands on a commit no step wrote"
+control refuses_no_base "$STATE/name.sh" '/=~/d' "an entry without a base is accepted"
+control names_the_base "$STATE/name.sh" 's/merge_group opencharly/merge_group none/' "the umbrella's queue reads main before its predecessor merged"
+control names_main_in_a_queue "$STATE/name.sh" 's/^( *)sha=\$\{line.*/\1sha=$BASE_SHA/' "another repository's base is taken for the umbrella's"
+control wired "$WF" 's/^( +rules_sha: .*outputs\.)sha/\1commit/' "plan hands on a commit no step wrote"
+control wired "$WF" 's/^( +RULES_SHA: ).*steps\.rules\.outputs\.sha.*/\1${{ needs.plan.outputs.rules_sha }}/' "the queue compares with the commit plan named"
+control wired "$WF" '/^ +BASE_SHA: /d' "the queue entry's base is not handed over"
 control wired "$WF" 's/(pr-check .*) --ref "\$RULES_SHA"/\1/' "the contract reads the newest main"
 control wired "$WF" 's/(rules "\$\{GITHUB_REPOSITORY\}#\$\{PR_NUMBER\}") --ref "\$RULES_SHA"/\1/' "the engine's rules are the newest main's"
 control wired "$WF" '/^ +RULES_LOADED:/d' "the guard has nothing to compare"
