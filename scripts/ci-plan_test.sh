@@ -27,6 +27,7 @@ printf 'repo: opencharly/asset-dgm-data\nimport:\n  pipeline: ./src\n' >"$STATE/
 [[ "$(plan "$STATE/data" asset-x)" == class=config-only* ]] || fail "an asset- repository is config-only"
 mkdir -p "$STATE/empty"
 [[ "$(plan "$STATE/empty" pod-x)" == $'class=config-only\ngo=[]\nconfig=false\ncorpus=false\nsubmodules=' ]] || fail "no charly.yml, no config check"
+[[ "$(plan "$STATE/empty" marketplace)" == $'class=corpus\ngo=[]\nconfig=true\ncorpus=true\nsubmodules=' ]] || fail "a corpus is proven even when charly.yml is gone"
 if plan "$tree" widget >/dev/null 2>&1; then fail "an unknown name matched a class"; fi
 
 umbrella="$STATE/umbrella"
