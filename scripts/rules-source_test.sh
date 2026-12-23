@@ -10,6 +10,7 @@
 #      fails on an empty prompt and on a command that fails.
 #   4. Nothing else can supply a rule: no step sets AI_REVIEW_PROMPT or AI_REVIEW_CONTEXT_FILES in its
 #      `env:`, and the workflow names no other source.
+#   5. Both commands that read the keeper's sign-off are given the keeper set.
 # The controls at the end break each step in a copy, and the case it belongs to must fail.
 #
 # HOW. git is real, over a local repository that stands in for the umbrella through
@@ -136,6 +137,9 @@ for j, d in jobs.items():
         assert not given, f"{j}: '{s.get('name')}' sets {given}"
 for j in users:
     assert "plan" in jobs[j]["needs"], f"{j} does not wait for the commit"
+# Both commands that read a sign-off are given the keeper set, by one text.
+readers = [s for d in jobs.values() for s in d.get("steps", []) if re.search(r'"\$HOP_CLI" (rules|pr-check) ', s.get("run", ""))]
+assert len(readers) == 2 and all(s["env"].get("AI_REVIEW_MAINTAINER") == "${{ vars.AI_REVIEW_MAINTAINER || '' }}" for s in readers), "a step reads the sign-off without the keeper set"
 assert not re.search(r"REVIEW_CONFIG_REF|runner-config|opencharly/action-review", t), "a second source of rules is named"
 PY
 then pass "nothing else supplies a rule, and every job fetches the tools by one text"

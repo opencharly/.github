@@ -1041,6 +1041,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          # The keeper set: the prompt states whether one of these accounts signed the head off.
+          AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
           RULES_SHA: ${{ needs.plan.outputs.rules_sha }}
         run: |
           node "$HOP_CLI" rules "${GITHUB_REPOSITORY}#${PR_NUMBER}" --ref "$RULES_SHA" \
