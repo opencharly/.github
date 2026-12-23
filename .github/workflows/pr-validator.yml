@@ -364,11 +364,11 @@ jobs:
   # A `PASS` LANDS ONLY ON A GREEN HEAD (opencharly/charly#796). The org ruleset requires ONE context,
   # `validate / validate`, so nothing else enforces a repository's own checks. Two gates do:
   #
-  # GATE A, this job — THE REPOSITORY'S DECLARED LINT, which its own CI may never run. It runs
-  # golangci-lint over each Go module root that a DECLARED configuration governs and SKIPS the rest:
-  # golangci-lint's standard set would be a policy the repository never declared. `static` judges
-  # it, so no model reads a head that fails it. It is no finding: no verdict is written and the
-  # auto-close counter is untouched.
+  # GATE A, this job — THE REPOSITORY'S DECLARED LINT, which its own CI may never run, by the
+  # configuration of the base branch. It runs golangci-lint over each Go module root that a DECLARED
+  # configuration governs and SKIPS the rest: golangci-lint's standard set would be a policy the
+  # repository never declared. `static` judges it, so no model reads a head that fails it. It is no
+  # finding: no verdict is written and the auto-close counter is untouched.
   #   * a config at the repo root IS the repo-level policy and is applied to every module, with
   #     `--config`, because golangci-lint resolves its config by walking UP from its CWD and a
   #     module's own closer config would shadow it;
@@ -402,13 +402,63 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be a number, got '$PR_NUMBER'"; exit 2; }
-          echo "head_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')" >> "$GITHUB_OUTPUT"
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '"head_sha=\(.head.sha)", "base_ref=\(.base.ref)"' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
           ref: ${{ steps.head.outputs.head_sha }}
           path: pr-head
           fetch-depth: 1
           persist-credentials: false
+      # The base branch's lint configurations, at any depth, and nothing else of its tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          ref: ${{ steps.head.outputs.base_ref }}
+          path: lint-base
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .golangci.*
+          sparse-checkout-cone-mode: false
+
+      # A pull request is linted by the configuration its base branch has, so it cannot loosen the
+      # lint it is judged by: a change to a configuration is in force from its merge on. A
+      # configuration the pull request ADDS counts only where the base has none in its directory, above
+      # it or below it: one at the root would replace those of every module. That is how a repository
+      # or a new module declares its first.
+      - name: Put the base branch's lint configuration in force
+        run: |
+          configs() { find "$1" \( -name .git -o -name vendor \) -prune -o -name '.golangci.*' ! -type d -printf '/%P\n' | sort; }
+          base="$(configs lint-base)"
+          # The directories the base's stand in.
+          governed="$(while IFS= read -r c; do [ -z "$c" ] || echo "${c%/*}/"; done <<<"$base")"
+          head="$(configs pr-head)"
+          while IFS= read -r c; do
+            if [ -z "$c" ]; then continue; fi
+            own="${c%/*}/"
+            while IFS= read -r g; do
+              if [ -z "$g" ]; then continue; fi
+              # g is at or above this one's directory, or below it.
+              if [ "${own#"$g"}" != "$own" ] || [ "${g#"$own"}" != "$g" ]; then
+                if ! { [ -f "lint-base$c" ] && cmp -s "lint-base$c" "pr-head$c"; }; then
+                  echo "::notice::${c#/} of this pull request is not in force: the lint uses ${GITHUB_REPOSITORY}'s configuration from ${BASE_REF}"
+                fi
+                rm "pr-head$c"
+                break
+              fi
+            done <<< "$governed"
+          done <<< "$head"
+          root="$(cd pr-head && pwd -P)"
+          while IFS= read -r c; do
+            if [ -z "$c" ]; then continue; fi
+            d="$(dirname "$c")"
+            # A directory the pull request deleted holds no module, and one it turned into a link
+            # leads out of its tree.
+            if [ -d "pr-head$d" ] && [ "$(cd "pr-head$d" && pwd -P)" = "$root${d%/}" ]; then
+              cp "lint-base$c" "pr-head$c"
+              echo "in force: ${c#/} from ${BASE_REF}"
+            fi
+          done <<< "$base"
+        env:
+          BASE_REF: ${{ steps.head.outputs.base_ref }}
 
       # ----- GATE A — the repo's DECLARED lint (see the block comment above) -----------
 
