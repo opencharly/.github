@@ -42,48 +42,80 @@ esac
 MOCK
 chmod +x "$STATE/bin/gh"
 
-# leads_to <label> <printed text> <the POST it must end in> — runs the one printed command.
+# leads_to <label> <command> <the POST it must end in> — runs the printed command.
 leads_to() {
-  local label="$1" text="$2" want="$3" cmd
-  cmd="$(grep -oE 'gh (api|run) .*' "$text" || true)"
-  [[ "$(grep -c . <<<"$cmd")" == 1 && -n "$cmd" ]] || { cat "$text" >&2; fail "$label: not exactly one command is printed"; }
+  local label="$1" cmd="$2" want="$3"
+  [[ -n "$cmd" && "$(wc -l <<<"$cmd")" == 1 ]] || fail "$label: not exactly one command is printed: '$cmd'"
   : > "$STATE/log"
   MOCK_LOG="$STATE/log" PATH="$STATE/bin:$PATH" bash -c "$cmd" >/dev/null 2>"$STATE/err" || { cat "$STATE/err" >&2; fail "$label: the printed command fails: $cmd"; }
   [[ "$(tail -1 "$STATE/log")" == "$want" ]] || fail "$label: the printed command ends in '$(tail -1 "$STATE/log")', not in '$want'"
 }
+# fenced <file> — the lines of its ```sh blocks.
+fenced() { sed -n '/^```sh$/,/^```$/{/^```/d;p}' "$1"; }
 
-# ---- a run without a verdict: every class names the re-run of this run, and no new pull request ----
-notice() { # notice <label> <VAR=value>…
+# ---- a run without a verdict: every class ends with the re-run of this run ----
+build() { # build <label> <VAR=value>…: the notice of these measurements
   local label="$1" rc=0; shift
   rm -f "$STATE/inconclusive-comment.md"
-  env ENGINE_UNRESOLVED="" PIN_TAG="" PIN_FROM="" RELEASE_STATE="" ASSET_STATE="" ASSET_URL="" ASSET_HTTP="" \
-    ASSET_BYTES="" ASSET_FORM="" INCONCLUSIVE_INFRA=true INCONCLUSIVE_CLASS="" PROVIDER_UNANSWERED="" \
+  env ENGINE_UNRESOLVED="" PIN_TAG=v1 PIN_FROM=latest RELEASE_STATE="" ASSET_STATE="" ASSET_URL=u ASSET_HTTP=504 \
+    ASSET_BYTES=92 ASSET_FORM=f INCONCLUSIVE_INFRA=true INCONCLUSIVE_CLASS="" PROVIDER_UNANSWERED="" \
     PROVIDER_ERROR="" ENGINE_DEFECTIVE="" DISCARDED_VERDICT="" REVIEW_RC=1 ENGINE_TERMINAL="" ENGINE_REQUEST="" \
-    RUNNER_TEMP="$STATE" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 "$@" \
+    THREAD_CLOSED="" RUNNER_TEMP="$STATE" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 "$@" \
     bash -e -o pipefail "$STATE/gate.sh" > "$STATE/gate.log" 2>&1 || rc=$?
   [[ "$rc" == 3 ]] || { cat "$STATE/gate.log" >&2; fail "$label: the step ended with $rc, not 3"; }
-  leads_to "$label" "$STATE/inconclusive-comment.md" "api -X POST repos/o/r/actions/runs/4242/rerun"
-  if grep -niE 'clean pr|from scratch|new pull request' "$STATE/inconclusive-comment.md" >&2; then
-    fail "$label: the notice asks for another pull request, where the same run can be repeated"
-  fi
 }
-notice "no signature"
-notice "HTTP 402" PROVIDER_ERROR=402
-grep -q "the keeper's to fix" "$STATE/inconclusive-comment.md" || fail "HTTP 402: the notice does not name who restores the account"
-notice "HTTP 400" PROVIDER_ERROR=400
-notice "HTTP 429 and a stall" PROVIDER_ERROR=429 PROVIDER_UNANSWERED=true
-notice "provider unanswered" PROVIDER_UNANSWERED=true
-notice "engine-defective" ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA=""
-notice "discarded verdict" DISCARDED_VERDICT=true
-notice "a file of the rules is missing" INCONCLUSIVE_CLASS=context-missing
-echo "ok  a run without a verdict -> the re-run of this run, for 8 classes"
+: > "$STATE/causes"
+notice() { # notice <label> <now|fixed> <VAR=value>…
+  local label="$1" when="$2" words="once the cause is fixed, and not before"; shift 2
+  build "$label" "$@"
+  leads_to "$label" "$(fenced "$STATE/inconclusive-comment.md")" "api -X POST repos/o/r/actions/runs/4242/rerun"
+  [[ "$when" == fixed ]] || words="RE-RUN this run now"
+  grep -qE "^[23]\. $words" "$STATE/inconclusive-comment.md" || fail "$label: the notice does not say '$words'"
+  grep -m1 '^\*\*Root cause' "$STATE/inconclusive-comment.md" >> "$STATE/causes"
+}
+notice "no signature" fixed
+notice "latest-unavailable" now ENGINE_UNRESOLVED=true ASSET_STATE=latest-unavailable
+notice "no tag" fixed ENGINE_UNRESOLVED=true RELEASE_STATE=no-tag
+notice "no release" fixed ENGINE_UNRESOLVED=true RELEASE_STATE=absent
+notice "endpoint-failed" now ENGINE_UNRESOLVED=true ASSET_STATE=endpoint-failed
+for s in absent digest-unavailable self-test-failed incomplete-bundle wrong-body; do
+  notice "asset $s" fixed ENGINE_UNRESOLVED=true ASSET_STATE="$s"
+done
+for c in attempt-cap empty-completion engine-build context-not-loaded context-missing engine-terminal-other; do
+  notice "class $c" fixed INCONCLUSIVE_CLASS="$c"
+done
+for v in "ENGINE_DEFECTIVE=true" "PROVIDER_UNANSWERED=true" "DISCARDED_VERDICT="; do
+  notice "HTTP 402 and $v" fixed PROVIDER_ERROR=402 "$v"
+  grep -q "the keeper's to" "$STATE/inconclusive-comment.md" || fail "HTTP 402 and $v: the notice does not name who restores the account"
+done
+notice "engine-defective" fixed ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA=""
+notice "provider unanswered" fixed PROVIDER_UNANSWERED=true
+notice "discarded verdict" fixed DISCARDED_VERDICT=true
+built="$(sort -u "$STATE/causes" | wc -l)"; classes="$(grep -cE '^ *rootcause=' "$STATE/gate.sh")"
+[[ "$built" == "$classes" ]] || fail "$built of the step's $classes classes are built: add the new one above"
+if grep -niE 'clean pr|clean pull|from scratch|new pull request|gh run ' "$STATE/gate.sh" >&2; then
+  fail "a notice asks for another pull request or for \`gh run\`, where the same run can be repeated over REST"
+fi
+if grep -E '^ *remedy[12]=' "$STATE/gate.sh" | grep -iE "re-run (this|after|with|the same)|(then|do not) (re-run|retry)" >&2; then
+  fail "a class says itself when to re-run, beside the notice's last step"
+fi
+echo "ok  a run without a verdict -> the re-run of this run, for all $classes classes"
+
+# ---- the same run closed the thread at its limit: no re-run ----
+# scripts/auto-close-count_test.sh proves that the auto-close step sets the output when it closes.
+build "closed thread" ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA="" THREAD_CLOSED=true
+[[ -z "$(fenced "$STATE/inconclusive-comment.md")" ]] || fail "closed thread: the notice prints a re-run of a run whose thread is closed"
+grep -q '^3\. do not re-run this run' "$STATE/inconclusive-comment.md" || fail "closed thread: the notice does not say that a re-run is wrong"
+extract_step_yaml "$WF" '^ *- name: Gate [(]inconclusive[)]$' "$STATE/gate.yaml"
+grep -qF 'THREAD_CLOSED: ${{ steps.auto-close.outputs.closed }}' "$STATE/gate.yaml" || fail "closed thread: the step does not read what the auto-close step did"
+echo "ok  a run that closed its thread -> no re-run"
 
 # ---- a head that was not armed: the settle step and the report print the same command ----
 grep -E '^ *rerun_arm=' "$STATE/settle.sh" > "$STATE/arm.sh" || fail "the settle step has no rerun_arm"
 # shellcheck disable=SC2016 # the variable is the extracted line's
 echo 'cat <<<"$rerun_arm"' >> "$STATE/arm.sh"
 GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=4242 bash "$STATE/arm.sh" > "$STATE/arm.txt"
-leads_to "the settle step" "$STATE/arm.txt" "api -X POST repos/o/r/actions/jobs/9/rerun"
+leads_to "the settle step" "$(cat "$STATE/arm.txt")" "api -X POST repos/o/r/actions/jobs/9/rerun"
 # shellcheck disable=SC2016 # the variable is the step's
 [[ "$(grep -cF 'echo "::error::  $rerun_arm"' "$STATE/settle.sh")" == 2 ]] || fail "the settle step does not print the command for both classes that a re-run answers"
 
@@ -92,8 +124,8 @@ report() { # report <class>
 }
 for c in 2 3 4; do
   report "$c"
-  leads_to "the report of class $c" "$STATE/report.md" "api -X POST repos/o/r/actions/jobs/9/rerun"
-  [[ "$(grep -oE 'gh api .*' "$STATE/report.md")" == "$(cat "$STATE/arm.txt")" ]] || fail "the report of class $c and the settle step print different commands"
+  leads_to "the report of class $c" "$(fenced "$STATE/report.md")" "api -X POST repos/o/r/actions/jobs/9/rerun"
+  [[ "$(fenced "$STATE/report.md")" == "$(cat "$STATE/arm.txt")" ]] || fail "the report of class $c and the settle step print different commands"
 done
 for c in 0 1; do
   report "$c"
@@ -117,7 +149,10 @@ PY
   control "gh run rerun in the notice" "the printed command fails" 'text.replace("gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/rerun", "gh run rerun ${GITHUB_RUN_ID}")'
   control "the job by its short name" "the printed command fails" 'text.replace("select(.name|endswith(\\\"/ arm\\\"))", "select(.name==\\\"arm\\\")")'
   control "the report by another name" "the printed command fails" 'text.replace("select(.name|endswith(\"/ arm\"))", "select(.name==\"arm\")")'
-  control "a new pull request" "asks for another pull request" 'text.replace("remedy2=\"2. a balance,", "remedy2=\"2. open a CLEAN PR. A balance,")'
-  echo "ok  4 controls turn this test red"
+  control "a new pull request" "asks for another pull request" 'text.replace("remedy1=\"1. raise", "remedy1=\"1. open a CLEAN PR from scratch, or raise")'
+  control "a class with its own re-run" "says itself when to re-run" 'text.replace("remedy1=\"1. re-upload that asset;", "remedy1=\"1. re-upload that asset, then re-run this review;")'
+  control "a class that is not built" "classes are built" 'text.replace("          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n", "          elif [ \"$REVIEW_RC\" = 99 ]; then\n            rootcause=\"**Root cause.** New.\"\n          elif [ \"$DISCARDED_VERDICT\" = \"true\" ]; then\n")'
+  control "a re-run of a closed thread" "closed thread" 'text.replace("if [ \"${THREAD_CLOSED:-}\" = \"true\" ]", "if false")'
+  echo "ok  7 controls turn this test red"
 fi
 echo "recovery-commands_test: OK"

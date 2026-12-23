@@ -113,6 +113,10 @@ const script = extractReportScript(readFileSync(workflow, "utf8"));
 
 const printArg = argv.indexOf("--print");
 if (printArg !== -1) {
+  if (!/^[0-4]$/.test(argv[printArg + 1] ?? "")) {
+    console.error("--print needs a class, 0 to 4");
+    process.exit(2);
+  }
   console.log((await runCase(script, [], argv[printArg + 1])).created[0].body);
   process.exit(0);
 }
