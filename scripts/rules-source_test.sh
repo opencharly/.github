@@ -43,7 +43,7 @@ mkdir -p "$UP/scripts/gh"
 echo earlier >"$UP/scripts/gh/cli.ts"; echo x >"$UP/scripts/design-cue.sh"; echo x >"$UP/HOP.cue"
 git -C "$UP" add .; git -C "$UP" commit -qm earlier; THEN=$(git -C "$UP" rev-parse HEAD)
 git -C "$UP" checkout -qb proposed; git -C "$UP" commit -q --allow-empty -m proposed; PROPOSED=$(git -C "$UP" rev-parse HEAD)
-git -C "$UP" checkout -q main
+git -C "$UP" checkout -q main; git -C "$UP" merge -q --no-ff -m merged proposed
 echo later >"$UP/scripts/gh/cli.ts"; git -C "$UP" commit -qam later; LATER=$(git -C "$UP" rev-parse HEAD)
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$STATE/up/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/"
 
@@ -233,6 +233,7 @@ control refuses_no_base "$STATE/name.sh" '/=~/d' "an entry without a base is acc
 control names_the_base "$STATE/name.sh" 's/merge_group opencharly/merge_group none/' "the umbrella's queue reads main before its predecessor merged"
 control names_an_earlier_commit "$STATE/name.sh" '/sha=\$EARLIER/d' "the emergency variable changes nothing"
 control refuses_a_commit_off_main "$STATE/name.sh" 's/ \|\| \{ echo "::error::RULES_COMMIT is no commit of main.*/ || true/' "a pull request's commit is taken for main's"
+control refuses_a_commit_off_main "$STATE/name.sh" 's/--first-parent //' "a commit that came with a merge is taken for main's"
 control wired "$WF" "s/github.repository == 'opencharly\/opencharly' && vars/vars/" "the emergency variable reaches every repository"
 control names_main_in_a_queue "$STATE/name.sh" 's/^( *)sha=\$\{line.*/\1sha=$BASE_SHA/' "another repository's base is taken for the umbrella's"
 control wired "$WF" 's/^( +rules_sha: .*outputs\.)sha/\1commit/' "plan hands on a commit no step wrote"

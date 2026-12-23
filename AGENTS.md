@@ -105,12 +105,12 @@ Canonical files:
   The `plan` job names it, and `contract`, `review` and `arm` fetch the umbrella's tools there.
   `certify`, the merge queue's job, names its own when it starts, so a rule that changed in between
   counts. In the umbrella's own queue both name the entry's base, the commit it merges onto. The
-  keeper's emergency variable `RULES_COMMIT` moves both to an earlier commit of `main`, on the
-  umbrella alone and for its repair only (README.md). The step `Give the engine the rules` exports
-  the system prompt and the rule files, and an empty prompt fails it. An engine that loaded other
-  files still returns a plausible verdict, so a verdict is discarded unless the engine's own line
-  reports the files and bytes it was given. That run ends `INCONCLUSIVE`, with a notice that names
-  the remedy, in the infrastructure class, which no auto-close count holds. Coverage:
+  keeper's emergency variable `RULES_COMMIT` moves both to an earlier commit of `main`, for every
+  pull request of the umbrella while it is set (README.md). The step `Give the engine the rules`
+  exports the system prompt and the rule files, and an empty prompt fails it. An engine that loaded
+  other files still returns a plausible verdict, so a verdict is discarded unless the engine's own
+  line reports the files and bytes it was given. That run ends `INCONCLUSIVE`, with a notice that
+  names the remedy, in the infrastructure class, which no auto-close count holds. Coverage:
   `scripts/rules-source_test.sh` and `scripts/context-guard_test.sh`.
 - **A step that lives inside the reusable is judged by EXTRACTING its shipped text and running
   THAT.** Most tests extract it with the shared functions in `scripts/lib-org.sh`, so that they do
@@ -181,13 +181,14 @@ Canonical files:
 - The rules the validator judges by are the umbrella's `AGENTS.md`, `DESIGN.md`, `HOP.md` and
   skills, and the target repository's own `AGENTS.md` from its default branch.
   `scripts/gh/validator/` in the umbrella holds the system prompt and the list of what the model is
-  given. An org-wide rule changes in the umbrella alone and is in force on the next review: nothing
-  in `opencharly/action-review` supplies one, and no variable selects another source. A rule that
-  blocks too much is taken back the same way, by a pull request that reverts it. On a pull request's
-  run, a re-run of the failed jobs alone keeps the commit `plan` named; the REST `/rerun` of the
-  whole run takes the newest. Shortly before a merge, `certify` compares the texts the `PASS` was
-  given with the same texts as they stand then: when one of them or the keeper's sign-off changed,
-  it refuses the entry, and the author re-runs the pull request's whole run.
+  given. An org-wide rule changes in the umbrella alone and is in force on the next review, on the
+  umbrella as soon as `RULES_COMMIT` is not set. Nothing in `opencharly/action-review` supplies one,
+  and nothing selects a source other than the umbrella's `main`. A rule that blocks too much is
+  taken back the same way, by a pull request that reverts it. On a pull request's run, a re-run of
+  the failed jobs alone keeps the commit `plan` named; the REST `/rerun` of the whole run takes the
+  newest. Shortly before a merge, `certify` compares the texts the `PASS` was given with the same
+  texts as they stand then: when one of them or the keeper's sign-off changed, it refuses the entry,
+  and the author re-runs the pull request's whole run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
