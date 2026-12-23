@@ -14,18 +14,19 @@ printf 'module t\n' >"$tree/testdata/y/go.mod"
 printf 'version: "1"\n' >"$tree/charly.yml"
 plan() { python3 -I "$root/ci/plan.py" --classes "$root/ci/classes.yml" --tree "$1" --repo "$2" "${@:3}"; }
 
-[[ "$(plan "$tree" plugin-x)" == $'class=plugin\ngo=["candy/x"]\nconfig=true\nsubmodules=' ]] \
+[[ "$(plan "$tree" plugin-x)" == $'class=plugin\ngo=["candy/x"]\nconfig=true\ncorpus=false\nsubmodules=' ]] \
   || fail "a plugin repository plans its modules (testdata excluded) and config: $(plan "$tree" plugin-x)"
-[[ "$(plan "$tree" layer-x)" == $'class=config-only\ngo=[]\nconfig=true\nsubmodules=' ]] || fail "a layer repository plans config only"
+[[ "$(plan "$tree" layer-x)" == $'class=config-only\ngo=[]\nconfig=true\ncorpus=false\nsubmodules=' ]] || fail "a layer repository plans config only"
 [[ "$(plan "$tree" sdk)" == class=core* ]] || fail "a core repository is classed by name"
+[[ "$(plan "$tree" marketplace)" == $'class=corpus\ngo=["candy/x"]\nconfig=true\ncorpus=true\nsubmodules=' ]] || fail "the marketplace also proves its corpus"
 [[ "$(plan "$tree" charly-streamer)" == class=product* ]] || fail "a named product repository comes before its prefix"
-[[ "$(plan "$tree" widget --fork)" == $'class=fork\ngo=[]\nconfig=false\nsubmodules=' ]] || fail "a fork plans nothing"
+[[ "$(plan "$tree" widget --fork)" == $'class=fork\ngo=[]\nconfig=false\ncorpus=false\nsubmodules=' ]] || fail "a fork plans nothing"
 # A data repository is a config-only class: it carries the pipeline's charly.yml and nothing else.
 mkdir -p "$STATE/data"
 printf 'repo: opencharly/asset-dgm-data\nimport:\n  pipeline: ./src\n' >"$STATE/data/charly.yml"
 [[ "$(plan "$STATE/data" asset-x)" == class=config-only* ]] || fail "an asset- repository is config-only"
 mkdir -p "$STATE/empty"
-[[ "$(plan "$STATE/empty" pod-x)" == $'class=config-only\ngo=[]\nconfig=false\nsubmodules=' ]] || fail "no charly.yml, no config check"
+[[ "$(plan "$STATE/empty" pod-x)" == $'class=config-only\ngo=[]\nconfig=false\ncorpus=false\nsubmodules=' ]] || fail "no charly.yml, no config check"
 if plan "$tree" widget >/dev/null 2>&1; then fail "an unknown name matched a class"; fi
 
 umbrella="$STATE/umbrella"
@@ -39,7 +40,7 @@ printf 'import:\n  - a: ./a\n  - ./b/sub\n' >"$umbrella/charly.yml"
 
 # This repository plans its passing self-test module and its document; the fixtures built to fail
 # are testdata.
-[[ "$(plan "$root" .github)" == $'class=core\ngo=[".github/selftest/go"]\nconfig=true\nsubmodules=' ]] \
+[[ "$(plan "$root" .github)" == $'class=core\ngo=[".github/selftest/go"]\nconfig=true\ncorpus=false\nsubmodules=' ]] \
   || fail "this repository's own plan: $(plan "$root" .github)"
 
 # control: a config that drops the plugin class must turn the unknown-name arm on a plugin

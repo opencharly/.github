@@ -4,7 +4,7 @@
 Usage: plan.py --classes ci/classes.yml --tree DIR --repo NAME [--fork]
 
 Prints GitHub step outputs: go=<JSON list of module directories>, config=<true|false>,
-submodules=<paths> (the declared submodules a value of charly.yml names by a local path, which
+corpus=<true|false>, submodules=<paths> (the declared submodules a value of charly.yml names by a local path, which
 the config check fetches), class=<name>. Exits 1 when the repository matches no class.
 """
 import argparse
@@ -71,6 +71,7 @@ def main():
     print(f"class={name}")
     print("go=" + json.dumps(modules(args.tree) if "go" in checks else []))
     print(f"config={'true' if config else 'false'}")
+    print(f"corpus={'true' if config and 'corpus' in checks else 'false'}")
     print("submodules=" + " ".join(named_submodules(args.tree, manifest) if config else []))
 
 
