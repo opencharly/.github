@@ -2137,8 +2137,9 @@ jobs:
             --body-file "$RUNNER_TEMP/pr-body.md" --out "$RUNNER_TEMP/rules" > "$RUNNER_TEMP/rules.json"
           given=$(jq -ec '[.prompt.sha256, .files[].sha256] | if all(type == "string") then . else error("a text has no digest") end' "$RUNNER_TEMP/rules.json")
           rules_sha256=$(sha256sum <<<"$given" | cut -d' ' -f1)
-          if [ "$(sed 's/.* //' <<<"$(said Rules)")" != "sha256:${rules_sha256}" ]; then
-            echo "::error::the rules changed after the PASS: it judged by $(said Rules), and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
+          judged_rules=$(said Rules)
+          if [ "${judged_rules##* }" != "sha256:${rules_sha256}" ]; then
+            echo "::error::the rules changed after the PASS: it judged by ${judged_rules:-none it names}, and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
             exit 1
           fi
           echo "certified: PASS on ${head}, description sha256:${body_sha256}, rules sha256:${rules_sha256}"
