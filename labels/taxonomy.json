@@ -1368,7 +1368,7 @@
         "label": "Spike",
         "kind": "textarea",
         "required": false,
-        "description": "Any experiment the filer has already tried, such as a workaround or a candidate fix, and what happened."
+        "description": "Any experiment the filer has already tried, such as a workaround or a candidate fix, and what happened. Begin the first line with Supports or Refutes: the spike supports the root cause analysis only when it begins with Supports."
       },
       {
         "id": "remedies",

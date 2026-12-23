@@ -7,7 +7,8 @@ copy inherits the files here — so a change lands **once**, not in every repo.
 ## What lives here
 
 - **`.github/PULL_REQUEST_TEMPLATE.md`** — the OpenCharly PR template: HOP's
-  `## Issue`, `## Changes` and `## Verification`, then `## Rulebook compliance`,
+  `## Issue`, `## Problem statement`, `## Root cause analysis`, `## Spike`, `## Changes` and
+  `## Verification`, then `## Rulebook compliance`,
   `## Change classification` and `## Filed issues`. The validator judges the
   description as text, so its evidence is the output pasted under `## Verification`.
 - **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 156

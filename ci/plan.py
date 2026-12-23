@@ -4,7 +4,7 @@
 Usage: plan.py --classes ci/classes.yml --tree DIR --repo NAME [--fork]
 
 Prints GitHub step outputs: go=<JSON list of module directories>, config=<true|false>,
-submodules=<paths> (the declared submodules a value of charly.yml names by a local path, which
+corpus=<true|false>, submodules=<paths> (the declared submodules a value of charly.yml names by a local path, which
 the config check fetches), class=<name>. Exits 1 when the repository matches no class.
 """
 import argparse
@@ -67,11 +67,14 @@ def main():
         classes = yaml.safe_load(handle)
     name, checks = class_of(classes, args.repo, args.fork)
     manifest = os.path.join(args.tree, "charly.yml")
-    config = "config" in checks and os.path.isfile(manifest)
+    # A corpus is always proven: without its charly.yml the check fails, it is never skipped.
+    corpus = "corpus" in checks
+    config = "config" in checks and (corpus or os.path.isfile(manifest))
     print(f"class={name}")
     print("go=" + json.dumps(modules(args.tree) if "go" in checks else []))
     print(f"config={'true' if config else 'false'}")
-    print("submodules=" + " ".join(named_submodules(args.tree, manifest) if config else []))
+    print(f"corpus={'true' if corpus else 'false'}")
+    print("submodules=" + " ".join(named_submodules(args.tree, manifest) if config and os.path.isfile(manifest) else []))
 
 
 if __name__ == "__main__":

@@ -203,6 +203,14 @@ jobs:
       # FAILS the same invariants.
       - name: Run the Ensure-charly engine test (offline, extracted step text)
         run: bash scripts/ensure-charly_test.sh
+      # What the `config` check installs: the binary alone, against its published digest. The coverage
+      # extracts the shipped install step and runs THAT against a stubbed release.
+      - name: Run the config check's install test (offline, extracted step text)
+        run: bash scripts/config-install_test.sh
+      # The corpus proof of the same check: the shipped step passes a generated tree and fails a
+      # hand-edited one.
+      - name: Run the config check's corpus test (offline, extracted step text)
+        run: bash scripts/config-corpus_test.sh
       # The reconcile script's three dimensions (pin, prose, ref) and its repo allow-list.
       - name: Run the tag-on-merge caller-reconcile script test (offline)
         run: bash scripts/reconcile-tag-on-merge-callers_test.sh
