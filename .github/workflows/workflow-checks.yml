@@ -160,8 +160,8 @@ jobs:
       # repository whose `main` has moved on.
       - name: Run the rules-source test (offline, extracted step text)
         run: bash scripts/rules-source_test.sh
-      # A pull request is linted by its base branch's configuration. The coverage extracts the step
-      # that puts it in force and runs THAT text over two trees, with a control.
+      # A pull request is linted by its base's configuration, and by its own where that differs. The
+      # coverage runs the plan on small trees and the EXTRACTED steps with stubs, with controls.
       - name: Run the lint-configuration test (offline, extracted step text)
         run: bash scripts/lint-config-source_test.sh
       # The guard over the rules the engine loaded: a verdict is discarded unless the engine reports

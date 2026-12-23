@@ -2,8 +2,8 @@
 # The gate's steps fail when what they run fails.
 #
 # WHAT IS UNDER TEST. Four constructs of pr-validator.yml whose own failure must fail the step:
-# the declared-lint step (a linter piped into `tee`), the Go module detection (a `find` piped
-# into `sort`), the rules guard's discard of an untrusted review.txt, and the
+# the declared-lint step (a linter piped into `tee`), the plan of the lint (a tree it
+# cannot read), the rules guard's discard of an untrusted review.txt, and the
 # release-cache prune. Each is EXTRACTED from the shipped workflow and run with a failing input,
 # under the shell the workflow itself declares.
 #
@@ -44,7 +44,7 @@ ok() { echo "  PASS  $*"; }
 no() { echo "  FAIL  $*"; bad=$((bad + 1)); }
 
 # 1. A linter that reports a finding fails the lint step.
-lint="$STATE/lint"; mkdir -p "$lint/w/pr-head" "$lint/rt" "$lint/home/.cache/charly/tools/golangci-lint-0.0.0"
+lint="$STATE/lint"; mkdir -p "$lint/w/tree" "$lint/rt" "$lint/home/.cache/charly/tools/golangci-lint-0.0.0"
 cat > "$lint/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint" <<'STUB'
 #!/bin/sh
 [ "$1" = version ] && { echo "version 0.0.0"; exit 0; }
@@ -54,21 +54,22 @@ exit 1
 STUB
 chmod +x "$lint/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint"
 extract_step_run "$WF" '^      - name: "golangci-lint' "$lint/step.sh"
+printf '%s\0' base "$lint/w/tree" /c.yml > "$lint/rt/lint.plan"
 rc=0
 ( cd "$lint/w" && HOME="$lint/home" RUNNER_TEMP="$lint/rt" GITHUB_STEP_SUMMARY="$lint/summary" \
-    GITHUB_WORKSPACE="$lint/w" GOLANGCI_LINT_VERSION=v0.0.0 GO_MODULE_ROOTS=pr-head GO_MODULE_CONFIG=.golangci.yml \
+    GITHUB_WORKSPACE="$lint/w" GOLANGCI_LINT_VERSION=v0.0.0 \
     "${SH[@]}" "$lint/step.sh" ) > "$lint/log" 2>&1 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q 'the declared-lint gate FAILED' "$lint/log"; then ok "a lint finding fails the lint step"
 else no "a lint finding fails the lint step — rc=$rc"; fi
 
-# 2. A tree the module detection cannot read fails it; it is not a tree without Go modules.
-mods="$STATE/mods"; mkdir -p "$mods/w/pr-head/sub"; printf 'module x\n' > "$mods/w/pr-head/sub/go.mod"
-: > "$mods/w/pr-head/.golangci.yml"; chmod a-rx "$mods/w/pr-head/sub"
-extract_step_run "$WF" '^      - name: "Detect Go modules' "$mods/step.sh"
+# 2. A tree the plan of the lint cannot read fails it; it is not a tree without Go modules.
+mods="$STATE/mods"; mkdir -p "$mods/w/tree/sub" "$mods/w/lint-base" "$mods/rt"; printf 'module x\n' > "$mods/w/tree/sub/go.mod"
+ln -s "$root" "$mods/w/org-ci"; : > "$mods/w/lint-base/.golangci.yml"; chmod a-rx "$mods/w/tree/sub"
+extract_step_run "$WF" '^      - name: Plan the declared lint' "$mods/step.sh"
 rc=0
-( cd "$mods/w" && GITHUB_OUTPUT="$mods/out" GITHUB_REPOSITORY=o/r "${SH[@]}" "$mods/step.sh" ) > "$mods/log" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ] && ! grep -qs '^present=false' "$mods/out"; then ok "an unreadable tree fails the module detection"
-else no "an unreadable tree fails the module detection — rc=$rc"; fi
+( cd "$mods/w" && GITHUB_OUTPUT="$mods/out" RUNNER_TEMP="$mods/rt" "${SH[@]}" "$mods/step.sh" ) > "$mods/log" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ] && ! grep -qs '^present=false' "$mods/out"; then ok "an unreadable tree fails the plan of the lint"
+else no "an unreadable tree fails the plan of the lint — rc=$rc"; fi
 
 # 3. An untrusted review.txt that cannot be moved away fails the step.
 g="$STATE/guard"; mkdir -p "$g/rt"
@@ -106,7 +107,7 @@ if [ "$controls" = true ]; then
     else no "control '$name' failed for another reason"; sed 's/^/        /' "$STATE/control.log"; fi
   }
   control "no default shell" '/^defaults:$/,/^    shell: bash$/d' "a lint finding fails the lint step"
-  control "find suppressed" "s/(-printf '%h\\\\n') \\| sort\\)\"/\\1 2>\\/dev\\/null | sort || true)\"/" "an unreadable tree fails the module detection"
+  control "plan suppressed" 's/(--out "\$RUNNER_TEMP\/lint\.plan")$/\1 || true/' "an unreadable tree fails the plan of the lint"
   control "mv suppressed" 's/(review\.untrusted\.txt")$/\1 2>\/dev\/null || true/' "an untrusted review.txt"
   control "prune suppressed" 's/(-exec rm -rf \{\} \+)$/\1 2>\/dev\/null || true/' "a cache entry the prune cannot remove"
 fi

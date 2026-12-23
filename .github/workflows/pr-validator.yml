@@ -369,23 +369,21 @@ jobs:
   # configuration governs and SKIPS the rest: golangci-lint's standard set would be a policy the
   # repository never declared. `static` judges it, so no model reads a head that fails it. It is no
   # finding: no verdict is written and the auto-close counter is untouched.
-  #   * a config at the repo root IS the repo-level policy and is applied to every module, with
-  #     `--config`, because golangci-lint resolves its config by walking UP from its CWD and a
-  #     module's own closer config would shadow it;
-  #   * with no root config, each module uses the config it declares itself (walk-up);
-  #   * a module with neither is SKIPPED.
+  # `ci/lint_plan.py` says which configurations judge a module, and why the pull request's own counts
+  # beside the base's. Each is passed with `--config`, so golangci-lint looks up none itself and the
+  # tree under judgment is not written to.
   # `GOWORK=off` is REQUIRED: a module that is no member of the repository's go.work makes the linter
   # fail instead of linting it.
   #
   # GATE B, in the `arm` job — EVERY CHECK ON THIS HEAD, read from the GitHub API. It WAITS, bounded,
   # because the review can end before the repository's own CI does. It gates arming only.
   #
-  # THE CHECKOUT IS A SUBPATH (`pr-head`), never the workspace root, so the tree under judgment
+  # THE CHECKOUT IS A SUBPATH (`tree`), never the workspace root, so the tree under judgment
   # cannot stand where the gate's own files do.
   # ---------------------------------------------------------------------------
   lint:
     name: lint
-    # Reads the PR (its head) and the tree; writes nothing. The pulls read
+    # Reads the PR and the tree; writes nothing. The pulls read
     # needs `pull-requests: read` on a PRIVATE repo, where the endpoint is not public.
     permissions:
       contents: read
@@ -394,132 +392,51 @@ jobs:
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - name: Resolve the PR head
-        id: head
+      - name: Name the tree and its base
+        id: judged
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ inputs.pr-number }}
         run: |
           set -euo pipefail
           [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be a number, got '$PR_NUMBER'"; exit 2; }
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '"head_sha=\(.head.sha)", "base_ref=\(.base.ref)"' >> "$GITHUB_OUTPUT"
+          # A pull request and a merge group check the event's own commit, whose first parent is the
+          # base it was merged into. A manual dispatch runs on the default branch, so it names the head.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '"tree=\(.head.sha)", "base=\(.base.ref)"' | tee -a "$GITHUB_OUTPUT"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" --jq '"tree=\(.sha)", "base=\(.parents[0].sha)"' | tee -a "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
-          ref: ${{ steps.head.outputs.head_sha }}
-          path: pr-head
+          ref: ${{ steps.judged.outputs.tree }}
+          path: tree
           fetch-depth: 1
           persist-credentials: false
-      # The base branch's lint configurations, at any depth, and nothing else of its tree.
+      # The base's lint configurations, at any depth, and nothing else of its tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
         with:
-          ref: ${{ steps.head.outputs.base_ref }}
+          ref: ${{ steps.judged.outputs.base }}
           path: lint-base
           fetch-depth: 1
           persist-credentials: false
           sparse-checkout: .golangci.*
           sparse-checkout-cone-mode: false
-
-      # A pull request is linted by the configuration its base branch has, so it cannot loosen the
-      # lint it is judged by: a change to a configuration is in force from its merge on. A
-      # configuration the pull request ADDS counts only where the base has none in its directory, above
-      # it or below it: one at the root would replace those of every module. That is how a repository
-      # or a new module declares its first.
-      - name: Put the base branch's lint configuration in force
-        run: |
-          configs() { find "$1" \( -name .git -o -name vendor \) -prune -o -name '.golangci.*' ! -type d -printf '/%P\n' | sort; }
-          base="$(configs lint-base)"
-          # The directories the base's stand in.
-          governed="$(while IFS= read -r c; do [ -z "$c" ] || echo "${c%/*}/"; done <<<"$base")"
-          head="$(configs pr-head)"
-          while IFS= read -r c; do
-            if [ -z "$c" ]; then continue; fi
-            own="${c%/*}/"
-            while IFS= read -r g; do
-              if [ -z "$g" ]; then continue; fi
-              # g is at or above this one's directory, or below it.
-              if [ "${own#"$g"}" != "$own" ] || [ "${g#"$own"}" != "$g" ]; then
-                if ! { [ -f "lint-base$c" ] && cmp -s "lint-base$c" "pr-head$c"; }; then
-                  echo "::notice::${c#/} of this pull request is not in force: the lint uses ${GITHUB_REPOSITORY}'s configuration from ${BASE_REF}"
-                fi
-                rm "pr-head$c"
-                break
-              fi
-            done <<< "$governed"
-          done <<< "$head"
-          root="$(cd pr-head && pwd -P)"
-          while IFS= read -r c; do
-            if [ -z "$c" ]; then continue; fi
-            d="$(dirname "$c")"
-            # A directory the pull request deleted holds no module, and one it turned into a link
-            # leads out of its tree.
-            if [ -d "pr-head$d" ] && [ "$(cd "pr-head$d" && pwd -P)" = "$root${d%/}" ]; then
-              cp "lint-base$c" "pr-head$c"
-              echo "in force: ${c#/} from ${BASE_REF}"
-            fi
-          done <<< "$base"
-        env:
-          BASE_REF: ${{ steps.head.outputs.base_ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          repository: opencharly/.github
+          ref: main
+          path: org-ci
+          sparse-checkout: ci
+          persist-credentials: false
 
       # ----- GATE A — the repo's DECLARED lint (see the block comment above) -----------
 
-      - name: "Detect Go modules under a declared golangci-lint config (skip cleanly otherwise)"
+      - name: Plan the declared lint of each Go module
         id: go-modules
         run: |
-          # A config at the repo ROOT is the repo-level policy and governs every module
-          # below it. This is the resolution charly's own CI gets (it runs from the repo
-          # root), and it is why the gate does not simply `cd` into each module: the
-          # module's own closer config is a DIFFERENT, stricter policy (see the block
-          # comment above — it is the difference between `0 issues` and `2 issues`).
-          root_cfg=""
-          if [ -f pr-head/.golangci.yml ]; then
-            root_cfg="pr-head/.golangci.yml"
-          elif [ -f pr-head/.golangci.yaml ]; then
-            root_cfg="pr-head/.golangci.yaml"
-          fi
-
-          # `-prune` the .git and vendor trees: a vendored tree carries nested go.mod files
-          # that are NOT modules of this repo. A tree that cannot be read fails the step: an
-          # unread directory is not a repository without Go modules.
-          mods="$(find pr-head \( -name .git -o -name vendor \) -prune -o -name go.mod -printf '%h\n' | sort)"
-
-          # Keep a module ONLY when a config governs it: the repo-root one, or one it
-          # declares itself inside the repo (walk-up, exactly golangci-lint's own rule).
-          # A module with neither is SKIPPED, because falling back to golangci-lint's
-          # standard set would impose a NEW gate on a repo that has never linted.
-          roots=""
-          while IFS= read -r m; do
-            if [ -z "$m" ]; then continue; fi
-            if [ -n "$root_cfg" ]; then
-              roots="${roots}${m}"$'\n'
-              continue
-            fi
-            d="$m"
-            while :; do
-              if [ -f "$d/.golangci.yml" ] || [ -f "$d/.golangci.yaml" ]; then
-                roots="${roots}${m}"$'\n'
-                break
-              fi
-              if [ "$d" = "pr-head" ]; then break; fi
-              d="$(dirname "$d")"
-            done
-          done <<< "$mods"
-
-          if [ -z "$roots" ]; then
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "no Go module under a declared golangci-lint config in ${GITHUB_REPOSITORY} — the declared-lint gate is skipped (a repo's own CI stays advisory, as designed)"
-          else
-            {
-              echo "present=true"
-              echo "config=$root_cfg"
-              echo "roots<<__MODULE_ROOTS__"
-              printf '%s' "$roots"
-              echo "__MODULE_ROOTS__"
-            } >> "$GITHUB_OUTPUT"
-            # No apostrophe inside ${...:-...}: bash treats a quote character in the word
-            # part of a parameter expansion as a QUOTE, which breaks the whole script.
-            echo "Go module roots to lint (config: ${root_cfg:-per-module}):"
-            printf '%s\n' "$roots"
-          fi
+          python3 -I org-ci/ci/lint_plan.py --tree tree --base lint-base --out "$RUNNER_TEMP/lint.plan"
+          if [ -s "$RUNNER_TEMP/lint.plan" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0, node24
         if: steps.go-modules.outputs.present == 'true'
@@ -536,7 +453,7 @@ jobs:
           # declaring a newer toolchain still resolves through Go's toolchain directive.
           go-version: '1.27.5'
           # THE CACHE IS OFF HERE (opencharly/.github#324): it never worked in this job.
-          # The PR is checked out under pr-head/, so setup-go finds no go.mod at the
+          # The tree is checked out under tree/, so setup-go finds no go.mod at the
           # workspace root and every run logged "##[warning]Restore cache failed:
           # Dependencies file is not found" then "Primary key was not generated". The
           # linter's modules come from the runner's own module cache, or are
@@ -557,8 +474,6 @@ jobs:
           # pinned linter reads; a keeper moves it org-wide with
           # `gh variable set GOLANGCI_LINT_GOTOOLCHAIN --org opencharly`.
           GOTOOLCHAIN: ${{ vars.GOLANGCI_LINT_GOTOOLCHAIN || 'go1.27.5' }}
-          GO_MODULE_ROOTS: ${{ steps.go-modules.outputs.roots }}
-          GO_MODULE_CONFIG: ${{ steps.go-modules.outputs.config }}
         run: |
           # The pin defaults to v2.16.0, the version the org's shared lint.yml pins, so a
           # repository's own CI and this gate run one linter. A keeper moves it for the WHOLE org with
@@ -597,30 +512,29 @@ jobs:
           # --allow-parallel-runners is golangci-lint's own concurrency mode: its default lock
           # lives in the temp directory, shared by every runner job of one host, so co-tenant
           # lint jobs each lint their own tree instead of one exiting while another holds the lock.
-          # A here-string, never a pipe: the loop body must run in THIS shell, or `fail`
-          # would be lost in a subshell and the gate would always exit green.
-          while IFS= read -r root; do
-            if [ -z "$root" ]; then continue; fi
-            echo "== golangci-lint: $root ==" | tee -a "$FINDINGS"
-            if [ -n "$GO_MODULE_CONFIG" ]; then
-              # The repo-level policy, applied explicitly so it cannot be shadowed by a
-              # closer module config (golangci-lint would otherwise resolve that one).
-              # ⚑ THE `if ! … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
-              # workflow's `-eo pipefail` the pipeline reports the linter's status, not
-              # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
-              # set and before the summary and ::error:: below ever run. A command in an `if`
-              # condition is exempt from errexit, so this records the status and survives it.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$GITHUB_WORKSPACE/$GO_MODULE_CONFIG" ./... ) 2>&1 | tee -a "$FINDINGS"; then
-                fail=1
-              fi
-            else
-              # No repo-level policy: let golangci-lint resolve the module's own config by
-              # walking up, which is exactly the one the detection step matched on.
-              if ! ( cd "$root" && GOWORK=off "$BIN" run --allow-parallel-runners ./... ) 2>&1 | tee -a "$FINDINGS"; then
-                fail=1
-              fi
+          # The plan is redirected into the loop, never piped: the loop body must run in THIS shell, or
+          # `fail` would be lost in a subshell and the gate would always exit green. It has its own
+          # descriptor, so nothing the linter starts can read the rest of the plan as its input.
+          passed=""
+          while IFS= read -r -d '' -u 3 whose && IFS= read -r -d '' -u 3 module && IFS= read -r -d '' -u 3 config; do
+            echo "== golangci-lint: ${module#"$GITHUB_WORKSPACE/"} by the $whose configuration ${config#"$GITHUB_WORKSPACE/"} ==" | tee -a "$FINDINGS"
+            # A base configuration that this linter does not load judges nobody, and no pull request
+            # could repair it. The pull request that brings one the module passes is that repair.
+            if [ "$whose" = base ] && [ "$passed" = "$module" ] && ! "$BIN" linters --config "$config" > /dev/null; then
+              echo "::notice::the linter does not load the base's configuration; the pull request's own judged this module"
+              continue
             fi
-          done <<< "$GO_MODULE_ROOTS"
+            # ⚑ THE `if … ; then` IS LOAD-BEARING (opencharly/.github#221 review). Under the
+            # workflow's `-eo pipefail` the pipeline reports the linter's status, not
+            # `tee`'s; unguarded, it would end the shell AT THE PIPELINE, before fail=1 is
+            # set and before the summary and ::error:: below ever run. A command in an `if`
+            # condition is exempt from errexit, so this records the status and survives it.
+            if ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS"; then
+              if [ "$whose" = own ]; then passed="$module"; fi
+            else
+              fail=1
+            fi
+          done 3< "$RUNNER_TEMP/lint.plan"
           if [ "$fail" -ne 0 ]; then
             # THE FINDINGS MUST SURVIVE THE JOB (opencharly/.github#219). They were echoed to
             # stdout, which lives in a step log this API does not return (gh run view

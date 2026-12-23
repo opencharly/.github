@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# lint-config-source_test.sh — a pull request is linted by its base branch's configuration.
+# lint-config-source_test.sh — which configuration the declared lint of the gate judges by.
 #
-# WHAT IT PINS, on the shipped text of `Put the base branch's lint configuration in force`:
-#   - a configuration the pull request changes, deletes, shadows under another name or in a deeper
-#     directory, or replaces by a link is not in force; the base's is;
-#   - one it adds counts where the base has none in its directory, above it or below it;
-#   - a directory it turned into a link is never written through.
-# The controls break a copy: without the removal, and without the look below, a loosening must stay.
+# WHAT IT PINS.
+#   - `ci/lint_plan.py`: the base's configurations always count, whatever the pull request does to
+#     its own. The pull request's own counts beside them where it differs, and alone where the base
+#     has none.
+#   - The lint step: both must pass. A base configuration that does not load gives way only to one
+#     of the pull request that its module passes.
+#   - The step that names the tree: the event's commit and its first parent, or on a manual dispatch
+#     the head and the base branch.
 #
-# usage: bash scripts/lint-config-source_test.sh
+# HOW. The plan runs on small trees. The steps' `run:` text is EXTRACTED from the workflow and run
+# with stubs of `gh` and the linter: a module fails a configuration that holds the word `strict`.
+#
+# Usage: bash scripts/lint-config-source_test.sh
 # exit 0 clean · 1 a finding
 set -euo pipefail
 
@@ -18,89 +23,141 @@ STATE="$(mktemp -d)"
 trap 'rm -rf "$STATE"' EXIT
 # shellcheck source=scripts/lib-org.sh
 source "$ROOT/scripts/lib-org.sh"
-extract_step_run "$WF" "^ *- name: Put the base branch's lint configuration in force\$" "$STATE/step.sh"
-[ -s "$STATE/step.sh" ] || { echo "  FAIL  no such step in the workflow" >&2; exit 1; }
+extract_step_run "$WF" '^      - name: "golangci-lint' "$STATE/lint.sh"
+extract_step_run "$WF" '^      - name: Name the tree and its base' "$STATE/name.sh"
 
 fails=0
-# put <tree> <path>=<text> … — a fixture tree; the text `->x` makes a link to x.
+W="$STATE/w"
+fresh() { rm -rf "$W"; mkdir -p "$W/tree" "$W/lint-base"; }
+# put <tree|lint-base> <path>=<text>...
 put() {
-  local tree="$1" kv p v; shift
-  mkdir -p "$STATE/w/$tree"
-  for kv in "$@"; do
-    p="$STATE/w/$tree/${kv%%=*}" v="${kv#*=}"
-    mkdir -p "$(dirname "$p")"
-    if [ "${v#->}" != "$v" ]; then ln -s "${v#->}" "$p"; else printf '%s\n' "$v" >"$p"; fi
-  done
+  local into="$W/$1" f; shift
+  for f in "$@"; do mkdir -p "$(dirname "$into/${f%%=*}")"; printf '%s\n' "${f#*=}" >"$into/${f%%=*}"; done
 }
-# want <name> <path>=<text> … — the configurations in force afterwards, exactly these.
-SCRIPT="$STATE/step.sh"
-holds() {
-  (cd "$STATE/w" && GITHUB_REPOSITORY=o/r BASE_REF=main bash -eo pipefail "$SCRIPT") >"$STATE/log" 2>&1 || return 1
-  local got
-  got="$(cd "$STATE/w/pr-head" && find . -name '.golangci.*' -printf '%P\n' | sort | while IFS= read -r p; do printf '%s=%s\n' "$p" "$(cat "$p")"; done)"
-  [ "$got" = "$(printf '%s\n' "$@" | sort)" ] || { printf 'got: %s\n' "$got" >>"$STATE/log"; return 1; }
-}
+plan() { (cd "$W" && python3 -I "${PLAN:-$ROOT/ci/lint_plan.py}" --tree tree --base lint-base --out plan >/dev/null); }
+# want <name> <run>...  Each run is `<own|base> <module> <configuration>`, in the order of the plan.
 want() {
-  local name="$1"; shift
-  if holds "$@"; then echo "  PASS  $name"; else echo "  FAIL  $name: $(tr '\n' ' ' <"$STATE/log")" >&2; fails=$((fails + 1)); fi
+  local name="$1" got expected; shift
+  plan || { echo "  FAIL  $name: the plan failed" >&2; fails=$((fails + 1)); return 0; }
+  expected="$(printf '%s\n' "$@")"
+  got="$(tr '\n\0' '?\n' <"$W/plan" | paste -d' ' - - - | sed -e "s# $W/tree # . #" -e "s# $W/tree/# #g" -e "s# $W/# #g")"
+  if [ "$got" = "$expected" ]; then echo "  PASS  $name"
+  else echo "  FAIL  $name: got [$got], want [$expected]" >&2; fails=$((fails + 1)); fi
 }
-fresh() { rm -rf "$STATE/w"; mkdir -p "$STATE/w/lint-base" "$STATE/w/pr-head"; }
 
-fresh; put lint-base .golangci.yml=strict; put pr-head .golangci.yml=strict go.mod=m
-want "an unchanged configuration stays" .golangci.yml=strict
-[ "$(grep -c notice "$STATE/log")" = 0 ] || { echo "  FAIL  a notice for an unchanged configuration" >&2; fails=$((fails + 1)); }
+fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=strict go.mod=m a/go.mod=m
+want "an unchanged configuration judges each module once" "base . lint-base/.golangci.yml" "base a lint-base/.golangci.yml"
+changed() { fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m; }
+changed; want "a changed configuration counts beside the base's" "own . .golangci.yml" "base . lint-base/.golangci.yml"
+fresh; put lint-base .golangci.yml=strict; put tree go.mod=m
+want "a deleted configuration judges on" "base . lint-base/.golangci.yml"
+fresh; put lint-base .golangci.yaml=strict; put tree .golangci.yaml=strict .golangci.yml=loose go.mod=m
+want "a second name does not shadow the base's" "own . .golangci.yml" "base . lint-base/.golangci.yaml"
+fresh; put lint-base a/.golangci.yml=strict; put tree a/.golangci.yml=strict a/go.mod=m .golangci.yml=loose
+want "a new one at the root does not replace a module's" "own a .golangci.yml" "base a lint-base/a/.golangci.yml"
+fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml/x=loose go.mod=m
+want "a directory in its place changes nothing" "base . lint-base/.golangci.yml"
+fresh; put lint-base .golangci.yml=strict; put tree go.mod=m; ln -s nowhere/.golangci.yml "$W/tree/a"
+want "a link in the tree changes nothing" "base . lint-base/.golangci.yml"
+moved() { fresh; put lint-base a/.golangci.yml=strict; put tree go.mod=m; }
+moved; want "a module moved out of reach is judged by the base's" "base . lint-base/a/.golangci.yml"
+fresh; put lint-base a/.golangci.yml=strict; put tree b/go.mod=m b/.golangci.yml=loose
+want "and by the one it brings" "own b b/.golangci.yml" "base b lint-base/a/.golangci.yml"
+fresh; put lint-base .golangci.yml=strict; put tree vendor/a/go.mod=m
+want "a module under vendor is judged" "base vendor/a lint-base/.golangci.yml"
+fresh; put lint-base .golangci.yml=strict; put tree $'go.mod\nx/go.mod=m' go.mod=m
+want "a line break in a name is part of the name" "base . lint-base/.golangci.yml" "base go.mod?x lint-base/.golangci.yml"
+if [ -f "$W/tree/go.mod" ]; then echo "  PASS  and nothing in the tree is removed"
+else echo "  FAIL  the plan changed the tree" >&2; fails=$((fails + 1)); fi
+fresh; put tree .golangci.yml=first go.mod=m
+want "a repository's first configuration counts" "own . .golangci.yml"
+fresh; put tree go.mod=m
+want "a module nobody declares a configuration for is not linted" ""
 
-loosen() { fresh; put lint-base .golangci.yml=strict; put pr-head .golangci.yml=loose go.mod=m; }
-loosen; want "a loosened configuration is not in force" .golangci.yml=strict
-grep -q '^::notice::.golangci.yml of this pull request is not in force' "$STATE/log" || { echo "  FAIL  the loosening is not named" >&2; fails=$((fails + 1)); }
+# --- the lint step -----------------------------------------------------------------------------
+BIN="$STATE/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint"
+mkdir -p "$(dirname "$BIN")"
+cat >"$BIN" <<'STUB'
+#!/usr/bin/env bash
+command="$1"
+while [ $# -gt 0 ]; do [ "$1" = --config ] && config="$2"; shift; done
+case "$command" in
+  version) echo "version 0.0.0" ;;
+  linters) ! grep -q broken "$config" ;;
+  run) cat >/dev/null; ! grep -qE 'broken|strict' "$config" ;;
+esac
+STUB
+chmod +x "$BIN"
+# lints <name> <ok|refused>
+lints() {
+  local rc=0 got=ok
+  plan
+  mkdir -p "$W/rt"; cp "$W/plan" "$W/rt/lint.plan"
+  (cd "$W" && HOME="$STATE/home" RUNNER_TEMP="$W/rt" GITHUB_STEP_SUMMARY="$W/summary" GITHUB_WORKSPACE="$W" \
+    GOLANGCI_LINT_VERSION=v0.0.0 bash -eo pipefail "${LINT:-$STATE/lint.sh}") </dev/null >"$W/log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then got=refused; fi
+  if [ "$got" = "$2" ]; then echo "  PASS  $1: $2"
+  else echo "  FAIL  $1: $got, want $2" >&2; sed 's/^/        /' "$W/log" >&2; fails=$((fails + 1)); fi
+}
+# both <base> <own>
+both() { fresh; put lint-base .golangci.yml="$1"; put tree .golangci.yml="$2" go.mod=m; }
+both loose loose; lints "a clean module" ok
+both strict loose; lints "a loosened configuration" refused
+both loose strict; lints "a tightened one its code fails" refused
+both loose broken; lints "one that does not load" refused
+both broken loose; lints "the repair of a base that does not load" ok
+both broken strict; lints "a repair its code fails" refused
+both broken broken; lints "a base that does not load, not repaired" refused
+fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/go.mod=m
+lints "a finding in an earlier module" refused
 
-fresh; put lint-base .golangci.yml=strict; put pr-head go.mod=m
-want "a deleted configuration is in force" .golangci.yml=strict
+# --- the tree and its base ---------------------------------------------------------------------
+mkdir -p "$STATE/bin"
+cat >"$STATE/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in
+  repos/o/r/commits/merged) json='{"sha":"merged","parents":[{"sha":"base"},{"sha":"head"}]}' ;;
+  repos/o/r/pulls/7) json='{"head":{"sha":"head"},"base":{"ref":"main"}}' ;;
+  *) exit 1 ;;
+esac
+jq -r "$4" <<<"$json"
+STUB
+chmod +x "$STATE/bin/gh"
+# names <event> <output line>...
+names() {
+  local event="$1" out="$STATE/named" expected; shift
+  expected="$(printf '%s\n' "$@")"; : >"$out"
+  if PATH="$STATE/bin:$PATH" GITHUB_OUTPUT="$out" GITHUB_EVENT_NAME="$event" GITHUB_SHA=merged GITHUB_REPOSITORY=o/r PR_NUMBER=7 \
+    bash -eo pipefail "$STATE/name.sh" >/dev/null && [ "$(cat "$out")" = "$expected" ]; then echo "  PASS  the tree of $event"
+  else echo "  FAIL  the tree of $event: $(cat "$out")" >&2; fails=$((fails + 1)); fi
+}
+names pull_request tree=merged base=base
+names merge_group tree=merged base=base
+names workflow_dispatch tree=head base=main
 
-fresh; put lint-base .golangci.yaml=strict; put pr-head .golangci.yaml=strict .golangci.yml=loose go.mod=m
-want "a second name beside the base's does not shadow it" .golangci.yaml=strict
+# The controls break a copy, and a case above must then change.
+# control <name> <file> <sed program> <PLAN|LINT> <case> <what it gives on the broken copy>
+control() {
+  local broken="$STATE/broken" got=ok
+  sed "$3" "$2" >"$broken"
+  if cmp -s "$2" "$broken"; then echo "  FAIL  control '$1' changed nothing: its line moved" >&2; fails=$((fails + 1)); return 0; fi
+  "$5"
+  lints_quiet "$4" "$broken" || got=refused
+  if [ "$got" = "$6" ]; then echo "  PASS  control: $1"
+  else echo "  FAIL  control: $1: still $got" >&2; fails=$((fails + 1)); fi
+}
+lints_quiet() {
+  local before="$fails" rc=0
+  if [ "$1" = PLAN ]; then PLAN="$2" lints quiet ok >/dev/null 2>&1; else LINT="$2" lints quiet ok >/dev/null 2>&1; fi
+  if [ "$fails" -ne "$before" ]; then rc=1; fi
+  fails="$before"
+  return "$rc"
+}
+loosened() { both strict loose; }
+repaired() { both broken loose; }
+control "without the base's configuration a loosening passes" "$ROOT/ci/lint_plan.py" 's/for judge in judges:$/for judge in []:/' PLAN loosened ok
+control "without every configuration of the base a moved module passes" "$ROOT/ci/lint_plan.py" 's/else list(of_base.values())/else []/' PLAN moved ok
+control "without the exception a broken base cannot be repaired" "$STATE/lint.sh" 's/"\$passed" = "\$module"/"" = "$module"/' LINT repaired refused
 
-deeper() { fresh; put lint-base .golangci.yml=strict; put pr-head .golangci.yml=strict sub/go.mod=m sub/.golangci.toml=loose; }
-deeper; want "a new one below the base's is not in force" .golangci.yml=strict
-
-fresh; put lint-base .golangci.yml=strict; put pr-head loose.yml=loose ".golangci.yml=->loose.yml"
-want "a link in its place is replaced" .golangci.yml=strict
-
-fresh; put lint-base "a+b|c/.golangci.yml=strict"; put pr-head "a+b|c/.golangci.yml=loose" "a+b|c/d/.golangci.yml=loose"
-want "a directory's name is no pattern" "a+b|c/.golangci.yml=strict"
-
-fresh; put lint-base a/.golangci.yml=strict; put pr-head a/.golangci.yml=strict b/go.mod=m b/.golangci.yml=own
-want "a module the base governs nowhere brings its own" a/.golangci.yml=strict b/.golangci.yml=own
-
-above() { fresh; put lint-base a/.golangci.yml=strict; put pr-head a/.golangci.yml=strict a/go.mod=m .golangci.yml=loose; }
-above; want "a new one at the root does not replace a module's" a/.golangci.yml=strict
-
-fresh; put lint-base ab/.golangci.yml=strict; put pr-head ab/.golangci.yml=strict a/go.mod=m a/.golangci.yml=own
-want "a directory whose name begins like another's is not that one" ab/.golangci.yml=strict a/.golangci.yml=own
-
-fresh; put pr-head .golangci.yml=first go.mod=m
-want "a repository's first configuration counts" .golangci.yml=first
-
-fresh; put lint-base old/.golangci.yml=strict; put pr-head new/go.mod=m
-want "a directory the pull request deleted is not brought back"
-[ ! -e "$STATE/w/pr-head/old" ] || { echo "  FAIL  old/ was created" >&2; fails=$((fails + 1)); }
-
-fresh; mkdir "$STATE/w/outside"; put lint-base sub/.golangci.yml=strict; put pr-head "sub=->../outside"
-want "a linked directory is not written through"
-[ -z "$(ls -A "$STATE/w/outside")" ] || { echo "  FAIL  a file was written outside the tree" >&2; fails=$((fails + 1)); }
-
-grep -v 'rm "pr-head$c"' "$STATE/step.sh" >"$STATE/broken.sh"
-if cmp -s "$STATE/step.sh" "$STATE/broken.sh"; then echo "  FAIL  control: the removal moved" >&2; fails=$((fails + 1)); fi
-SCRIPT="$STATE/broken.sh"
-deeper
-if holds .golangci.yml=strict; then echo "  FAIL  control: without the removal nothing changes" >&2; fails=$((fails + 1))
-else echo "  PASS  control: without the removal a deeper configuration stays"; fi
-
-sed 's/ || \[ "${g#"$own"}" != "$g" \]//' "$STATE/step.sh" >"$STATE/broken.sh"
-if cmp -s "$STATE/step.sh" "$STATE/broken.sh"; then echo "  FAIL  control: the look below moved" >&2; fails=$((fails + 1)); fi
-above
-if holds a/.golangci.yml=strict; then echo "  FAIL  control: without the look below nothing changes" >&2; fails=$((fails + 1))
-else echo "  PASS  control: without the look below a new one at the root stays"; fi
-
-if [ "$fails" -ne 0 ]; then echo "lint-config-source_test: FAILED ($fails finding(s))" >&2; exit 1; fi
+[ "$fails" -eq 0 ] || { echo "lint-config-source_test: $fails finding(s)" >&2; exit 1; }
 echo "lint-config-source_test: OK"
