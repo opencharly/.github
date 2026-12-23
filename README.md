@@ -163,7 +163,7 @@ $ gh api --method PATCH repos/opencharly/my-new-repo -f default_branch=main
 
 `scripts/bootstrap-repo-main.sh` (run by
 `.github/workflows/bootstrap-repo-main.yml`) creates `refs/heads/main` from the
-repo's current default-branch HEAD via the **git-data refs API** — the API with no
+head of one of the repo's other branches via the **git-data refs API** — the API with no
 branch-must-exist precondition (the contents API requires the branch to already
 exist). It **never** moves an existing `main` and skips a repo with nothing to seed
 from, so it is safe and idempotent. On a `main` it created it also installs the tag-on-merge caller,
@@ -193,8 +193,10 @@ repo**:
 
 **Checklist for a brand-new repo:**
 
-1. Create `opencharly/<name>` (non-fork). Bootstrap `main` with
-   `bootstrap-repo-main.yml`, then set the default branch (above).
+1. Create `opencharly/<name>` (non-fork) and push its first commit to another branch
+   (`git push origin HEAD:refs/heads/seed`), because the bootstrap needs a commit to start `main` from.
+   Bootstrap `main` with `bootstrap-repo-main.yml`, which takes write access to this repository, then
+   have the keeper set the default branch (above).
 2. Check that the bootstrap installed `.github/workflows/tag-on-merge.yml`, a copy of the template
    `tag-on-merge-dispatcher.yml` in this repo's `.github/workflows/`; when it is missing, add that
    copy by pull request — WITHOUT it the repo merges via the org validator but **never gets a CalVer
@@ -202,7 +204,9 @@ repo**:
 3. Run `scripts/org-ruleset.sh apply` so the per-repo settings of its
    `repo_settings()` table are enforced for the new repo (the org ruleset itself covers
    it automatically once it is active + non-fork + `main`-default).
-4. Land the first change via a PR; the org validator is the gate (never a direct push).
+4. Land the first change via a PR; the org validator is the gate (never a direct push). When that PR
+   merged by itself and `git ls-remote --tags origin` shows a tag at the merge, the review, the
+   auto-merge and the tagging all work.
 5. Add it to the umbrella as a submodule and bump the pin via `charly task sync` + PR.
 
 **Excluded by design** — excluded from the ORG-WIDE AUTOMATIC coverage only.
@@ -271,7 +275,9 @@ into the job's own directory; a charly installed on the runner is never run.
 (repo-scoped, **never at org scope**) to the last-good tag when a release breaks validation,
 and the run announces `engine_source=override` with the latest tag beside it. An
 unresolvable latest release **fails loudly** (`exit 3`, the INCONCLUSIVE class) rather than
-silently downgrading to an older engine. Remove an override once the fixed release is out:
+silently downgrading to an older engine. A run that ends without a verdict judged nothing: it says
+nothing against the pull request. The override stays until the fixed release is out, also after the
+pull request that needed it has merged, because every later review here would fail again. Then remove it:
 
 ```
 gh variable set    CHARLY_VERSION --repo opencharly/<repo> --body <last-good-tag>

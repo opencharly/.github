@@ -176,11 +176,12 @@ Canonical files:
   survive).
 - The rules the validator judges by are the umbrella's `AGENTS.md`, `DESIGN.md`, `HOP.md` and
   skills. `scripts/gh/validator/` there holds the system prompt and the list of what the model is
-  given. A rule changes in the umbrella and is in force on the next review; nothing here carries a
-  copy, and no variable selects another source. A re-run of the failed jobs alone keeps the commit
-  its run began with; the REST `/rerun` of the whole run takes the newest. A `PASS` holds in the
-  merge queue only while `main` gives the validator the same texts: when one of them changed, the
-  queue refuses the entry, and the whole run is re-run.
+  given. A rule changes in the umbrella alone and is in force on the next review: nothing here and
+  nothing in `opencharly/action-review` supplies one, and no variable selects another source. A rule
+  that blocks too much is taken back the same way, by a pull request that reverts it. A re-run of
+  the failed jobs alone keeps the commit its run began with; the REST `/rerun` of the whole run
+  takes the newest. A `PASS` holds in the merge queue only while `main` gives the validator the same
+  texts: when one of them changed, the queue refuses the entry, and the whole run is re-run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
@@ -205,13 +206,13 @@ Canonical files:
   (`contents: write`, `pull-requests: read`).
 
 - **A gate repair uses the narrowest bootstrap.** The required caller reads this repository's
-  reusable from `main`, so a PR repairing it cannot be judged by its own text. The engine is
-  the LATEST published charly release by default; when that release itself is the broken
-  input, set a repo-scoped `CHARLY_VERSION` on this repository to a published release already
-  proven to produce a verdict — the EMERGENCY OVERRIDE path (empty means latest, the normal
-  state) — rerun, merge, and DELETE it: one repository, recorded in the PR body with its
-  removal. Never set `CHARLY_VERSION` at org scope, add a ruleset bypass, patch the fleet's
-  on-PATH charly, or merge past a red required check.
+  reusable from `main`, so a PR repairing it cannot be judged by its own text. The engine is the
+  LATEST published charly release by default; when that release itself is the broken input, set a
+  repo-scoped `CHARLY_VERSION` on this repository to a published release already proven to produce a
+  verdict — the EMERGENCY OVERRIDE path (empty means latest, the normal state) — rerun and merge,
+  and DELETE it once the latest release gives verdicts again: one repository, recorded in the PR
+  body with its removal. Never set `CHARLY_VERSION` at org scope, add a ruleset bypass, patch the
+  fleet's on-PATH charly, or merge past a red required check.
 
 ## Landing
 
