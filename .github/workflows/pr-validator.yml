@@ -1802,7 +1802,7 @@ jobs:
             class="provider rejected the request (HTTP ${PROVIDER_ERROR}) — a provider/protocol/config matter, not an engine verdict"
             rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit REJECTION: the provider parsed the request and refused it, and its own message is in the diagnostics below. This log carries NO stall marker (which is what the no-headers class requires) and no completed-turn-1-then-stall pair (which is the engine-defective signature), so neither of those classes describes this run: the rejection itself is the cause."
             remedy1="1. read the provider message in the diagnostics below — it names the missing or wrong element;"
-            remedy2="2. fix it at the review client or in the org AI_REVIEW_* variables, then open a CLEAN PR from scratch. An HTTP rejection is deterministic — do NOT retry blindly (C5)."
+            remedy2="2. a balance, a quota, a credential or an org AI_REVIEW_* variable is the keeper's to fix (K6): ask. A request the provider refuses for its shape is fixed in the review client (opencharly/plugin-review)."
           elif [ "$ENGINE_DEFECTIVE" = "true" ]; then
             class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97)"
             rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97)."
@@ -1818,7 +1818,7 @@ jobs:
             class="$class verdict — FAIL-CLOSED: a non-zero review exit may"
             class="$class only carry a real BLOCK finding, discarded"
             rootcause='**Root cause.** The review exited non-zero and had written a verdict that is NOT BLOCK. That verdict is untrustworthy by construction: a crashed or non-clean run may only carry a real BLOCK finding, so the file was moved aside and the run is reported as INCONCLUSIVE.'
-            remedy1="1. open a CLEAN PR from scratch once the engine is healthy — this infra failure is EXCLUDED from the auto-close count, so this thread stays open;"
+            remedy1="1. read in the evidence artifact why the review exited non-zero, and fix that where it belongs: the engine (opencharly/plugin-review) or the provider;"
             remedy2="2. never treat a non-zero run PASS as a verdict — fail-closed is by design."
           fi
           # INFRA vs EVAL — the split the auto-close step reads (opencharly/.github#170). The
@@ -1832,7 +1832,7 @@ jobs:
           if [ "$INCONCLUSIVE_INFRA" = "true" ]; then
             verdict_class_label="infra (does NOT count toward either auto-close bound)"
             # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
-            thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
+            thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it.'
           fi
           # The notice is HOP's `RCA` from `pr-validator` (the umbrella's HOP.md): no verdict was
           # produced, and the body is the analysis. `Post INCONCLUSIVE evidence` writes it, naming the
@@ -1866,6 +1866,11 @@ jobs:
             echo '**Durable remedy.**'
             echo "$remedy1"
             echo "$remedy2"
+            echo '3. once the cause is fixed, and not before, re-run this run. The pull request keeps its head and its thread:'
+            echo
+            echo '```sh'
+            echo "gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/rerun"
+            echo '```'
             echo
             echo "$thread_note"
             echo
@@ -2335,6 +2340,9 @@ jobs:
           backstop="${SETTLE_BACKSTOP_SECONDS:-4200}"
           margin="${SETTLE_REPORT_MARGIN_SECONDS:-300}"
           budget=$(( backstop - margin ))
+          # The one command that re-runs this job alone. `gh run view` and `gh run rerun` answer 404 for a
+          # run of a workflow that a ruleset requires, and a called workflow's job carries its caller's name.
+          rerun_arm="gh api -X POST \"repos/${GITHUB_REPOSITORY}/actions/jobs/\$(gh api 'repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100' --jq '.jobs[]|select(.name|endswith(\"/ arm\")).id')/rerun\""
           interval="${SETTLE_POLL_INTERVAL_SECONDS:-15}"
           deadline=$(( $(date +%s) + budget ))
 
@@ -2392,8 +2400,7 @@ jobs:
             echo "::error::NOT a finding about the change: this gate could not OBSERVE the head's checks. Auto-merge is NOT armed."
             echo "::error::This job runs only after 'validate' completed, so the required context's check run is on the head. An empty set means that run is not VISIBLE here — a wrong head SHA, an API anomaly, or a lookup that does not cover it — not that the head is green."
             echo "::error::Re-run ONLY this job. It has no dependent jobs, so the review is NOT re-run and the verdict cannot change:"
-            echo "::error::  gh run view ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} --json jobs --jq '.jobs[] | select(.name==\"arm\") | .databaseId'"
-            echo "::error::  gh run rerun --job <that databaseId> --repo ${GITHUB_REPOSITORY}"
+            echo "::error::  $rerun_arm"
             echo "green=false" >> "$GITHUB_OUTPUT"
             echo "class=4" >> "$GITHUB_OUTPUT"
             exit 4
@@ -2412,8 +2419,7 @@ jobs:
             echo "::error title=Still in flight — this head could not be confirmed green::still in flight after ${budget}s — $(jq -r '.pending | join(", ")' <<<"$snap")"
             echo "::error::NOT a finding about the change: the check is RUNNING, not failing. This is the workflow's own INCONCLUSIVE class."
             echo "::error::Re-run ONLY this job. It has no dependent jobs, so the review is NOT re-run and the verdict cannot change (GitHub REST: 'Re-run a job and its dependent jobs'):"
-            echo "::error::  gh run view ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} --json jobs --jq '.jobs[] | select(.name==\"arm\") | .databaseId'"
-            echo "::error::  gh run rerun --job <that databaseId> --repo ${GITHUB_REPOSITORY}"
+            echo "::error::  $rerun_arm"
             echo "green=false" >> "$GITHUB_OUTPUT"
             echo "class=2" >> "$GITHUB_OUTPUT"
             exit 2
@@ -2623,14 +2629,19 @@ jobs:
             const remedies = {
               '0': 'the head was green but `Enable auto-merge` did not complete — see that step\'s log.',
               '1': 'at least one check run on this head did not pass. Fix it and push; auto-merge arms on the next PASS.',
-              '2': 'at least one check on this head was STILL IN FLIGHT when the wait budget ran out. Re-run the `arm` job only (`gh run rerun --job <id>`): it has no dependent jobs, so the review is not re-run and the verdict cannot change.',
-              '3': 'the head could not be READ (no `HEAD_SHA`, or the API did not answer). This is NOT a finding about the change. Re-run the `arm` job only (`gh run rerun --job <id>`).',
-              '4': 'the API returned ZERO check runs for this head — an unjudgeable head, NOT a green one. Re-run the `arm` job only (`gh run rerun --job <id>`).',
+              '2': 'at least one check on this head was STILL IN FLIGHT when the wait budget ran out. Re-run the `arm` job only: it has no dependent jobs, so the review is not re-run and the verdict cannot change.',
+              '3': 'the head could not be READ (no `HEAD_SHA`, or the API did not answer). This is NOT a finding about the change. Re-run the `arm` job only.',
+              '4': 'the API returned ZERO check runs for this head — an unjudgeable head, NOT a green one. Re-run the `arm` job only.',
             };
             const why = remedies[cls] || (process.env.ENABLE_OUTCOME === 'failure'
               ? '`Enable auto-merge` failed — see that step\'s log.'
               : 'this head was not armed — see the `arm` job log.');
             const keeperToo = cls === '0' || (!remedies[cls] && process.env.ENABLE_OUTCOME === 'failure');
+            // The command that the settle step prints too; that step's comment says why it is REST.
+            const run = `repos/${process.env.GITHUB_REPOSITORY}/actions`;
+            const rerun = ['2', '3', '4'].includes(cls)
+              ? ['```sh', `gh api -X POST "${run}/jobs/$(gh api '${run}/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100' --jq '.jobs[]|select(.name|endswith("/ arm")).id')/rerun"`, '```', '']
+              : [];
             // The message is written by the umbrella's `cli.ts build` (HOP.md section 2): an
             // automation that runs no model signs with `Harness:` and no `Model:` (`--no-model`).
             const text = [
@@ -2638,6 +2649,7 @@ jobs:
               '',
               `Class: \`${cls || 'n/a'}\` — ${why}`,
               '',
+              ...rerun,
               'This is reported as a comment because a failing `validate / arm` check run would make the',
               'pull request permanently `unstable` and block every later arming attempt',
               '(opencharly/.github#313). The `arm` job therefore reports success and this comment is its alarm.',

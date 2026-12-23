@@ -116,6 +116,10 @@ jobs:
       # guardrail is found in the org instead of here.
       - name: Run the head-settle gate test (offline, extracted step text)
         run: bash scripts/head-settle_test.sh
+      # The command a notice prints is run here against a stand-in for `gh`: one that a required
+      # workflow's run answers with 404 is found before a reader finds it.
+      - name: Run the recovery command test (offline, extracted step text)
+        run: bash scripts/recovery-commands_test.sh
       # The `Enable auto-merge` step is shipped JAVASCRIPT, so its coverage extracts the
       # shipped `script:` text and runs THAT under node with mocked `github`/`context`/
       # `core` — the same "the text under test is the text that runs" discipline the shell

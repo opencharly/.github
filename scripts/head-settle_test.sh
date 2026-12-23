@@ -416,7 +416,7 @@ grep -q 'NOT a finding about the change' "$STATE/c.out" \
   || { echo "FAIL: (C) the in-flight class must say it is not a finding" >&2; cat "$STATE/c.out" >&2; exit 1; }
 grep -q 'Re-run ONLY this job' "$STATE/c.out" \
   || { echo "FAIL: (C) the in-flight class must name its remedy" >&2; cat "$STATE/c.out" >&2; exit 1; }
-grep -q 'gh run rerun --job' "$STATE/c.out" \
+grep -q 'actions/jobs/.*/rerun' "$STATE/c.out" \
   || { echo "FAIL: (C) the remedy must be the cheap one — this job only" >&2; exit 1; }
 echo "ok  (C) IN-FLIGHT        -> exit 2  ($(grep -m1 'still in flight after' "$STATE/c.out" | tr -s ' '))"
 
