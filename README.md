@@ -268,9 +268,10 @@ the last can end without a verdict: re-run it with the REST command above.
 
 plugin-review is welded into the charly release. The gate runs the **latest published charly
 release**, resolved per run from the release API
-(`GET /repos/opencharly/charly/releases/latest`); every run logs `engine_source=latest` and
-the resolved tag. The engine binary is always that release's digest-verified asset, installed
-into the job's own directory; a charly installed on the runner is never run.
+(`GET /repos/opencharly/charly/releases/latest`); every review logs `engine_source=latest` and
+the resolved tag, unless an override is set. The engine binary is always the resolved release's
+digest-verified asset, installed into the job's own directory; a charly installed on the runner is
+never run.
 `vars.CHARLY_VERSION` is an **emergency override** only: set it
 (repo-scoped, **never at org scope**) to the last-good tag when a release breaks validation,
 and the run announces `engine_source=override` with the latest tag beside it. An
@@ -316,10 +317,12 @@ down.
 ## What the review can and cannot do
 
 The model reads the pull request in one call: the description, the full diff, the commits and the
-threads, together with the rules from the umbrella's `main`. It has no tools and no shell. It
-derives what it can from those texts and checks the author's pasted evidence for consistency; it
-cannot re-run a bed, a generator or a linter, and it says so. The deterministic jobs run the lint,
-the Go suite and the configuration check on the head. An author therefore pastes complete evidence.
+threads, together with the rules from the umbrella's `main` and the repository's own `AGENTS.md` from
+its default branch. It has no tools and no shell. It derives what it can from those texts and checks
+the author's pasted evidence for consistency; it cannot re-run a bed, a generator or a linter, and it
+says so. The deterministic jobs run the lint on the head and, where the repository's class plans them,
+the Go suite and the configuration check on the head merged into its base. An author therefore pastes
+complete evidence.
 
 ## The `charly-auto-merge` App (org secrets)
 

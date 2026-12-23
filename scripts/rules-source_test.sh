@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rules-source_test.sh — the rules a pull request is judged by come from one commit of `main`.
+# rules-source_test.sh — the umbrella's rules a pull request is judged by come from one commit.
 #
 # WHAT IT PINS, on the shipped text of each step (extracted from the workflow and run):
 #   1. `Name the commit of the rules` publishes the commit `main` stands at, or the entry's base in the

@@ -14,8 +14,9 @@
 #     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
 #     is the gate's `PASS` for its head, its description and the rules it was given. Rules that have
-#     changed when this job starts, or that cannot be read, certify nothing, so nothing merges; the
-#     review runs again. Outside the umbrella a rule that changes after that moment is missed.
+#     changed when this job starts, or that cannot be read, certify nothing, so nothing merges until the
+#     author has run the review again. Outside the umbrella a rule that changes after that moment is
+#     missed.
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
 #     to the merge gate as a SUCCESS, and it fails unless `static` succeeded and so did `review`
@@ -94,7 +95,7 @@ on:
       ai_review_base_url:
         type: string
         required: false
-    # The ONE secret this workflow reads, declared so a caller passes it by NAME rather than
+    # Every secret this workflow reads, declared so a caller passes each by NAME rather than
     # handing over every secret it holds (`secrets: inherit`, opencharly/.github#340).
     secrets:
       AI_REVIEW_API_KEY:
@@ -180,8 +181,9 @@ jobs:
           # A manual dispatch runs on the default branch, so it names the head; a pull request
           # and a merge group check the event's own commit.
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
-      # The commit whose rules judge this run: the umbrella's `main`, never the pull request's. In the
-      # umbrella's own merge queue it is the entry's base, which holds the entries that merge before it.
+      # The commit of the rules for `contract`, `review` and `arm`: the umbrella's `main`, never the pull
+      # request's. In the umbrella's own merge queue it is the entry's base, which holds the entries that
+      # merge before it.
       - name: Name the commit of the rules
         id: rules
         env:
@@ -351,7 +353,7 @@ jobs:
             echo
             jq -r '.findings | to_entries[] | "\(.key + 1). **\(.value.id) — \(.value.what)**"' "$c"
             echo
-            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`main\` (${RULES_SHA}); the author runs the same command for the same list."
+            echo "Decided by \`node scripts/gh/cli.ts pr-check $(jq -r .item "$c")\` from the umbrella at \`${RULES_SHA}\`; the author runs the same command for the same list."
           } > "$RUNNER_TEMP/contract-block.md"
           node "$HOP_CLI" comment BLOCK "${GITHUB_REPOSITORY}#${PR_NUMBER}" --to "$AUTHOR" --head "$(jq -r .head "$c")" \
             --body-file "$RUNNER_TEMP/contract-block.md" --agent pr-validator --harness "node scripts/gh/cli.ts pr-check" \
@@ -1051,9 +1053,9 @@ jobs:
           echo "author=$slug"
           echo "slug=$slug" >> "$GITHUB_OUTPUT"
 
-      # THE RULES the model judges by, and the prompt that says how, all from the one commit. The engine
-      # has no prompt of its own and refuses to run without one; an empty prompt fails here first, where
-      # the cause is named.
+      # THE RULES the model judges by, and the prompt that says how: from the one commit, and the target
+      # repository's `AGENTS.md` from its default branch. The engine has no prompt of its own and refuses
+      # to run without one; an empty prompt fails here first, where the cause is named.
       - name: Give the engine the rules
         id: rules
         env:
@@ -1992,7 +1994,7 @@ jobs:
               echo "| provider / model / base_url | \`${AI_REVIEW_PROVIDER:-<unset>}\` / \`${AI_REVIEW_MODEL:-<unset>}\` / \`${AI_REVIEW_BASE_URL:-<unset>}\` |"
               echo "| attempt-cap var | \`${ATTEMPT_TIMEOUT:-<unset>}\` |"
               echo
-              echo "**Evidence:** the artifact named \`validator-evidence\` holds the FULL review log and the verdict files; the PR comment carries the class and the last 25 log lines."
+              echo "**Evidence:** the artifact named \`validator-evidence\` holds the FULL review log and the verdict files; the comment on the pull request names the class."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -2083,7 +2085,7 @@ jobs:
     env:
       HOP_CLI: ${{ github.workspace }}/design-src/scripts/gh/cli.ts
     steps:
-      # Named here and not by `plan`, whose commit is minutes old when this job starts.
+      # Named here and not by `plan`: outside the umbrella, its commit is minutes old when this job starts.
       - name: Name the commit of the rules
         id: rules
         env:
@@ -2218,7 +2220,7 @@ jobs:
   # ===========================================================================
   arm:
     name: arm
-    # Enables native auto-merge (contents + pull-requests) and updates its status comment.
+    # Enables native auto-merge (contents + pull-requests) and reports a head it did not arm.
     permissions:
       contents: write
       pull-requests: write
@@ -2584,7 +2586,7 @@ jobs:
       # `continue-on-error` on the two steps above keeps this job's check run GREEN even when it
       # did not arm — which is the point (a failing non-required check run poisons mergeability
       # forever), but it also means the check run can no longer be the alarm. This comment is.
-      # It updates ONE marker comment instead of appending a new one per attempt, so a retried
+      # It posts ONE comment for a head, found again by its marker, so a retried
       # job does not spam the PR, and it names the class and the remedy the annotations carry.
       - name: Set up Node (the report is written by the umbrella's HOP tools)
         if: always() && (steps.head-checks.outcome == 'failure' || steps.arm-token.outcome == 'failure' || steps.enable.outcome == 'failure')

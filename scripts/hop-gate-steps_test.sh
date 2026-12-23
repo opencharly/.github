@@ -127,7 +127,7 @@ import sys
 t = open(sys.argv[1], encoding="utf-8").read()
 assert t.startswith(f"## BLOCK\n\nFrom: pr-validator\nTo: hop-footer\nHead: {sys.argv[2]}\n\n"), t[:200]
 assert "1. **L1 — one**\n2. **C3 — two**" in t, t
-assert "from the umbrella at `main` (abc)" in t, t
+assert "from the umbrella at `abc`" in t, t
 assert "Model:" not in t, "an automation signs with no Model:"
 assert t.rstrip().endswith("Harness: node scripts/gh/cli.ts pr-check\nSession: 1\nConfidence: analysed on a live system"), t[-200:]
 PY

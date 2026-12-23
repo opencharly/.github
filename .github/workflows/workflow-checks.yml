@@ -155,7 +155,7 @@ jobs:
         run: bash scripts/merge-group-resolve_test.sh
       - name: every class plans its checks, and an unknown repository fails
         run: bash scripts/ci-plan_test.sh
-      # THE RULES COME FROM ONE COMMIT OF THE UMBRELLA'S `main`: the coverage extracts the steps that
+      # THE UMBRELLA'S RULES COME FROM ONE COMMIT: the coverage extracts the steps that
       # name it, fetch its tools and hand the engine its rules, and runs THAT text over a local
       # repository whose `main` has moved on.
       - name: Run the rules-source test (offline, extracted step text)
