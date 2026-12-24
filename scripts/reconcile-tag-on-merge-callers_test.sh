@@ -70,15 +70,17 @@ check $'alpha\nbeta\ngamma' "$(printf '%s' "$IN" | select_repos " , ")"       "a
 CANON_REF="$(cat "$HERE/../.github/workflows/tag-on-merge-dispatcher.yml")"
 REF_SHA="1111111111111111111111111111111111111111"
 OLD_REF_SHA="2222222222222222222222222222222222222222"
-REF_OTHER="$(printf '%s\n' "$CANON_REF" | sed 's#tag-on-merge\.yml@main#tag-on-merge.yml@v1#')"
+pinned() { printf '%s\n' "$CANON_REF" | sed "s#tag-on-merge\.yml@main#tag-on-merge.yml@$1#"; } # a caller at this ref
+REF_OTHER="$(pinned v1)"
 REPOS=(r-main r-current r-stale r-other r-absent)
-CONTENTS=("$CANON_REF" "$(render_canonical "$CANON_REF" "$REF_SHA")" "$(render_canonical "$CANON_REF" "$OLD_REF_SHA")" "$REF_OTHER" "")
+CONTENTS=("$CANON_REF" "$(pinned "$REF_SHA")" "$(pinned "$OLD_REF_SHA")" "$REF_OTHER" "")
 check main        "$(ref_row r-main "$CANON_REF" "$REF_SHA" | cut -f1)"        "ref_row: @main -> main"
-check sha-current "$(ref_row r-current "$(render_canonical "$CANON_REF" "$REF_SHA")" "$REF_SHA" | cut -f1)" "ref_row: current-SHA pin -> sha-current"
-check sha-stale   "$(ref_row r-stale "$(render_canonical "$CANON_REF" "$OLD_REF_SHA")" "$REF_SHA" | cut -f1)" "ref_row: old-SHA pin -> sha-stale"
+check sha-current "$(ref_row r-current "$(pinned "$REF_SHA")" "$REF_SHA" | cut -f1)" "ref_row: current-SHA pin -> sha-current"
+check sha-stale   "$(ref_row r-stale "$(pinned "$OLD_REF_SHA")" "$REF_SHA" | cut -f1)" "ref_row: old-SHA pin -> sha-stale"
+check sha-stale   "$(ref_row r-current "$(pinned "$REF_SHA")" "" | cut -f1)"     "ref_row: an unreadable current commit -> never sha-current"
 check other       "$(ref_row r-other "$REF_OTHER" "$REF_SHA" | cut -f1)"       "ref_row: branch ref -> other"
 check absent      "$(ref_row r-absent "" "$REF_SHA" | cut -f1)"                 "ref_row: no caller -> absent"
-check "[ref-sha-stale] r-stale" "$(ref_row r-stale "$(render_canonical "$CANON_REF" "$OLD_REF_SHA")" "$REF_SHA" | cut -f2)" "ref_row: stale lists its repo"
+check "[ref-sha-stale] r-stale" "$(ref_row r-stale "$(pinned "$OLD_REF_SHA")" "$REF_SHA" | cut -f2)" "ref_row: stale lists its repo"
 check "[ref-other]     r-other (ref: v1)" "$(ref_row r-other "$REF_OTHER" "$REF_SHA" | cut -f2)" "ref_row: other lists its repo and ref"
 check ""          "$(ref_row r-main "$CANON_REF" "$REF_SHA" | cut -f2)"          "ref_row: main has no list line"
 check 5 "${#REPOS[@]}" "ref fixture: five repo names"

@@ -27,10 +27,10 @@ set -euo pipefail
 #
 # THE PER-FORK FILES. The ONLY per-fork file is the canonical tag-on-merge caller
 # (`.github/workflows/tag-on-merge.yml`), because GitHub has no org-level post-merge
-# mechanism; it is installed and reconciled by reconcile-tag-on-merge-callers.yml
-# (SCOPE=forks). A leftover per-fork `pr-validator.yml` is a DUPLICATE PRODUCER, and this
-# script REFUSES to apply until retire-per-repo-dispatchers.yml (SCOPE=forks) removed it.
-# Nothing else is copied into a fork.
+# mechanism; it lands by pull request, and reconcile-tag-on-merge-callers.yml (SCOPE=forks)
+# reports a missing or drifted copy. A leftover per-fork `pr-validator.yml` is a DUPLICATE
+# PRODUCER, and this script REFUSES to apply until retire-per-repo-dispatchers.yml
+# (SCOPE=forks) removed it. Nothing else is copied into a fork.
 #
 # THE SETTINGS THAT CANNOT MOVE TO THE ORG are per-repository settings with no
 # org-level default (the org endpoint exposes none of them). repo_settings() is their
