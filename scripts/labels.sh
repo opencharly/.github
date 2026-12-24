@@ -76,7 +76,8 @@ validate_spec() {
     | .[] | "\(.[0].value) (axes: \((map(.axis) | unique | join(", "))))"
   ' "$SPEC")"
   [[ -z "$collision" ]] || die "cross-axis value collision: $collision"
-  # A label's test is its shared test, where it names one, with the label's own facts. An axis
+  # A label's test is its shared test, where it names one, with the label's own text: a full
+  # test under `remedy`, whose cases come first, and the label's own facts under every other. An axis
   # that lists shared_tests has a label name one of them, so a label never stands with its facts
   # alone. Under a shared test that says <ID>, the label's test is that id.
   bad="$(jq -r '(.labels[] | {name, test}), (.shared_tests // {} | to_entries[] | {name: "shared_tests.\(.key)", test: .value})
@@ -99,7 +100,7 @@ validate_spec() {
     | select((.shared_test == "target" and (.test | test("^The (distro|container engine|VM backend|substrate) \($v) \\(spec/schema/[a-z_]+\\.cue [#_A-Za-z]+\\)\\. Dedicated repositories: [a-z0-9, -]+\\.\\z") | not))
         or (.shared_test == "area" and (.test | test("^((Repositories|Sections|Way-of-working surfaces): ([^.]|\\.(?!\\s|\\z))+\\.( |\\z))+\\z") | not))) | .name' "$SPEC")"
   [[ -z "$bad" ]] || die "a hive's test holds more or other than its own facts: $bad"
-  bad="$(jq -r '[.labels[] | select(.shared_test | not) | (.name | split(":")[1] | split("-")[-1]) as $v
+  bad="$(jq -r '[.labels[] | select(.shared_test | IN(null, "remedy")) | (.name | split(":")[1] | split("-")[-1]) as $v
       | {name, text: (.test | split($v) | join("<ID>"))}]
     | group_by(.text)[] | select(length > 2) | map(.name) | join(", ")' "$SPEC")"
   [[ -z "$bad" ]] || die "one test written out per label (state it once in shared_tests): $bad"

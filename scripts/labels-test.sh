@@ -519,6 +519,10 @@ del(.shared_tests.rule)|label without a shared test of its axis: rule:c0 names r
 (.labels[] @ select(.name == "hive:arch")).test @= sub("arch"; "fedora")|a hive's test holds more or other than its own facts: hive:arch
 (.labels[] @ select(.name == "hive:arch")).test += " Set it when the remedy changes arch."|a hive's test holds more or other than its own facts: hive:arch
 (.labels[] @ select(.name @ test("^type:(fix@feat@docs)$"))) @= (.test = "For \(.name @ split(":")[1]).")|one test written out per label (state it once in shared_tests): type:fix, type:feat, type:docs
+(.labels[] @ select(.name @ test("^origin:(regression@block@person)$"))) @= (.test = "For \(.name @ split(":")[1]).")|one test written out per label (state it once in shared_tests): origin:regression, origin:block, origin:person
+(.labels[] @ select(.name == "category:runtime")) @= del(.shared_test)|label without a shared test of its axis: category:runtime names none
+(.labels[] @ select(.name == "type:fix")) @= del(.shared_test)|label without a shared test of its axis: type:fix names none
+(.labels[] @ select(.name == "basis:debt")) @= del(.shared_test)|label without a shared test of its axis: basis:debt names none
 (.labels[] @ select(.name @ test("^requires:gpu-"))) @= (.test = "A host with \(.name @ split("-")[-1]).")|one test written out per label (state it once in shared_tests): requires:gpu-nvidia, requires:gpu-amd, requires:gpu-intel
 (.labels[] @ select(.name == "hive:ai")).test += " Set it when the subject is a GPU."|a hive's test holds more or other than its own facts: hive:ai
 .shared_tests.area as $t @ (.labels[] @ select(.name == "hive:charly")).test += " " + $t|a hive's test holds more or other than its own facts: hive:charly
