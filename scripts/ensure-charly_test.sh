@@ -34,7 +34,8 @@
 #   (k) an engine that fails its self-test is INFRA, never a warning;
 #   (l) an unresolvable latest release names its cause;
 #   (m) NEGATIVE CONTROL: the step with a digest check skipped on an empty digest runs
-#       an unverified engine, so (i) can fire.
+#       an unverified engine, so (i) can fire;
+#   (n) the self-test runs in an empty directory, not on what an earlier job left.
 #
 # Offline: a stubbed curl serves fixture bytes; a stubbed installed charly records
 # every execution; tar/gzip are real. The release cache is per fixture, never $HOME's.
@@ -68,6 +69,8 @@ grep -q 'D="\$RUNNER_TEMP/charly-' "$STATE/step-run.sh" \
 # the engine it installed, so the fixture must execute. `true` passes it, `false` fails it.
 cp "$(type -P true)" "$STATE/bin-elf"
 cp "$(type -P false)" "$STATE/bin-false"
+# As the engine, bash runs the file `review` of its working directory, so it shows what lies there.
+cp "$(type -P bash)" "$STATE/bin-reads-cwd"
 : > "$STATE/plugin-review"; : > "$STATE/plugin-review.providers"
 tar -czf "$STATE/plugins-ok.tar.gz" -C "$STATE" plugin-review plugin-review.providers
 tar -czf "$STATE/plugins-incomplete.tar.gz" -C "$STATE" plugin-review.providers
@@ -75,6 +78,7 @@ tar -czf "$STATE/plugins-incomplete.tar.gz" -C "$STATE" plugin-review.providers
 sha() { printf 'sha256:%s' "$(sha256sum "$1" | cut -d' ' -f1)"; }
 printf '%s' "$(sha "$STATE/bin-elf")" > "$STATE/digest-bin-ok"
 printf '%s' "$(sha "$STATE/bin-false")" > "$STATE/digest-bin-false"
+printf '%s' "$(sha "$STATE/bin-reads-cwd")" > "$STATE/digest-bin-reads-cwd"
 printf '%s' "$(sha "$STATE/plugins-ok.tar.gz")" > "$STATE/digest-plg-ok"
 printf '%s' "$(sha "$STATE/plugins-incomplete.tar.gz")" > "$STATE/digest-plg-incomplete"
 printf '%s' "$(sha "$STATE/plugins-ok.tar.gz")" > "$STATE/digest-plg-absent"
@@ -90,7 +94,7 @@ done
 printf '%s\n' "$url" >> "$CURL_LOG"
 case "$url" in
   */charly-linux-amd64)
-    if [[ "${BIN_MODE:-ok}" == "false" ]]; then cp "$FIXTURES/bin-false" "$out"; else cp "$FIXTURES/bin-elf" "$out"; fi
+    case "${BIN_MODE:-ok}" in ok) cp "$FIXTURES/bin-elf" "$out" ;; *) cp "$FIXTURES/bin-$BIN_MODE" "$out" ;; esac
     printf '200' ;;
   */charly-plugins-linux-amd64.tar.gz)
     if [[ "${PLG_MODE:-ok}" == "absent" ]]; then printf '404'; : > "$out"
@@ -314,5 +318,18 @@ TAGS_MODE=nodigest run_step failopen "$STATE/failopen.sh" ok no
 [[ -e "$STATE/run-failopen/runner-temp/charly-v2026.313.0209/bin/charly" ]] \
   || { echo "FAIL: the fail-open control did not install an engine — (i) cannot prove it fires" >&2; exit 1; }
 echo "ok  (m) negative control -> the empty-digest skip installs an unverified engine, so (i) can fire"
+
+# ---- (n) the self-test reads no project ------------------------------------------
+# The workspace of a runner holds what an earlier job left there, and the engine loads a project it
+# stands in. The runner empties its temp directory between jobs, but goes on when a file there
+# cannot be deleted.
+mkdir -p "$STATE/run-leftover/runner-temp/self-test"
+printf 'touch "%s/leftover-read"\n' "$STATE" \
+  | tee "$STATE/run-leftover/review" > "$STATE/run-leftover/runner-temp/self-test/review"
+BIN_MODE=reads-cwd run_step leftover "$STATE/step-run.sh" ok no
+[[ ! -e "$STATE/leftover-read" ]] \
+  || { echo "FAIL: the self-test read what an earlier job left behind" >&2; exit 1; }
+assert_has "$STATE/run-leftover/runner-temp/self-test.log" "review: No such file or directory"
+echo "ok  (n) the self-test runs in an empty directory, never on what an earlier job left behind"
 
 echo "ensure-charly self-test: OK (the engine is the release's digest-verified binary and bundle, never the runner's charly; a missing digest, an absent or incomplete bundle and a failing self-test are INFRA)"
