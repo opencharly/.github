@@ -53,8 +53,9 @@ Canonical files:
   shard is one job with its own App token, run one at a time, so a sync never outlives its
   token's hour or exhausts the installation's quota) and report missing-required, doubled-single-valued, forbidden and
   unknown labels
-  daily (report-only until the backfill). The canonical label tests live in the
-  umbrella's `/charly-internals:issues` (`references/labels.md`).
+  daily (report-only until the backfill). Each label's test is in
+  `labels/taxonomy.json`, a test that several labels share stated once in `shared_tests`; the
+  umbrella's `/charly-internals:issues` says how to apply them.
 - `scripts/org-ruleset.sh` — the SINGLE owner of the TWO org rulesets built by ONE
   payload builder (A: active non-fork `main`-default repos; B: the active FORKS on
   `~DEFAULT_BRANCH`, reusing the SAME required workflow so NO per-fork validator

@@ -432,8 +432,8 @@ if [[ $RC -eq 0 ]] || ! grep -q 'label on an axis taxonomy.json does not declare
 fi
 # A fourth axis is a taxonomy edit only: render emits its dropdown and names it in the intro.
 jq '.axes += [{"name":"scope","required":true,"single":true,"form_description":"The scope; exactly one."}]
-    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"x"},
-                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"y"}]
+    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"The first scope."},
+                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"The second scope."}]
     | .issue_form.scope_values = ["scope:x","scope:y"]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
 capture render --out "$STATE/issue4.yml"
 [[ $RC -eq 0 ]] || fail "render must accept a fourth declared axis: $OUT"
@@ -486,6 +486,64 @@ capture explain opencharly/totally-new-repo#10
 grep -q 'category: runtime' <<<"$OUT" || fail "the repo name must not change the category"
 grep -q 'type:     decision' <<<"$OUT" || fail "the repo name must not change the type"
 echo "ok   genericity: the same body in an arbitrary repo gets the same category"
+
+# 13b. a shared test is stated once, named by a label that exists, and never written out per label.
+cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-tests"
+capture validate
+[[ $RC -eq 0 ]] || fail "the shipped taxonomy must pass: $OUT"
+while IFS='|' read -r edit want; do
+  jq "${edit//@/|}" "$STATE/taxonomy.before-tests" > "$STATE/repo/labels/taxonomy.json"
+  capture validate
+  [[ $RC -eq 1 ]] || fail "validate must refuse '$want' (rc=$RC): $OUT"
+  grep -qF "FAIL — $want" <<<"$OUT" || fail "the refusal must say '$want': $OUT"
+done <<'EDITS'
+(.labels[] @ select(.name == "type:fix")).test = " "|no test text: type:fix
+(.labels[] @ select(.name == "type:fix")) @= del(.test)|no test text: type:fix
+(.labels[] @ select(.name == "type:fix")).test = 1|no test text: type:fix
+.shared_tests.rule = " "|no test text: shared_tests.rule
+.shared_tests.rule = {"a": 1}|no test text: shared_tests.rule
+(.labels[] @ select(.name == "hive:arch")).shared_test = "gone"|label without a shared test of its axis: hive:arch names gone
+(.labels[] @ select(.name == "requires:kvm")).shared_test = "gone"|label without a shared test of its axis: requires:kvm names gone
+del(.shared_tests.rule)|label without a shared test of its axis: rule:c0 names rule
+(.labels[] @ select(.name == "hive:fedora")) @= del(.shared_test)|label without a shared test of its axis: hive:fedora names none
+(.labels[] @ select(.name == "hive:ai")) @= (.sharedtest = .shared_test @ del(.shared_test))|label without a shared test of its axis: hive:ai names none
+(.labels[] @ select(.name == "rule:c3")).shared_test = "design"|label without a shared test of its axis: rule:c3 names design
+(.labels[] @ select(.name == "design:d-val")) @= del(.shared_test)|label without a shared test of its axis: design:d-val names none
+.shared_tests.spare = "x"|shared test no label uses: spare
+(.labels[] @ select(.name == "rule:c0")).test = "C1"|a label's test is its id exactly where its shared test says <ID>: rule:c0: C1
+(.labels[] @ select(.name == "requires:distro-arch")).test = "rhel"|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: rhel
+(.labels[] @ select(.name == "requires:distro-arch")) @= del(.shared_test)|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: arch
+.shared_tests.design as $t @ (.labels[] @ select(.name == "design:d-val")).test = $t|a label's test is its id exactly where its shared test says <ID>: design:d-val: Set for the requirement area
+(.labels[] @ select(.name == "hive:fedora")).shared_test = "area"|a hive's test holds more or other than its own facts: hive:fedora
+(.labels[] @ select(.name == "hive:ai")).shared_test = "target"|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:arch")).test @= sub("arch"; "fedora")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test += " Set it when the remedy changes arch."|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name @ test("^type:(fix@feat@docs)$"))) @= (.test = "For \(.name @ split(":")[1]).")|one test written out per label (state it once in shared_tests): type:fix, type:feat, type:docs
+(.labels[] @ select(.name @ test("^requires:gpu-"))) @= (.test = "A host with \(.name @ split("-")[-1]).")|one test written out per label (state it once in shared_tests): requires:gpu-nvidia, requires:gpu-amd, requires:gpu-intel
+(.labels[] @ select(.name == "hive:ai")).test += " Set it when the subject is a GPU."|a hive's test holds more or other than its own facts: hive:ai
+.shared_tests.area as $t @ (.labels[] @ select(.name == "hive:charly")).test += " " + $t|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:ai")).test @= "Exactly one. " + .|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:charly")).test @= sub("^Repositories"; "Things")|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:charly")).test @= sub("Way-of-working"; "Some")|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:arch")).test @= "Set it when: " + .|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test @= sub("#Distros"; "#Distros; set it when arch breaks")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test @= sub("The distro"; "The issue is about the distro")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test += "\n"|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:ai")).test += "\n"|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:ai")).test += "\nSet it when the subject is a GPU."|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "requires:kvm")).shared_test = "area"|a hive's test holds more or other than its own facts: requires:kvm
+(.labels[] @ select(.name == "requires:kvm")).shared_test = false|label without a shared test of its axis: requires:kvm names none
+(.labels[] @ select(.name == "requires:kvm")).shared_test = ""|label without a shared test of its axis: requires:kvm names 
+(.axes[] @ select(.name == "hive")).shared_tests += ["gone"]|shared test no label uses: gone
+(.labels[] @ select(.name == "rule:c0")).test = "c0"|a label's test is its id exactly where its shared test says <ID>: rule:c0: c0
+(.labels[] @ select(.name == "requires:distro-arch")).test = "ARCH"|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: ARCH
+EDITS
+jq '(.labels[] | select(.name | test("^type:(fix|feat)$"))) |= (.test = "For \(.name | split(":")[1]).")' \
+  "$STATE/taxonomy.before-tests" > "$STATE/repo/labels/taxonomy.json"
+capture validate
+[[ $RC -eq 0 ]] || fail "two labels may carry one text: $OUT"
+cp "$STATE/taxonomy.before-tests" "$STATE/repo/labels/taxonomy.json"
+echo "ok   validate refuses a missing test, a label without the shared test of its axis or with more than its own facts, an unused shared test, and a test written out per label"
 
 # 14a. a bare value on two axes is refused.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-collision"

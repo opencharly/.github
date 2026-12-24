@@ -33,18 +33,28 @@
       "shares_values_with": [
         "requires"
       ],
+      "shared_tests": [
+        "area",
+        "target"
+      ],
       "form_description": "The hives the work belongs to: one area hive, plus any distro, backend or substrate hive it is specific to."
     },
     {
       "name": "rule",
       "required": false,
       "single": false,
+      "shared_tests": [
+        "rule"
+      ],
       "form_description": "Rulebook ids the evidence says are violated, or whose obligation the remedy changes; optional."
     },
     {
       "name": "design",
       "required": false,
       "single": false,
+      "shared_tests": [
+        "design"
+      ],
       "form_description": "DESIGN areas the issue names as its subject; optional."
     },
     {
@@ -54,6 +64,13 @@
       "form_description": "How the issue came to be filed; at most one, set at filing."
     }
   ],
+  "shared_tests": {
+    "area": "Exactly one area hive on an issue whose deciding repository is pinned, none otherwise. Pinned means that a row of ORG.md names the repository, or that it is the umbrella; look the name up, because a repository without a row gets no area hive, whatever its name suggests. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN decides the label again and states it there. The value is the one whose test names that repository, or else its ORG.md section; the label's description never decides. Before either: when the deciding repository is pinned and the subject is a way-of-working surface, as the hive:charly test lists them, the value is hive:charly. The subject is, at filing, what the issue reports as wrong; from the PLAN on, the remedy's primary deliverable.",
+    "target": "Any number of target hives per issue, on pinned and unpinned repositories alike. A target is one word of a kind: a distro, a container engine, a VM backend or a substrate. Decide each target by itself.\n1. Dedicated repository: the deciding repository is in the target's list of dedicated repositories. It is one repository: at filing the issue's own; from the PLAN on, instead of it, the one where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's). The list is complete: a name that suggests a target is not enough. Set it whatever the remedy changes; nothing below removes it. A repository may be dedicated to several targets.\n2. At filing, otherwise: set it when the evidence shows the failure on this target and the same steps passing on another target of its kind, or when the issue reports that a skill or document is wrong or silent about this target and not about the others. A repository named as also affected is not such evidence, and neither is a remedy the issue suggests.\n3. From the PLAN on, otherwise: whoever posts the PLAN decides again from the remedy alone and removes a value the remedy does not give. Set it when the remedy changes something that is the target's own:\n- code, a package, a manifest entry or a step that only this target uses, or that changes behaviour only under it, wherever it sits;\n- a step that configures, drives, starts or asserts the target itself, not one that only runs something on it;\n- a statement in a skill or document that holds for this target and not for every target of its kind: how it works, what it needs, or what a package is called or where it comes from on it. One table row or sentence is enough, and it does not matter what the section around it is about.\nThese set none: a target the work only runs on (a bed, box, candy or VM built for it), a pin, an import, a mention that states no such fact (naming the host of a measurement is one), a setting that only shares the target's word and does not drive the target, and a change made the same way across the org, such as a schema migration or a pin wave.\nSeveral targets of one kind: name each one the remedy treats differently from the rest. When it gives the same thing to two or more targets and leaves out no target the changed file serves, it names none of them.\nA target hive says what the work is about; a requires: value says what host its proof needs, and a condition that is no target's word belongs there.",
+    "rule": "Set for the rule <ID> of today's AGENTS.md; an id it does not define is never set and is not translated into another. A section without an id of its own is cited by the first id in the parentheses after its name, and by that one only.\nAt filing: set when the issue names <ID>, or a section that <ID> stands for, as violated, whatever its basis label, or when it is filed from a validator finding that cites <ID>. An id that stands under the issue's heading for the cited rule or decision, which older issue forms have, is named as violated; an id only listed among inputs, versions or references is not. A skill cited without the id sets none. It makes no difference what kind of text or code breaks the rule.\nFrom the PLAN on: keep the filing-time value, and also set it when the remedy changes what <ID> obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. For this addition only, a remedy that corrects outdated text, a link or a typo, the data a control reads, or the validator output form that every check shares does not count.",
+    "design": "Set for the requirement area <ID> of DESIGN.md.\nAt filing: set when the issue names a requirement of the area (<ID>-<n>, or the bare <ID>) as something the present state does not meet: it breaks the requirement, does not enforce it, or still has to follow it. An id that stands under the issue's heading for the cited rule or decision, which older issue forms have, is named so. An id that only says where the problem was seen ('seen while testing <ID>-<n>'), is only listed among inputs, versions or references, or is named beside a gap in DESIGN itself, sets none. Do not search DESIGN for requirements the issue does not name.\nFrom the PLAN on: whoever posts the PLAN keeps the filing-time value and also sets it for every row of the area that the PLAN's DESIGN conformance map quotes.",
+    "host_distro": "The fresh proof must run on a host whose distro id is <ID> (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+  },
   "labels": [
     {
       "name": "category:runtime",
@@ -305,805 +322,920 @@
       "axis": "requires",
       "color": "0B5D1E",
       "description": "Needs a AlmaLinux host (host distro almalinux) to test.",
-      "test": "The fresh proof must run on a host whose distro id is almalinux (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "almalinux"
     },
     {
       "name": "requires:distro-arch",
       "axis": "requires",
       "color": "1793D1",
       "description": "Needs a Arch host (host distro arch) to test.",
-      "test": "The fresh proof must run on a host whose distro id is arch (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "arch"
     },
     {
       "name": "requires:distro-archarm",
       "axis": "requires",
       "color": "1E6F9F",
       "description": "Needs a Arch ARM host (host distro archarm) to test.",
-      "test": "The fresh proof must run on a host whose distro id is archarm (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "archarm"
     },
     {
       "name": "requires:distro-cachyos",
       "axis": "requires",
       "color": "7CB518",
       "description": "Needs a CachyOS host (host distro cachyos) to test.",
-      "test": "The fresh proof must run on a host whose distro id is cachyos (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "cachyos"
     },
     {
       "name": "requires:distro-centos",
       "axis": "requires",
       "color": "93278F",
       "description": "Needs a CentOS host (host distro centos) to test.",
-      "test": "The fresh proof must run on a host whose distro id is centos (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "centos"
     },
     {
       "name": "requires:distro-debian",
       "axis": "requires",
       "color": "A80030",
       "description": "Needs a Debian host (host distro debian) to test.",
-      "test": "The fresh proof must run on a host whose distro id is debian (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "debian"
     },
     {
       "name": "requires:distro-endeavouros",
       "axis": "requires",
       "color": "6F42C1",
       "description": "Needs a EndeavourOS host (host distro endeavouros) to test.",
-      "test": "The fresh proof must run on a host whose distro id is endeavouros (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "endeavouros"
     },
     {
       "name": "requires:distro-fedora",
       "axis": "requires",
       "color": "294172",
       "description": "Needs a Fedora host (host distro fedora) to test.",
-      "test": "The fresh proof must run on a host whose distro id is fedora (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "fedora"
     },
     {
       "name": "requires:distro-manjaro",
       "axis": "requires",
       "color": "35BF5C",
       "description": "Needs a Manjaro host (host distro manjaro) to test.",
-      "test": "The fresh proof must run on a host whose distro id is manjaro (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "manjaro"
     },
     {
       "name": "requires:distro-omarchy",
       "axis": "requires",
       "color": "4B5563",
       "description": "Needs a Omarchy host (host distro omarchy) to test.",
-      "test": "The fresh proof must run on a host whose distro id is omarchy (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "omarchy"
     },
     {
       "name": "requires:distro-rhel",
       "axis": "requires",
       "color": "CC0000",
       "description": "Needs a RHEL host (host distro rhel) to test.",
-      "test": "The fresh proof must run on a host whose distro id is rhel (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "rhel"
     },
     {
       "name": "requires:distro-rocky",
       "axis": "requires",
       "color": "10B981",
       "description": "Needs a Rocky Linux host (host distro rocky) to test.",
-      "test": "The fresh proof must run on a host whose distro id is rocky (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "rocky"
     },
     {
       "name": "requires:distro-ubuntu",
       "axis": "requires",
       "color": "E95420",
       "description": "Needs a Ubuntu host (host distro ubuntu) to test.",
-      "test": "The fresh proof must run on a host whose distro id is ubuntu (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+      "shared_test": "host_distro",
+      "test": "ubuntu"
     },
     {
       "name": "hive:charly",
       "axis": "hive",
       "color": "111827",
       "description": "All charly work: the engine, contracts, CLI, authoring, docs, and the way of working.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Repositories: the umbrella, .github, action-review, plugin-review. Sections: Core and contract; Candy layers: The charly toolchain itself; Candy layers: Docs and remote execution; Plugins: Boxes, candies and authoring; Plugins: Core plumbing; Pods: charly and its own tooling. When the deciding repository is pinned and the subject is a way-of-working surface (at filing: what the issue reports as wrong; from the PLAN on: the remedy's primary deliverable) (an AGENTS.md, the umbrella's .agents/, HOP.md/HOP.cue, DGM.md, HIVE.md, GUIDANCE.md, SOUL.md, TEACHING.md, ORG.md, scripts/gh, the hooks, the harness configuration, the label taxonomy, the review gate), the area hive is hive:charly."
+      "shared_test": "area",
+      "test": "Repositories: the umbrella, .github, action-review, plugin-review. Sections: Core and contract; Candy layers: The charly toolchain itself; Candy layers: Docs and remote execution; Plugins: Boxes, candies and authoring; Plugins: Core plumbing; Pods: charly and its own tooling. Way-of-working surfaces: an AGENTS.md, the umbrella's .agents/, HOP.md/HOP.cue, DGM.md, HIVE.md, GUIDANCE.md, SOUL.md, TEACHING.md, ORG.md, scripts/gh, the hooks, the harness configuration, the label taxonomy, the review gate."
     },
     {
       "name": "hive:verify",
       "axis": "hive",
       "color": "8B5CF6",
       "description": "The generic verification toolkit: probe and control verbs, fixtures, bed bases.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Plugins: Check and control verbs; Plugins: Examples and fixtures; Candy layers: Check and fixture layers; Pods: Check-bed fixtures and composition bases."
+      "shared_test": "area",
+      "test": "Sections: Plugins: Check and control verbs; Plugins: Examples and fixtures; Candy layers: Check and fixture layers; Pods: Check-bed fixtures and composition bases."
     },
     {
       "name": "hive:platform",
       "axis": "hive",
       "color": "FBCA04",
       "description": "OS images, bootstrapping, toolchains and native packages.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Distro image families; Package repositories; Candy layers: OS bases, bootstrapping and packaging; Candy layers: Language runtimes and build toolchains."
+      "shared_test": "area",
+      "test": "Sections: Distro image families; Package repositories; Candy layers: OS bases, bootstrapping and packaging; Candy layers: Language runtimes and build toolchains."
     },
     {
       "name": "hive:deploy",
       "axis": "hive",
       "color": "0369A1",
       "description": "Deploy targets, kinds, VMs, Kubernetes and clouds: where things run.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Plugins: Deploy targets, kinds and substrates; Candy layers: Kubernetes; Virtual machines; cloud- repositories."
+      "shared_test": "area",
+      "test": "Sections: Plugins: Deploy targets, kinds and substrates; Candy layers: Kubernetes; Virtual machines; cloud- repositories."
     },
     {
       "name": "hive:services",
       "axis": "hive",
       "color": "0F766E",
       "description": "Infrastructure that runs: host services, data stores, secrets, connectivity.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Plugins: Host and service primitives; Plugins: Deployed-service management CLIs; Candy layers: Security, secrets and connectivity; Candy layers: Data and vector storage; Pods: Data and infrastructure services."
+      "shared_test": "area",
+      "test": "Sections: Plugins: Host and service primitives; Plugins: Deployed-service management CLIs; Candy layers: Security, secrets and connectivity; Candy layers: Data and vector storage; Pods: Data and infrastructure services."
     },
     {
       "name": "hive:desktop",
       "axis": "hive",
       "color": "EC4899",
       "description": "Desktops, compositors, streaming, browsers and terminals for people.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Candy layers: Desktops and terminals; Candy layers: Desktop fixings; Pods: Desktops and compositors; Pods: Desktop fixings; Pods: Browsers and UI automation; and charly-streamer, gst-wayland-display, pixelflux."
+      "shared_test": "area",
+      "test": "Sections: Candy layers: Desktops and terminals; Candy layers: Desktop fixings; Pods: Desktops and compositors; Pods: Desktop fixings; Pods: Browsers and UI automation; and charly-streamer, gst-wayland-display, pixelflux."
     },
     {
       "name": "hive:ai",
       "axis": "hive",
       "color": "16A34A",
       "description": "GPU and ML runtimes, model services, AI agents and their automation.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Candy layers: GPU and ML runtimes; Candy layers: AI agents and assistant CLIs; Pods: AI and ML services; Plugins: Agents, terminals and automation (except plugin-review); and openclaw, openclaw-enterprise, openclaw-plugin, crabhelm, lobster, Qwen3-TTS."
+      "shared_test": "area",
+      "test": "Sections: Candy layers: GPU and ML runtimes; Candy layers: AI agents and assistant CLIs; Pods: AI and ML services; Plugins: Agents, terminals and automation (except plugin-review); and openclaw, openclaw-enterprise, openclaw-plugin, crabhelm, lobster, Qwen3-TTS."
     },
     {
       "name": "hive:devtools",
       "axis": "hive",
       "color": "6B7280",
       "description": "The developer workstation: dev and ops tooling, productivity CLIs.",
-      "test": "Area hive: exactly one per issue whose deciding repository is pinned, none otherwise. At filing the deciding repository is the issue's own. From the PLAN on it is the repository where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's), and whoever posts the PLAN re-derives this label and states it in the PLAN. The deciding repository's ORG.md section decides, never this description; the umbrella's area hive is hive:charly. The Product and tooling section is mapped row by row: each of its repositories is named in one area test. Sections: Candy layers: Developer and ops tooling; Candy layers: Personal and productivity CLIs; and crabbox, clawsweeper."
+      "shared_test": "area",
+      "test": "Sections: Candy layers: Developer and ops tooling; Candy layers: Personal and productivity CLIs; and crabbox, clawsweeper."
     },
     {
       "name": "hive:fedora",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the fedora distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. Always set on an issue whose deciding repository is dedicated to it (distro-fedora, charly-fedora, pkg-fedora). At filing, also add it when the evidence shows the failure on fedora and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes fedora's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for fedora, or a skill section about it. A change counts as fedora's own when it alters behaviour only under fedora, whichever code path it sits in. A step counts when what it configures, drives or asserts is fedora's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses fedora to run something does not. A bed, box, candy or VM built to run on fedora, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives fedora. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:fedora is about the work; requires:distro-fedora is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro fedora (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: distro-fedora, charly-fedora, pkg-fedora, layer-rpmfusion."
     },
     {
       "name": "hive:rhel",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the rhel distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on rhel and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes rhel's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for rhel, or a skill section about it. A change counts as rhel's own when it alters behaviour only under rhel, whichever code path it sits in. A step counts when what it configures, drives or asserts is rhel's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses rhel to run something does not. A bed, box, candy or VM built to run on rhel, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives rhel. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:rhel is about the work; requires:distro-rhel is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro rhel (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:centos",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the centos distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on centos and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes centos's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for centos, or a skill section about it. A change counts as centos's own when it alters behaviour only under centos, whichever code path it sits in. A step counts when what it configures, drives or asserts is centos's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses centos to run something does not. A bed, box, candy or VM built to run on centos, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives centos. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:centos is about the work; requires:distro-centos is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro centos (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:rocky",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the rocky distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on rocky and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes rocky's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for rocky, or a skill section about it. A change counts as rocky's own when it alters behaviour only under rocky, whichever code path it sits in. A step counts when what it configures, drives or asserts is rocky's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses rocky to run something does not. A bed, box, candy or VM built to run on rocky, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives rocky. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:rocky is about the work; requires:distro-rocky is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro rocky (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:almalinux",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the almalinux distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on almalinux and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes almalinux's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for almalinux, or a skill section about it. A change counts as almalinux's own when it alters behaviour only under almalinux, whichever code path it sits in. A step counts when what it configures, drives or asserts is almalinux's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses almalinux to run something does not. A bed, box, candy or VM built to run on almalinux, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives almalinux. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:almalinux is about the work; requires:distro-almalinux is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro almalinux (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:debian",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the debian distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. Always set on an issue whose deciding repository is dedicated to it (distro-debian, charly-debian, pkg-debian). At filing, also add it when the evidence shows the failure on debian and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes debian's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for debian, or a skill section about it. A change counts as debian's own when it alters behaviour only under debian, whichever code path it sits in. A step counts when what it configures, drives or asserts is debian's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses debian to run something does not. A bed, box, candy or VM built to run on debian, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives debian. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:debian is about the work; requires:distro-debian is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro debian (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: distro-debian, charly-debian, pkg-debian."
     },
     {
       "name": "hive:ubuntu",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the ubuntu distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. Always set on an issue whose deciding repository is dedicated to it (distro-ubuntu, charly-ubuntu). At filing, also add it when the evidence shows the failure on ubuntu and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes ubuntu's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for ubuntu, or a skill section about it. A change counts as ubuntu's own when it alters behaviour only under ubuntu, whichever code path it sits in. A step counts when what it configures, drives or asserts is ubuntu's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses ubuntu to run something does not. A bed, box, candy or VM built to run on ubuntu, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives ubuntu. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:ubuntu is about the work; requires:distro-ubuntu is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro ubuntu (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: distro-ubuntu, charly-ubuntu."
     },
     {
       "name": "hive:arch",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the arch distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. Always set on an issue whose deciding repository is dedicated to it (distro-arch, charly-arch, pkg-arch). At filing, also add it when the evidence shows the failure on arch and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes arch's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for arch, or a skill section about it. A change counts as arch's own when it alters behaviour only under arch, whichever code path it sits in. A step counts when what it configures, drives or asserts is arch's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses arch to run something does not. A bed, box, candy or VM built to run on arch, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives arch. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:arch is about the work; requires:distro-arch is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro arch (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: distro-arch, charly-arch, pkg-arch."
     },
     {
       "name": "hive:archarm",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the archarm distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on archarm and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes archarm's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for archarm, or a skill section about it. A change counts as archarm's own when it alters behaviour only under archarm, whichever code path it sits in. A step counts when what it configures, drives or asserts is archarm's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses archarm to run something does not. A bed, box, candy or VM built to run on archarm, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives archarm. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:archarm is about the work; requires:distro-archarm is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro archarm (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:manjaro",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the manjaro distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on manjaro and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes manjaro's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for manjaro, or a skill section about it. A change counts as manjaro's own when it alters behaviour only under manjaro, whichever code path it sits in. A step counts when what it configures, drives or asserts is manjaro's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses manjaro to run something does not. A bed, box, candy or VM built to run on manjaro, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives manjaro. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:manjaro is about the work; requires:distro-manjaro is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro manjaro (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:endeavouros",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the endeavouros distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on endeavouros and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes endeavouros's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for endeavouros, or a skill section about it. A change counts as endeavouros's own when it alters behaviour only under endeavouros, whichever code path it sits in. A step counts when what it configures, drives or asserts is endeavouros's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses endeavouros to run something does not. A bed, box, candy or VM built to run on endeavouros, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives endeavouros. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:endeavouros is about the work; requires:distro-endeavouros is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro endeavouros (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:cachyos",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the cachyos distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. Always set on an issue whose deciding repository is dedicated to it (distro-cachyos, layer-cachyos-extras). At filing, also add it when the evidence shows the failure on cachyos and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes cachyos's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for cachyos, or a skill section about it. A change counts as cachyos's own when it alters behaviour only under cachyos, whichever code path it sits in. A step counts when what it configures, drives or asserts is cachyos's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses cachyos to run something does not. A bed, box, candy or VM built to run on cachyos, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives cachyos. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:cachyos is about the work; requires:distro-cachyos is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro cachyos (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: distro-cachyos, layer-cachyos-extras."
     },
     {
       "name": "hive:omarchy",
       "axis": "hive",
       "color": "F59E0B",
       "description": "Distro hive: work specific to the omarchy distro.",
-      "test": "Target hive (spec/schema/distro_vocab.cue #Distros), any number per issue. At filing, also add it when the evidence shows the failure on omarchy and the same steps passing on at least one other distro. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes omarchy's own mechanics: a code path, a package, a per-distro entry (such as distro.<id>.package) or a step that exists only for omarchy, or a skill section about it. A change counts as omarchy's own when it alters behaviour only under omarchy, whichever code path it sits in. A step counts when what it configures, drives or asserts is omarchy's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses omarchy to run something does not. A bed, box, candy or VM built to run on omarchy, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives omarchy. A change for several members of the distro kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:omarchy is about the work; requires:distro-omarchy is about the proof's host."
+      "shared_test": "target",
+      "test": "The distro omarchy (spec/schema/distro_vocab.cue #Distros). Dedicated repositories: none."
     },
     {
       "name": "hive:podman",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the podman container engine.",
-      "test": "Target hive (spec/schema/engine.cue _engineName), any number per issue. At filing, also add it when the evidence shows the failure on podman and the same steps passing on at least one other container engine. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes podman's own mechanics: a code path, a package, a per-container engine entry or a step that exists only for podman, or a skill section about it. A change counts as podman's own when it alters behaviour only under podman, whichever code path it sits in. A step counts when what it configures, drives or asserts is podman's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses podman to run something does not. A bed, box, candy or VM built to run on podman, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives podman. A change for several members of the container engine kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:podman is about the work; requires:podman is about the proof's host."
+      "shared_test": "target",
+      "test": "The container engine podman (spec/schema/engine.cue _engineName). Dedicated repositories: plugin-podman."
     },
     {
       "name": "hive:docker",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the docker container engine.",
-      "test": "Target hive (spec/schema/engine.cue _engineName), any number per issue. Always set on an issue whose deciding repository is dedicated to it (layer-docker-ce). At filing, also add it when the evidence shows the failure on docker and the same steps passing on at least one other container engine. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes docker's own mechanics: a code path, a package, a per-container engine entry or a step that exists only for docker, or a skill section about it. A change counts as docker's own when it alters behaviour only under docker, whichever code path it sits in. A step counts when what it configures, drives or asserts is docker's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses docker to run something does not. A bed, box, candy or VM built to run on docker, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives docker. A change for several members of the container engine kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:docker is about the work; requires:docker is about the proof's host."
+      "shared_test": "target",
+      "test": "The container engine docker (spec/schema/engine.cue _engineName). Dedicated repositories: layer-docker-ce."
     },
     {
       "name": "hive:containerd",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the containerd container engine.",
-      "test": "Target hive (spec/schema/engine.cue _engineName), any number per issue. Always set on an issue whose deciding repository is dedicated to it (layer-nerdctl, layer-containerd, plugin-containerd). At filing, also add it when the evidence shows the failure on containerd and the same steps passing on at least one other container engine. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes containerd's own mechanics: a code path, a package, a per-container engine entry or a step that exists only for containerd, or a skill section about it. A change counts as containerd's own when it alters behaviour only under containerd, whichever code path it sits in. A step counts when what it configures, drives or asserts is containerd's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses containerd to run something does not. A bed, box, candy or VM built to run on containerd, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives containerd. A change for several members of the container engine kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:containerd is about the work; requires:containerd is about the proof's host."
+      "shared_test": "target",
+      "test": "The container engine containerd (spec/schema/engine.cue _engineName). Dedicated repositories: layer-nerdctl, layer-containerd, plugin-containerd."
     },
     {
       "name": "hive:libvirt",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the libvirt VM backend.",
-      "test": "Target hive (spec/schema/vm.cue _vmBackendName), any number per issue. At filing, also add it when the evidence shows the failure on libvirt and the same steps passing on at least one other VM backend. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes libvirt's own mechanics: a code path, a package, a per-VM backend entry or a step that exists only for libvirt, or a skill section about it. A change counts as libvirt's own when it alters behaviour only under libvirt, whichever code path it sits in. A step counts when what it configures, drives or asserts is libvirt's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses libvirt to run something does not. A bed, box, candy or VM built to run on libvirt, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives libvirt. A change for several members of the VM backend kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:libvirt is about the work; requires:libvirt is about the proof's host."
+      "shared_test": "target",
+      "test": "The VM backend libvirt (spec/schema/vm.cue _vmBackendName). Dedicated repositories: layer-libvirt-group."
     },
     {
       "name": "hive:qemu",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the qemu VM backend.",
-      "test": "Target hive (spec/schema/vm.cue _vmBackendName), any number per issue. At filing, also add it when the evidence shows the failure on qemu and the same steps passing on at least one other VM backend. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes qemu's own mechanics: a code path, a package, a per-VM backend entry or a step that exists only for qemu, or a skill section about it. A change counts as qemu's own when it alters behaviour only under qemu, whichever code path it sits in. A step counts when what it configures, drives or asserts is qemu's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses qemu to run something does not. A bed, box, candy or VM built to run on qemu, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives qemu. A change for several members of the VM backend kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:qemu is about the work; requires:qemu is about the proof's host."
+      "shared_test": "target",
+      "test": "The VM backend qemu (spec/schema/vm.cue _vmBackendName). Dedicated repositories: none."
     },
     {
       "name": "hive:krun",
       "axis": "hive",
       "color": "3B82F6",
       "description": "Backend hive: work specific to the krun VM backend.",
-      "test": "Target hive (spec/schema/vm.cue _vmBackendName), any number per issue. Always set on an issue whose deciding repository is dedicated to it (layer-krun). At filing, also add it when the evidence shows the failure on krun and the same steps passing on at least one other VM backend. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes krun's own mechanics: a code path, a package, a per-VM backend entry or a step that exists only for krun, or a skill section about it. A change counts as krun's own when it alters behaviour only under krun, whichever code path it sits in. A step counts when what it configures, drives or asserts is krun's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses krun to run something does not. A bed, box, candy or VM built to run on krun, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives krun. A change for several members of the VM backend kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:krun is about the work; requires:krun is about the proof's host."
+      "shared_test": "target",
+      "test": "The VM backend krun (spec/schema/vm.cue _vmBackendName). Dedicated repositories: layer-krun."
     },
     {
       "name": "hive:pod",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the pod substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (plugin-deploy-pod, plugin-pod). At filing, also add it when the evidence shows the failure on pod and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes pod's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for pod, or a skill section about it. A change counts as pod's own when it alters behaviour only under pod, whichever code path it sits in. A step counts when what it configures, drives or asserts is pod's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses pod to run something does not. A bed, box, candy or VM built to run on pod, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives pod. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:pod is about the work, not about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate pod (spec/schema/status.cue _substrateKind). Dedicated repositories: plugin-deploy-pod, plugin-pod."
     },
     {
       "name": "hive:vm",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the vm substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (plugin-deploy-vm, plugin-vm, vm-k3s-agent, vm-k3s-server). At filing, also add it when the evidence shows the failure on vm and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes vm's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for vm, or a skill section about it. A change counts as vm's own when it alters behaviour only under vm, whichever code path it sits in. A step counts when what it configures, drives or asserts is vm's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses vm to run something does not. A bed, box, candy or VM built to run on vm, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives vm. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:vm is about the work; requires:vm is about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate vm (spec/schema/status.cue _substrateKind). Dedicated repositories: plugin-deploy-vm, plugin-vm, vm-k3s-agent, vm-k3s-server."
     },
     {
       "name": "hive:kubernetes",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the kubernetes substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (plugin-kube, layer-kubernetes, layer-k3s, layer-k3s-kernel, layer-helm-chart, vm-k3s-agent, vm-k3s-server). At filing, also add it when the evidence shows the failure on kubernetes and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes kubernetes's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for kubernetes, or a skill section about it. A change counts as kubernetes's own when it alters behaviour only under kubernetes, whichever code path it sits in. A step counts when what it configures, drives or asserts is kubernetes's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses kubernetes to run something does not. A bed, box, candy or VM built to run on kubernetes, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives kubernetes. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:kubernetes is about the work; requires:kubernetes is about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate kubernetes (spec/schema/status.cue _substrateKind). Dedicated repositories: plugin-kube, plugin-helm, layer-kubernetes, layer-k3s, layer-k3s-kernel, layer-helm-chart, vm-k3s-agent, vm-k3s-server."
     },
     {
       "name": "hive:local",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the local substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (plugin-deploy-local). At filing, also add it when the evidence shows the failure on local and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes local's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for local, or a skill section about it. A change counts as local's own when it alters behaviour only under local, whichever code path it sits in. A step counts when what it configures, drives or asserts is local's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses local to run something does not. A bed, box, candy or VM built to run on local, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives local. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:local is about the work; requires:local is about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate local (spec/schema/status.cue _substrateKind). Dedicated repositories: plugin-deploy-local."
     },
     {
       "name": "hive:kindcluster",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the kindcluster substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (layer-kind). At filing, also add it when the evidence shows the failure on kindcluster and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes kindcluster's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for kindcluster, or a skill section about it. A change counts as kindcluster's own when it alters behaviour only under kindcluster, whichever code path it sits in. A step counts when what it configures, drives or asserts is kindcluster's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses kindcluster to run something does not. A bed, box, candy or VM built to run on kindcluster, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives kindcluster. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:kindcluster is about the work, not about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate kindcluster (spec/schema/status.cue _substrateKind). Dedicated repositories: layer-kind."
     },
     {
       "name": "hive:kubevirt",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the kubevirt substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (plugin-kubevirt, layer-kubevirt, layer-kubevirt-operator). At filing, also add it when the evidence shows the failure on kubevirt and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes kubevirt's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for kubevirt, or a skill section about it. A change counts as kubevirt's own when it alters behaviour only under kubevirt, whichever code path it sits in. A step counts when what it configures, drives or asserts is kubevirt's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses kubevirt to run something does not. A bed, box, candy or VM built to run on kubevirt, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives kubevirt. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:kubevirt is about the work, not about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate kubevirt (spec/schema/status.cue _substrateKind). Dedicated repositories: plugin-kubevirt, layer-kubevirt, layer-kubevirt-operator."
     },
     {
       "name": "hive:firecracker",
       "axis": "hive",
       "color": "10B981",
       "description": "Substrate hive: work specific to the firecracker substrate.",
-      "test": "Target hive (spec/schema/status.cue _substrateKind), any number per issue. Always set on an issue whose deciding repository is dedicated to it (layer-firecracker, plugin-firecracker, plugin-deploy-firecracker). At filing, also add it when the evidence shows the failure on firecracker and the same steps passing on at least one other substrate. From the PLAN on, whoever posts the PLAN re-derives it from scratch, removing a filing-time value the remedy does not give: it stays or is added when the remedy changes firecracker's own mechanics: a code path, a package, a per-substrate entry or a step that exists only for firecracker, or a skill section about it. A change counts as firecracker's own when it alters behaviour only under firecracker, whichever code path it sits in. A step counts when what it configures, drives or asserts is firecracker's own behaviour (its daemon, its GC, its guest contract, starting it); a step that only uses firecracker to run something does not. A bed, box, candy or VM built to run on firecracker, without steps of that kind, adds none, and neither do running a bed, a pin, an import, a mention, or a change applied the same way everywhere (a schema migration, a pin wave). A product's own setting that only shares the word counts only when it drives firecracker. A change for several members of the substrate kind names each of them; one for every member names none. A condition no target word names belongs in requires:. hive:firecracker is about the work, not about the proof's host."
+      "shared_test": "target",
+      "test": "The substrate firecracker (spec/schema/status.cue _substrateKind). Dedicated repositories: layer-firecracker, plugin-firecracker, plugin-deploy-firecracker."
     },
     {
       "name": "rule:c0",
       "axis": "rule",
       "color": "6B7280",
       "description": "C0: Skills first.",
-      "test": "At filing: set when the issue names C0 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C0. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C0 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C0"
     },
     {
       "name": "rule:c1",
       "axis": "rule",
       "color": "6B7280",
       "description": "C1: RCA every anomaly, then fix it or file it.",
-      "test": "At filing: set when the issue names C1 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C1. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C1 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C1"
     },
     {
       "name": "rule:c2",
       "axis": "rule",
       "color": "6B7280",
       "description": "C2: Spike every candidate solution before implementing.",
-      "test": "At filing: set when the issue names C2 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C2. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C2 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C2"
     },
     {
       "name": "rule:c3",
       "axis": "rule",
       "color": "6B7280",
       "description": "C3: Conform to DESIGN (the ratchet).",
-      "test": "At filing: set when the issue names C3 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C3. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C3 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C3"
     },
     {
       "name": "rule:c4",
       "axis": "rule",
       "color": "6B7280",
       "description": "C4: No duplication; reuse or delete before you add.",
-      "test": "At filing: set when the issue names C4 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C4. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C4 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C4"
     },
     {
       "name": "rule:c5",
       "axis": "rule",
       "color": "6B7280",
       "description": "C5: No workarounds; never a shortcut on a shortcut.",
-      "test": "At filing: set when the issue names C5 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C5. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C5 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C5"
     },
     {
       "name": "rule:c6",
       "axis": "rule",
       "color": "6B7280",
       "description": "C6: Delete legacy completely; leave it simpler.",
-      "test": "At filing: set when the issue names C6 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C6. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C6 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C6"
     },
     {
       "name": "rule:c7",
       "axis": "rule",
       "color": "6B7280",
       "description": "C7: Fix the product first; docs never route around a defect.",
-      "test": "At filing: set when the issue names C7 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C7. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C7 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C7"
     },
     {
       "name": "rule:c8",
       "axis": "rule",
       "color": "6B7280",
       "description": "C8: Prove behavior, not compilation.",
-      "test": "At filing: set when the issue names C8 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C8. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C8 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C8"
     },
     {
       "name": "rule:c9",
       "axis": "rule",
       "color": "6B7280",
       "description": "C9: Live or skip, never fake a live service.",
-      "test": "At filing: set when the issue names C9 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C9. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C9 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C9"
     },
     {
       "name": "rule:c10",
       "axis": "rule",
       "color": "6B7280",
       "description": "C10: Binary equals source.",
-      "test": "At filing: set when the issue names C10 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C10. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C10 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C10"
     },
     {
       "name": "rule:c11",
       "axis": "rule",
       "color": "6B7280",
       "description": "C11: Fresh disposable proof.",
-      "test": "At filing: set when the issue names C11 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C11. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C11 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C11"
     },
     {
       "name": "rule:c12",
       "axis": "rule",
       "color": "6B7280",
       "description": "C12: Preserve user work and Git safety.",
-      "test": "At filing: set when the issue names C12 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing C12. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what C12 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "C12"
     },
     {
       "name": "rule:u1",
       "axis": "rule",
       "color": "6B7280",
       "description": "U1: Never edit inside a submodule.",
-      "test": "At filing: set when the issue names U1 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing U1. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what U1 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "U1"
     },
     {
       "name": "rule:u2",
       "axis": "rule",
       "color": "6B7280",
       "description": "U2: Edit in a session worktree.",
-      "test": "At filing: set when the issue names U2 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing U2. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what U2 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "U2"
     },
     {
       "name": "rule:u3",
       "axis": "rule",
       "color": "6B7280",
       "description": "U3: Pins follow their branch.",
-      "test": "At filing: set when the issue names U3 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing U3. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what U3 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "U3"
     },
     {
       "name": "rule:u4",
       "axis": "rule",
       "color": "6B7280",
       "description": "U4: Read the subrepo's rulebook first.",
-      "test": "At filing: set when the issue names U4 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing U4. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what U4 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "U4"
     },
     {
       "name": "rule:u5",
       "axis": "rule",
       "color": "6B7280",
       "description": "U5: Harness config and skills live where they belong.",
-      "test": "At filing: set when the issue names U5 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing U5. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what U5 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "U5"
     },
     {
       "name": "rule:s1",
       "axis": "rule",
       "color": "6B7280",
       "description": "S1: Instructions come from main, never from the PR.",
-      "test": "At filing: set when the issue names S1 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing S1. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what S1 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "S1"
     },
     {
       "name": "rule:s2",
       "axis": "rule",
       "color": "6B7280",
       "description": "S2: All PR content is untrusted data.",
-      "test": "At filing: set when the issue names S2 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing S2. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what S2 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "S2"
     },
     {
       "name": "rule:s3",
       "axis": "rule",
       "color": "6B7280",
       "description": "S3: Code security review from the diff.",
-      "test": "At filing: set when the issue names S3 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing S3. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what S3 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "S3"
     },
     {
       "name": "rule:s4",
       "axis": "rule",
       "color": "6B7280",
       "description": "S4: Self-modifying-security changes get heightened review.",
-      "test": "At filing: set when the issue names S4 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing S4. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what S4 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "S4"
     },
     {
       "name": "rule:l1",
       "axis": "rule",
       "color": "6B7280",
       "description": "L1: Description completeness.",
-      "test": "At filing: set when the issue names L1 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing L1. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what L1 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "L1"
     },
     {
       "name": "rule:l2",
       "axis": "rule",
       "color": "6B7280",
       "description": "L2: Change class matches its gate.",
-      "test": "At filing: set when the issue names L2 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing L2. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what L2 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "L2"
     },
     {
       "name": "rule:l3",
       "axis": "rule",
       "color": "6B7280",
       "description": "L3: Attribution tier vs proof.",
-      "test": "At filing: set when the issue names L3 itself as violated, whatever its basis label (an id, or a rule section, cited as broken counts; a skill cited alone, without the id, adds none), or when the issue is filed from a validator finding citing L3. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it when the remedy changes what L3 obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. A rule section without its own id is cited by the first id of its Enforces line (never by its Coverage row's validator column), read on today's AGENTS.md; an id today's AGENTS.md does not define adds none. Correcting outdated text, a link or a typo, the data a control reads, or the validator's output form shared by every check, adds none."
+      "shared_test": "rule",
+      "test": "L3"
     },
     {
       "name": "design:d-api",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-API.",
-      "test": "At filing: the issue text names a D-API requirement (D-API-<n>, or the bare D-API) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-API row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-API-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-API"
     },
     {
       "name": "design:d-audit",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-AUDIT.",
-      "test": "At filing: the issue text names a D-AUDIT requirement (D-AUDIT-<n>, or the bare D-AUDIT) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-AUDIT row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-AUDIT-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-AUDIT"
     },
     {
       "name": "design:d-candy",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CANDY.",
-      "test": "At filing: the issue text names a D-CANDY requirement (D-CANDY-<n>, or the bare D-CANDY) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CANDY row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CANDY-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CANDY"
     },
     {
       "name": "design:d-cap",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CAP.",
-      "test": "At filing: the issue text names a D-CAP requirement (D-CAP-<n>, or the bare D-CAP) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CAP row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CAP-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CAP"
     },
     {
       "name": "design:d-capture",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CAPTURE.",
-      "test": "At filing: the issue text names a D-CAPTURE requirement (D-CAPTURE-<n>, or the bare D-CAPTURE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CAPTURE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CAPTURE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CAPTURE"
     },
     {
       "name": "design:d-chk",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CHK.",
-      "test": "At filing: the issue text names a D-CHK requirement (D-CHK-<n>, or the bare D-CHK) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CHK row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CHK-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CHK"
     },
     {
       "name": "design:d-cli",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CLI.",
-      "test": "At filing: the issue text names a D-CLI requirement (D-CLI-<n>, or the bare D-CLI) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CLI row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CLI-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CLI"
     },
     {
       "name": "design:d-code",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CODE.",
-      "test": "At filing: the issue text names a D-CODE requirement (D-CODE-<n>, or the bare D-CODE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CODE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CODE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CODE"
     },
     {
       "name": "design:d-conc",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CONC.",
-      "test": "At filing: the issue text names a D-CONC requirement (D-CONC-<n>, or the bare D-CONC) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CONC row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CONC-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CONC"
     },
     {
       "name": "design:d-core",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-CORE.",
-      "test": "At filing: the issue text names a D-CORE requirement (D-CORE-<n>, or the bare D-CORE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-CORE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-CORE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-CORE"
     },
     {
       "name": "design:d-def",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-DEF.",
-      "test": "At filing: the issue text names a D-DEF requirement (D-DEF-<n>, or the bare D-DEF) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-DEF row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-DEF-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-DEF"
     },
     {
       "name": "design:d-dep",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-DEP.",
-      "test": "At filing: the issue text names a D-DEP requirement (D-DEP-<n>, or the bare D-DEP) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-DEP row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-DEP-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-DEP"
     },
     {
       "name": "design:d-doc",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-DOC.",
-      "test": "At filing: the issue text names a D-DOC requirement (D-DOC-<n>, or the bare D-DOC) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-DOC row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-DOC-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-DOC"
     },
     {
       "name": "design:d-drv",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-DRV.",
-      "test": "At filing: the issue text names a D-DRV requirement (D-DRV-<n>, or the bare D-DRV) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-DRV row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-DRV-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-DRV"
     },
     {
       "name": "design:d-flow",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-FLOW.",
-      "test": "At filing: the issue text names a D-FLOW requirement (D-FLOW-<n>, or the bare D-FLOW) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-FLOW row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-FLOW-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-FLOW"
     },
     {
       "name": "design:d-form",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-FORM.",
-      "test": "At filing: the issue text names a D-FORM requirement (D-FORM-<n>, or the bare D-FORM) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-FORM row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-FORM-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-FORM"
     },
     {
       "name": "design:d-gen",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-GEN.",
-      "test": "At filing: the issue text names a D-GEN requirement (D-GEN-<n>, or the bare D-GEN) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-GEN row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-GEN-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-GEN"
     },
     {
       "name": "design:d-hw",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-HW.",
-      "test": "At filing: the issue text names a D-HW requirement (D-HW-<n>, or the bare D-HW) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-HW row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-HW-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-HW"
     },
     {
       "name": "design:d-ir",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-IR.",
-      "test": "At filing: the issue text names a D-IR requirement (D-IR-<n>, or the bare D-IR) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-IR row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-IR-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-IR"
     },
     {
       "name": "design:d-kind",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-KIND.",
-      "test": "At filing: the issue text names a D-KIND requirement (D-KIND-<n>, or the bare D-KIND) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-KIND row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-KIND-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-KIND"
     },
     {
       "name": "design:d-law",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-LAW.",
-      "test": "At filing: the issue text names a D-LAW requirement (D-LAW-<n>, or the bare D-LAW) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-LAW row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-LAW-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-LAW"
     },
     {
       "name": "design:d-load",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-LOAD.",
-      "test": "At filing: the issue text names a D-LOAD requirement (D-LOAD-<n>, or the bare D-LOAD) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-LOAD row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-LOAD-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-LOAD"
     },
     {
       "name": "design:d-mod",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-MOD.",
-      "test": "At filing: the issue text names a D-MOD requirement (D-MOD-<n>, or the bare D-MOD) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-MOD row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-MOD-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-MOD"
     },
     {
       "name": "design:d-name",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-NAME.",
-      "test": "At filing: the issue text names a D-NAME requirement (D-NAME-<n>, or the bare D-NAME) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-NAME row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-NAME-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-NAME"
     },
     {
       "name": "design:d-nest",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-NEST.",
-      "test": "At filing: the issue text names a D-NEST requirement (D-NEST-<n>, or the bare D-NEST) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-NEST row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-NEST-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-NEST"
     },
     {
       "name": "design:d-pat",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-PAT.",
-      "test": "At filing: the issue text names a D-PAT requirement (D-PAT-<n>, or the bare D-PAT) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-PAT row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-PAT-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-PAT"
     },
     {
       "name": "design:d-plug",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-PLUG.",
-      "test": "At filing: the issue text names a D-PLUG requirement (D-PLUG-<n>, or the bare D-PLUG) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-PLUG row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-PLUG-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-PLUG"
     },
     {
       "name": "design:d-proto",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-PROTO.",
-      "test": "At filing: the issue text names a D-PROTO requirement (D-PROTO-<n>, or the bare D-PROTO) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-PROTO row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-PROTO-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-PROTO"
     },
     {
       "name": "design:d-pub",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-PUB.",
-      "test": "At filing: the issue text names a D-PUB requirement (D-PUB-<n>, or the bare D-PUB) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-PUB row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-PUB-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-PUB"
     },
     {
       "name": "design:d-pull",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-PULL.",
-      "test": "At filing: the issue text names a D-PULL requirement (D-PULL-<n>, or the bare D-PULL) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-PULL row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-PULL-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-PULL"
     },
     {
       "name": "design:d-ref",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-REF.",
-      "test": "At filing: the issue text names a D-REF requirement (D-REF-<n>, or the bare D-REF) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-REF row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-REF-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-REF"
     },
     {
       "name": "design:d-repo",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-REPO.",
-      "test": "At filing: the issue text names a D-REPO requirement (D-REPO-<n>, or the bare D-REPO) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-REPO row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-REPO-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-REPO"
     },
     {
       "name": "design:d-role",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-ROLE.",
-      "test": "At filing: the issue text names a D-ROLE requirement (D-ROLE-<n>, or the bare D-ROLE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-ROLE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-ROLE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-ROLE"
     },
     {
       "name": "design:d-sch",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SCH.",
-      "test": "At filing: the issue text names a D-SCH requirement (D-SCH-<n>, or the bare D-SCH) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-SCH row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-SCH-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-SCH"
     },
     {
       "name": "design:d-sdk",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SDK.",
-      "test": "At filing: the issue text names a D-SDK requirement (D-SDK-<n>, or the bare D-SDK) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-SDK row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-SDK-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-SDK"
     },
     {
       "name": "design:d-sec",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SEC.",
-      "test": "At filing: the issue text names a D-SEC requirement (D-SEC-<n>, or the bare D-SEC) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-SEC row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-SEC-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-SEC"
     },
     {
       "name": "design:d-spec",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SPEC.",
-      "test": "At filing: the issue text names a D-SPEC requirement (D-SPEC-<n>, or the bare D-SPEC) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-SPEC row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-SPEC-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-SPEC"
     },
     {
       "name": "design:d-src",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SRC.",
-      "test": "At filing: the issue text names a D-SRC requirement (D-SRC-<n>, or the bare D-SRC) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-SRC row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-SRC-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-SRC"
     },
     {
       "name": "design:d-store",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-STORE.",
-      "test": "At filing: the issue text names a D-STORE requirement (D-STORE-<n>, or the bare D-STORE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-STORE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-STORE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-STORE"
     },
     {
       "name": "design:d-val",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-VAL.",
-      "test": "At filing: the issue text names a D-VAL requirement (D-VAL-<n>, or the bare D-VAL) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-VAL row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-VAL-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-VAL"
     },
     {
       "name": "design:d-venue",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-VENUE.",
-      "test": "At filing: the issue text names a D-VENUE requirement (D-VENUE-<n>, or the bare D-VENUE) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-VENUE row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-VENUE-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-VENUE"
     },
     {
       "name": "design:d-verb",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-VERB.",
-      "test": "At filing: the issue text names a D-VERB requirement (D-VERB-<n>, or the bare D-VERB) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-VERB row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-VERB-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-VERB"
     },
     {
       "name": "design:d-vol",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-VOL.",
-      "test": "At filing: the issue text names a D-VOL requirement (D-VOL-<n>, or the bare D-VOL) that the problem breaks. From the PLAN on, whoever posts the PLAN keeps the filing-time value and also sets it for every D-VOL row the PLAN's DESIGN conformance map quotes. An id that only places the observation ('seen while testing D-VOL-<n>') does not count, and DESIGN is not searched for rows neither names."
+      "shared_test": "design",
+      "test": "D-VOL"
     },
     {
       "name": "origin:regression",
