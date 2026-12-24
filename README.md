@@ -345,15 +345,16 @@ Setup (already done org-wide):
 Every issue in the org carries **exactly one `category:`, one `type:` and one `basis:`**
 from the closed sets in `labels/taxonomy.json`, and **any number of optional `requires:`
 values** when the fresh proof needs a specific environment. The same labels exist in every
-non-archived repo; the taxonomy is generic (no repo or product names), and there is
-**no fallback value**: an issue that cannot be decided is improved or split.
+non-archived repo; the required axes and `requires` are generic (their tests name no
+product repository), and there is **no fallback value**: an issue that cannot be decided is
+improved or split.
 
 | Axis | Values |
 |---|---|
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
 | `type` | fix, repo, feat, decision, spec, docs, chore |
 | `basis` | rulebook, outdated, behavior, request, debt |
-| `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (14) |
+| `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (13) |
 | `hive` | area: charly, verify, platform, deploy, services, desktop, ai, devtools; target: the 13 `#Distros` ids, the engines podman/docker/containerd, the VM backends libvirt/qemu/krun, the substrates pod/vm/kubernetes/local/kindcluster/kubevirt/firecracker |
 | `rule` | c0–c12, u1–u5, s1–s4, l1–l3 |
 | `design` | d-<area>, one per requirement area of `DESIGN.md` (43) |
@@ -388,7 +389,23 @@ declares it for `requires`, because both name the same closed schema word in two
 `hive:podman` is the work, `requires:podman` the proof's host — and every query names the
 full `axis:value`. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
 amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id is
-named in the issue's text. The axes are declared once, in
+named in the issue's text.
+
+A value's test is its label's `test` in `taxonomy.json`. Where the label names a `shared_test`,
+its test is that entry of `shared_tests` read together with the label's own `test`, which
+holds only the label's own facts: for a shared test that says `<ID>`, the id. An axis
+that lists `shared_tests` has every label name one of them. `labels.sh validate` refuses a label
+without a test, a label that names no shared test of its axis or whose own facts are not in their form,
+a shared test that no label uses, and one text in three labels that name no shared test.
+To print one axis with its shared tests:
+
+```sh
+jq -r --arg a hive '(.labels | map(select(.axis == $a))) as $l
+  | (.shared_tests | to_entries[] | select(.key as $k | any($l[]; .shared_test == $k)) | "## \(.key)\n\(.value)\n"),
+    ($l[] | "\(.name)\t[\(.shared_test // "own test")] \(.test)")' labels/taxonomy.json
+```
+
+The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
 a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
 `classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
@@ -414,9 +431,9 @@ is the org-default issue form, inherited by every repository without its own tem
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
 Remedies the filer already has — then one dropdown per label axis, and applies no static labels.
 The audit turns those dropdown answers into labels and then rewrites the body into HOP's
-template, so a filed issue never repeats its labels and reads like one filed by an agent. The full yes/no tests,
-precedence rules and the design/rulebook violation table live in the umbrella's
-`/charly-internals:issues` (`references/labels.md`).
+template, so a filed issue never repeats its labels and reads like one filed by an agent. The boundaries
+between the required values, their precedence and the design/rulebook violation table live in the
+umbrella's `/charly-internals:issues` (`references/labels.md`).
 
 ## Org-wide CI runners — the label contract
 
