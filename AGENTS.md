@@ -53,7 +53,8 @@ Canonical files:
   shard is one job with its own App token, run one at a time, so a sync never outlives its
   token's hour or exhausts the installation's quota) and report missing-required, doubled-single-valued, forbidden and
   unknown labels
-  daily (report-only until the backfill). Each label's test is in
+  daily (report-only until the backfill). The daily run also compares the `design:` labels with the
+  areas of the umbrella's `DESIGN.md`, and a difference fails it. Each label's test is in
   `labels/taxonomy.json`, a test that several labels share stated once in `shared_tests`; the
   umbrella's `/charly-internals:issues` says how to apply them.
 - `scripts/org-ruleset.sh` — the SINGLE owner of the TWO org rulesets built by ONE
@@ -149,7 +150,8 @@ Canonical files:
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota, permission and refused-token classes, the shards, audit findings, the
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
-  retire dry-run, render, verify-close, the decision/request classification, the
+  retire dry-run, render, verify-close, the decision/request classification, the comparison of the
+  `design:` labels with `DESIGN.md` and the audit's step for it, the
   cross-axis uniqueness refusal and its declared-sharing exception, the "at most one"
   form text of an optional single-valued axis, migrate rename/backfill/dry-run/idempotence, the
   retired-axis audit, the optional multi-valued requires apply (many values allowed,

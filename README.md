@@ -423,8 +423,8 @@ render, verify-close, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
-renames[] contract, and with `--design <DESIGN.md>`, which the daily label audit passes, that the
-`design:` labels are the areas of that file.
+renames[] contract, and with `--design <DESIGN.md>` that the `design:` labels are the areas of that
+file. The daily run of the label audit makes this comparison, and a difference fails it.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default), one shard of
 20 repositories per job, each job with its own App token, one job at a time, so no sync outlives
 its token's hour;

@@ -506,7 +506,13 @@ capture validate --design "$STATE/DESIGN.none"
 [[ $RC -eq 1 ]] && grep -q 'FAIL — no requirement row in ' <<<"$OUT" || fail "a file without a requirement must be refused (rc=$RC): $OUT"
 capture validate --desing x
 [[ $RC -eq 1 ]] && grep -q "FAIL — validate: unknown flag '--desing'" <<<"$OUT" || fail "an unknown flag must be refused (rc=$RC): $OUT"
-echo "ok   the design labels are compared with the areas of DESIGN.md, both ways"
+python3 - "$root/.github/workflows/label-audit.yml" <<'PY' || fail "label-audit.yml must compare the design labels with DESIGN.md on every run but an issue's"
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["audit"]["steps"]
+found = [s for s in steps if s.get("run") == "bash scripts/labels.sh validate --design design-src/DESIGN.md"]
+sys.exit(not (len(found) == 1 and found[0].get("if") == "${{ !cancelled() && github.event_name != 'issues' }}"))
+PY
+echo "ok   the design labels are compared with the areas of DESIGN.md, both ways, by the daily audit"
 
 # 13b. a shared test is stated once, named by a label that exists, and never written out per label.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-tests"
