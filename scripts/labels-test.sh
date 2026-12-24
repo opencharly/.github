@@ -490,10 +490,10 @@ echo "ok   genericity: the same body in an arbitrary repo gets the same category
 # 13a. the labels of the axis design are the areas that have a requirement row in DESIGN.md.
 jq -r '.labels[] | select(.axis == "design") | "| \(.test)-1 | a requirement |"' \
   "$STATE/repo/labels/taxonomy.json" > "$STATE/DESIGN.md"
-printf '%s\n' 'A sentence names D-PROSE-1.' '| D-HEAD | a table of areas |' >> "$STATE/DESIGN.md"
+printf '%s\n' '| D-VAL-2 | a second requirement |' 'A sentence names D-PROSE-1.' '| D-HEAD | a table of areas |' >> "$STATE/DESIGN.md"
 capture validate --design "$STATE/DESIGN.md"
 [[ $RC -eq 0 ]] || fail "a DESIGN with exactly the labelled areas must pass: $OUT"
-sed '/^| D-VAL-1 /d; /^| D-REC-1 /d' "$STATE/DESIGN.md" > "$STATE/DESIGN.less"
+sed '/^| D-VAL-/d; /^| D-REC-1 /d' "$STATE/DESIGN.md" > "$STATE/DESIGN.less"
 capture validate --design "$STATE/DESIGN.less"
 [[ $RC -eq 1 ]] && grep -qxF 'labels: FAIL — label of an area DESIGN does not have: design:d-rec design:d-val' <<<"$OUT" \
   || fail "a label without its area must be refused by name (rc=$RC): $OUT"
@@ -504,13 +504,17 @@ capture validate --design "$STATE/DESIGN.more"
 echo 'no requirement here' > "$STATE/DESIGN.none"
 capture validate --design "$STATE/DESIGN.none"
 [[ $RC -eq 1 ]] && grep -q 'FAIL — no requirement row in ' <<<"$OUT" || fail "a file without a requirement must be refused (rc=$RC): $OUT"
+capture validate --design
+[[ $RC -eq 1 ]] && grep -q 'validate: --design needs the path of DESIGN.md' <<<"$OUT" || fail "--design without a path must be refused, never skipped (rc=$RC): $OUT"
 capture validate --desing x
 [[ $RC -eq 1 ]] && grep -q "FAIL — validate: unknown flag '--desing'" <<<"$OUT" || fail "an unknown flag must be refused (rc=$RC): $OUT"
-python3 - "$root/.github/workflows/label-audit.yml" <<'PY' || fail "label-audit.yml must compare the design labels with DESIGN.md on every run but an issue's"
+python3 - "$root/.github/workflows/label-audit.yml" <<'PY' || fail "label-audit.yml must fetch DESIGN.md and compare the design labels with it on every run but an issue's"
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["audit"]["steps"]
 found = [s for s in steps if s.get("run") == "bash scripts/labels.sh validate --design design-src/DESIGN.md"]
-sys.exit(not (len(found) == 1 and found[0].get("if") == "${{ !cancelled() && github.event_name != 'issues' }}"))
+fetched = [s for s in steps[:steps.index(found[0])] if "checkout -q HEAD -- scripts/gh DESIGN.md" in s.get("run", "")] if found else []
+sys.exit(not (len(found) == len(fetched) == 1 and "test -s design-src/DESIGN.md" in fetched[0]["run"]
+              and found[0].get("if") == "${{ !cancelled() && github.event_name != 'issues' }}"))
 PY
 echo "ok   the design labels are compared with the areas of DESIGN.md, both ways, by the daily audit"
 
