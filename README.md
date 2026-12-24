@@ -11,8 +11,8 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   `## Verification`, then `## Rulebook compliance`,
   `## Change classification` and `## Filed issues`. The validator judges the
   description as text, so its evidence is the output pasted under `## Verification`.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 156
-  closed labels on eight axes, exactly one `category:`, one `type:` and one
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: a
+  closed set of labels on eight axes, exactly one `category:`, one `type:` and one
   `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`, `design:` and
   `origin:` axes, with no bare value naming two axes except on a pair of axes that
   declares it shares values, and the
@@ -433,9 +433,9 @@ is the org-default issue form, inherited by every repository without its own tem
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
 Remedies the filer already has — then one dropdown per label axis, and applies no static labels.
 The audit turns those dropdown answers into labels and then rewrites the body into HOP's
-template, so a filed issue never repeats its labels and reads like one filed by an agent. The boundaries
-between the required values, their precedence and the design/rulebook violation table live in the
-umbrella's `/charly-internals:issues` (`references/labels.md`).
+template, so a filed issue never repeats its labels and reads like one filed by an agent. The tests
+in `taxonomy.json` decide between two values of a required axis; what they leave to the reader is in
+the umbrella's `/charly-internals:issues` (`references/labels.md`).
 
 ## Org-wide CI runners — the label contract
 
