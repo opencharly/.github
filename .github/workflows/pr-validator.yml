@@ -987,8 +987,12 @@ jobs:
           # THE SELF-TEST DECIDES. The verified engine and its bundle must answer their own
           # self-test before the review runs; an engine that fails it is an INFRASTRUCTURE
           # failure (no review ran), reported with the self-test's output, never a warning.
+          # It runs in an empty directory: the engine loads a project it stands in, and the
+          # workspace holds what an earlier job left there.
+          rm -rf "${{ runner.temp }}/self-test"
+          mkdir "${{ runner.temp }}/self-test"
           st_rc=0
-          CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test > "${{ runner.temp }}/self-test.log" 2>&1 || st_rc=$?
+          (cd "${{ runner.temp }}/self-test" && CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test) > "${{ runner.temp }}/self-test.log" 2>&1 || st_rc=$?
           cat "${{ runner.temp }}/self-test.log"
           if [ "$st_rc" -ne 0 ]; then
             {
