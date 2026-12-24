@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # backfill-missing-tags.sh — tag every repo head that carries no tag.
 #
-# WHY THIS EXISTS (opencharly/.github#294). The caller reconcile writes its commit
-# straight to `main`, outside the merge path that mints a CalVer tag, so the head it
-# writes carries no tag and the one-tag-per-landing record has a hole. #296 tags new
-# writes; this script tags the ones already written. A head is at a tag, or it needs
-# one — there is no third state and no subject that excuses it.
+# WHY THIS EXISTS (opencharly/.github#294). A commit written straight to `main` is outside
+# the merge path that mints a CalVer tag, so its head carries no tag and the
+# one-tag-per-landing record has a hole. This script tags such heads. A head is at a tag, or
+# it needs one — there is no third state and no subject that excuses it.
 #
 # ADD-ONLY, ALWAYS. It creates a tag at `refs/heads/main` when NO tag points there; it
 # never moves, deletes or re-points an existing tag. An existing tag at the head means the
 # repo is left entirely alone, which is also what makes a second run a no-op.
 #
-# THE FORM IS THE CALVER TAG for every repo (`calver_at`): the heads it finds are caller commits,
-# which change no Go module.
+# THE FORM IS THE CALVER TAG for every repo (`calver_at`). The tags of a Go module, in Go's
+# form, come from `tag-on-merge.yml` alone.
 #
 # WHAT IT WILL NOT TOUCH. A repo with no tag-on-merge caller mints no releases
 # (`caller-absent`), so tagging it would invent a release the repo never had. The source

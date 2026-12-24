@@ -160,12 +160,10 @@ Canonical files:
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and
   the settings).
-- The caller reconcile's coverage is `scripts/reconcile-fork-callers_test.sh` (the PURE decision
-  table: state detection, the wanted caller with the SHA policy in every scope, and
-  install/replace/noop — no GitHub boundary is mocked) plus
-  `scripts/reconcile-tag-on-merge-callers_live_test.sh` (the transport, live against the real
-  API or visibly skipped when a credential is absent, with the write leg gated on
-  `RECONCILE_LIVE_REPO`); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
+- The caller report's coverage is `scripts/reconcile-tag-on-merge-callers_test.sh` (the PURE
+  state detection and counts, offline) plus `scripts/reconcile-tag-on-merge-callers_report_test.sh`
+  (the report on one repository, live against the real API or visibly skipped when a credential
+  is absent); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
   read-back, merge accepted, conflict reported, allow-list).
 - The tag-on-merge CalVer's minute-collision coverage is `scripts/tag-on-merge-calver_test.sh`:
   it extracts the shipped `planCalver` and runs it with a fixture lookup (no API fake) for two

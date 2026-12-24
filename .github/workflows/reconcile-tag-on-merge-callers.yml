@@ -1,4 +1,4 @@
-# DISTRIBUTE THE CANONICAL TAG-ON-MERGE CALLER (org-wide).
+# REPORT EVERY REPO'S TAG-ON-MERGE CALLER AGAINST THE CANONICAL TEMPLATE (org-wide).
 #
 # Every repo that has `.github/workflows/tag-on-merge.yml` carries a COPY of
 # `.github/workflows/tag-on-merge-dispatcher.yml`. `bootstrap-repo-main.sh` installs it into
@@ -35,7 +35,7 @@ on:
         type: string
         default: ""
 
-# The App token does every write; the job's own token only checks out this repository.
+# The App token reads the callers; the job's own token only checks out this repository.
 permissions:
   contents: read
 
@@ -57,7 +57,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
 
-      - name: Reconcile the per-repo callers with the canonical template
+      - name: Report how the per-repo callers differ from the canonical template
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RECONCILE_REPOS: ${{ inputs.repos }}
