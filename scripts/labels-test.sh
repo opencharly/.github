@@ -487,6 +487,27 @@ grep -q 'category: runtime' <<<"$OUT" || fail "the repo name must not change the
 grep -q 'type:     decision' <<<"$OUT" || fail "the repo name must not change the type"
 echo "ok   genericity: the same body in an arbitrary repo gets the same category"
 
+# 13a. the labels of the axis design are the areas that have a requirement row in DESIGN.md.
+jq -r '.labels[] | select(.axis == "design") | "| \(.test)-1 | a requirement |"' \
+  "$STATE/repo/labels/taxonomy.json" > "$STATE/DESIGN.md"
+printf '%s\n' 'A sentence names D-PROSE-1.' '| D-HEAD | a table of areas |' >> "$STATE/DESIGN.md"
+capture validate --design "$STATE/DESIGN.md"
+[[ $RC -eq 0 ]] || fail "a DESIGN with exactly the labelled areas must pass: $OUT"
+sed '/^| D-VAL-1 /d; /^| D-REC-1 /d' "$STATE/DESIGN.md" > "$STATE/DESIGN.less"
+capture validate --design "$STATE/DESIGN.less"
+[[ $RC -eq 1 ]] && grep -qxF 'labels: FAIL — label of an area DESIGN does not have: design:d-rec design:d-val' <<<"$OUT" \
+  || fail "a label without its area must be refused by name (rc=$RC): $OUT"
+{ cat "$STATE/DESIGN.md"; echo '| D-NEW-12 | a requirement |'; } > "$STATE/DESIGN.more"
+capture validate --design "$STATE/DESIGN.more"
+[[ $RC -eq 1 ]] && grep -qxF 'labels: FAIL — area of DESIGN without its label: design:d-new' <<<"$OUT" \
+  || fail "an area without its label must be refused by name (rc=$RC): $OUT"
+echo 'no requirement here' > "$STATE/DESIGN.none"
+capture validate --design "$STATE/DESIGN.none"
+[[ $RC -eq 1 ]] && grep -q 'FAIL — no requirement row in ' <<<"$OUT" || fail "a file without a requirement must be refused (rc=$RC): $OUT"
+capture validate --desing x
+[[ $RC -eq 1 ]] && grep -q "FAIL — validate: unknown flag '--desing'" <<<"$OUT" || fail "an unknown flag must be refused (rc=$RC): $OUT"
+echo "ok   the design labels are compared with the areas of DESIGN.md, both ways"
+
 # 13b. a shared test is stated once, named by a label that exists, and never written out per label.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-tests"
 capture validate

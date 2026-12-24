@@ -60,7 +60,7 @@ jobs:
           rm -rf design-src
           git clone --quiet --depth 1 --filter=blob:none --no-checkout \
             --branch main https://github.com/opencharly/opencharly.git design-src
-          git -C design-src checkout -q HEAD -- scripts/gh
+          git -C design-src checkout -q HEAD -- scripts/gh DESIGN.md
           test -s design-src/scripts/gh/cli.ts
 
       - name: Audit the org issue-label taxonomy
@@ -91,3 +91,8 @@ jobs:
           if [ "${STRICT:-false}" = "true" ]; then args+=(--strict); fi
           if [ "${CLOSE_PASS:-true}" = "true" ]; then args+=(--close-pass); fi
           bash scripts/labels.sh "${args[@]}"
+
+      # An area DESIGN.md gains or loses reds the daily run, never the audit of one issue.
+      - name: Compare the design labels with the areas of DESIGN.md
+        if: ${{ !cancelled() && github.event_name != 'issues' }}
+        run: bash scripts/labels.sh validate --design design-src/DESIGN.md
