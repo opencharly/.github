@@ -391,12 +391,14 @@ full `axis:value`. A DESIGN-cited live defect is `basis:behavior`, a deliberate 
 amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id is
 named in the issue's text.
 
-A value's test is its label's `test` in `taxonomy.json`. Where the label names a `shared_test`,
-its test is that entry of `shared_tests` read together with the label's own `test`, which
-holds only the label's own facts: for a shared test that says `<ID>`, the id. An axis
-that lists `shared_tests` has every label name one of them. `labels.sh validate` refuses a label
-without a test, a label that names no shared test of its axis or whose own facts are not in their form,
-a shared test that no label uses, and one text in three labels that name no shared test.
+A value's test is its label's `test` in `taxonomy.json`. Where the label names a `shared_test`, its
+test is that entry of `shared_tests` read together with the label's own `test`. For a `category:`,
+`type:` or `basis:` label the own `test` is a full test, and a case that the shared test settles is
+settled, whatever the own `test` says. For every other label with a shared test it holds only the
+label's own facts: for a shared test that says `<ID>`, the id. An axis that lists `shared_tests` has
+every label name one of them. `labels.sh validate` refuses a label without a test, a label that
+names no shared test of its axis or whose own facts are not in their form, a shared test that no
+label uses, and one text in three labels whose own `test` is a full test.
 To print one axis with its shared tests:
 
 ```sh

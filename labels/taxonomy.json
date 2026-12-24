@@ -6,19 +6,28 @@
       "name": "category",
       "required": true,
       "single": true,
-      "form_description": "The work category; exactly one."
+      "form_description": "The work category; exactly one.",
+      "shared_tests": [
+        "remedy"
+      ]
     },
     {
       "name": "type",
       "required": true,
       "single": true,
-      "form_description": "The remedy class; exactly one."
+      "form_description": "The remedy class; exactly one.",
+      "shared_tests": [
+        "remedy"
+      ]
     },
     {
       "name": "basis",
       "required": true,
       "single": true,
-      "form_description": "What the issue is measured against; exactly one."
+      "form_description": "What the issue is measured against; exactly one.",
+      "shared_tests": [
+        "remedy"
+      ]
     },
     {
       "name": "requires",
@@ -69,7 +78,8 @@
     "target": "Any number of target hives per issue, on pinned and unpinned repositories alike. A target is one word of a kind: a distro, a container engine, a VM backend or a substrate. Decide each target by itself.\n1. Dedicated repository: the deciding repository is in the target's list of dedicated repositories. It is one repository: at filing the issue's own; from the PLAN on, instead of it, the one where the PLAN's remedy lands (for a remedy in several repositories, its producer leg's). The list is complete: a name that suggests a target is not enough. Set it whatever the remedy changes; nothing below removes it. A repository may be dedicated to several targets.\n2. At filing, otherwise: set it when the evidence shows the failure on this target and the same steps passing on another target of its kind, or when the issue reports that a skill or document is wrong or silent about this target and not about the others. A repository named as also affected is not such evidence, and neither is a remedy the issue suggests.\n3. From the PLAN on, otherwise: whoever posts the PLAN decides again from the remedy alone and removes a value the remedy does not give. Set it when the remedy changes something that is the target's own:\n- code, a package, a manifest entry or a step that only this target uses, or that changes behaviour only under it, wherever it sits;\n- a step that configures, drives, starts or asserts the target itself, not one that only runs something on it;\n- a statement in a skill or document that holds for this target and not for every target of its kind: how it works, what it needs, or what a package is called or where it comes from on it. One table row or sentence is enough, and it does not matter what the section around it is about.\nThese set none: a target the work only runs on (a bed, box, candy or VM built for it), a pin, an import, a mention that states no such fact (naming the host of a measurement is one), a setting that only shares the target's word and does not drive the target, and a change made the same way across the org, such as a schema migration or a pin wave.\nSeveral targets of one kind: name each one the remedy treats differently from the rest. When it gives the same thing to two or more targets and leaves out no target the changed file serves, it names none of them.\nA target hive says what the work is about; a requires: value says what host its proof needs, and a condition that is no target's word belongs there.",
     "rule": "Set for the rule <ID> of today's AGENTS.md; an id it does not define is never set and is not translated into another. A section without an id of its own is cited by the first id in the parentheses after its name, and by that one only.\nAt filing: set when the issue names <ID>, or a section that <ID> stands for, as violated, whatever its basis label, or when it is filed from a validator finding that cites <ID>. An id that stands under the issue's heading for the cited rule or decision, which older issue forms have, is named as violated; an id only listed among inputs, versions or references is not. A skill cited without the id sets none. It makes no difference what kind of text or code breaks the rule.\nFrom the PLAN on: keep the filing-time value, and also set it when the remedy changes what <ID> obliges: its text in AGENTS.md, its validator check, or the code or configuration of its Coverage-row control. For this addition only, a remedy that corrects outdated text, a link or a typo, the data a control reads, or the validator output form that every check shares does not count.",
     "design": "Set for the requirement area <ID> of DESIGN.md.\nAt filing: set when the issue names a requirement of the area (<ID>-<n>, or the bare <ID>) as something the present state does not meet: it breaks the requirement, does not enforce it, or still has to follow it. An id that stands under the issue's heading for the cited rule or decision, which older issue forms have, is named so. An id that only says where the problem was seen ('seen while testing <ID>-<n>'), is only listed among inputs, versions or references, or is named beside a gap in DESIGN itself, sets none. Do not search DESIGN for requirements the issue does not name.\nFrom the PLAN on: whoever posts the PLAN keeps the filing-time value and also sets it for every row of the area that the PLAN's DESIGN conformance map quotes.",
-    "host_distro": "The fresh proof must run on a host whose distro id is <ID> (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour."
+    "host_distro": "The fresh proof must run on a host whose distro id is <ID> (spec/schema/distro_vocab.cue #DistroID), not merely a container built FROM that distro's image. Select for a host-level/local proof or a host-distro-specific behaviour.",
+    "remedy": "Where a label's own test speaks of the remedy: at filing it is not known, so read it as the correction the issue itself shows to be needed, in the component whose code, command or text gives the wrong output or lacks what is asked for. A cause the issue only suspects elsewhere does not move the label. From the PLAN on, whoever posts the PLAN decides again from the PLAN's remedy.\nThese cases come before the label's own test. They are about code, configuration and computed output; where the correction changes only prose or the design contract, the label's own test decides.\n- A port of a component to an interface that has changed takes the component's own category, never the loader's or the interface's. It is type:feat and basis:debt, also when the component does not build or resolve against the new interface. The same holds for a configuration file, a test or a migration step that must follow the interface; deleting what the interface has made useless is not a port; prose that still states the old one is type:fix and basis:outdated.\n- A lint finding, or a notice that a version is old, is type:chore and basis:debt, unless the issue shows a wrong output that it causes.\n- A test, check or bed that does not exist, or a case that an existing one does not look for, is type:feat and basis:debt, also when a rule or a requirement asks for it. When the issue shows an existing one accepting something wrong, it is type:fix and basis:behavior, whether or not it looks for that case.\n- Duplication, dead code or a workaround that gives no wrong output is type:chore and basis:debt, also when the issue cites a rule against it.\n- An output that is true but unhelpful, or a refusal that no requirement, schema or document contradicts, is not a wrong output: a wish for something better there is type:feat and basis:request."
   },
   "labels": [
     {
@@ -77,13 +87,15 @@
       "axis": "category",
       "color": "D93F0B",
       "description": "The host/framework, loader/provider registration, or a cross-cutting contract.",
-      "test": "The remedy changes a host or framework, a loader/provider registration, an org-owned binary/service/library that is neither a build/deploy/check capability nor org control-plane tooling, or a cross-cutting normative contract (the design contract, its schema, the shared wire types/IR) that no single build/deploy/check capability owns; a host capability that is neither build/deploy nor check is runtime; a defect in how the loader resolves or registers what is served is runtime even inside a capability verb, and a declaration that contradicts the placement law takes the declaring component; shared schema compilation/import resolution is runtime; a capability's own artifact/image-ref resolution takes that capability; lowering secret values into deploy plans is delivery; an agent control-plane harness is governance; a provider implementation for a capability is not runtime."
+      "shared_test": "remedy",
+      "test": "The remedy changes a host or framework, a loader/provider registration, an org-owned binary/service/library that is neither a build/deploy/check capability nor org control-plane tooling, or a cross-cutting normative contract (the design contract, its schema, the shared wire types/IR) that no single build/deploy/check capability owns; a host capability that is neither build/deploy nor check is runtime; a defect in how the loader resolves or registers what is served is runtime even inside a capability verb, and a declaration that contradicts the placement law takes the declaring component; shared schema compilation/import resolution is runtime; a capability's own artifact/image-ref resolution takes that capability; lowering secret values into deploy plans is delivery; an agent control-plane harness is governance; a provider implementation for a capability is not runtime. A command that reports on a deployment, runs something in it or cleans up after it is such a host capability; one that builds, creates or configures it is delivery."
     },
     {
       "name": "category:delivery",
       "axis": "category",
       "color": "FBCA04",
       "description": "A build/compose/install/deploy capability, its definitions, or its wire schema.",
+      "shared_test": "remedy",
       "test": "The remedy changes or exercises a build/compose/install/deploy capability: its code and provider implementations, its definitions, its own wire schema/generated constants, its CI/lint; containerfiles, image/layer/pod/VM/Kubernetes manifests, deploy-plan IR, build/release CI, a runner/build image. The run:/build/composition steps of a plan are delivery. A docs-site build/CI or a publishing pin bump is delivery; the site's content is experience; a pin-currency report/gate is governance."
     },
     {
@@ -91,13 +103,15 @@
       "axis": "category",
       "color": "8B5CF6",
       "description": "A check/probe/grading/validation capability, its beds/plans, or an artifact gate.",
-      "test": "The remedy changes or exercises a check/probe/grading or validation/verdict capability: its code/providers, its own wire schema, its beds/plans, roster/ordering, ADE grading, its CI/lint, a pin bump whose primary action is a proof; a gate over a product build/deploy/check artifact or a product authored-prose artifact; the check:/probe/bed steps of a plan. A PR-body or landing-gate check is governance."
+      "shared_test": "remedy",
+      "test": "The remedy changes or exercises a check/probe/grading or validation/verdict capability: its code/providers, its own wire schema, its beds/plans, roster/ordering, ADE grading, its CI/lint, a pin bump whose primary action is a proof; a gate over a product build/deploy/check artifact or a product authored-prose artifact; the check:/probe/bed steps of a plan. A PR-body or landing-gate check is governance. An entry that deploys something and exists as a check bed is verification."
     },
     {
       "name": "category:experience",
       "axis": "category",
       "color": "0EA5E9",
       "description": "Authored prose or rendered text: docs, skills, published corpus, READMEs.",
+      "shared_test": "remedy",
       "test": "The remedy edits only authored/static prose or rendered text: Markdown, skills, a published corpus, READMEs, docs-site, authored/static UI strings/layout, a prose-only field in a config/YAML, or a documentation comment inside a source file. Computed output/reports/fields whose correctness is semantic belong to the owning capability. A prose change documenting another capability is experience unless the remedy also changes that capability. A directly edited checked-in Markdown artifact is experience; editing its generator takes the generator. The org rulebook is governance; the normative design contract is runtime; every other Markdown surface is experience."
     },
     {
@@ -105,6 +119,7 @@
       "axis": "category",
       "color": "3D3D3D",
       "description": "Org policy/config/tooling: rulesets, workflows, landing gate, control plane.",
+      "shared_test": "remedy",
       "test": "The remedy changes org policy/config/tooling: rulesets, workflows, the landing gate/validator, org pin-currency/coordination tooling, agent control-plane tooling, repo-class policy, or org label tooling. A gate over org policy/config/pins or a PR-body/landing check; a pin-currency report; an in-place org workflow/CI or pin declaration edit; the org rulebook itself. The policy that schedules a runner image is governance; the image is delivery."
     },
     {
@@ -112,6 +127,7 @@
       "axis": "category",
       "color": "C5DEF5",
       "description": "Cross-repo upkeep with no primary component: dependency/pin waves, cleanups.",
+      "shared_test": "remedy",
       "test": "The remedy is a cross-repo upkeep wave with no primary component: a dependency/pin version wave across repos, a cross-repo cleanup, a release chore, or a pin wave whose proof is explicitly deferred. A component's own source, lint findings, dependency manifest, and CI/lint config take that component's category plus type:chore. Hygiene changes no org config/tooling."
     },
     {
@@ -119,6 +135,7 @@
       "axis": "type",
       "color": "B60205",
       "description": "A named defect in existing behavior; a violated rule of the rulebook or design.",
+      "shared_test": "remedy",
       "test": "A named defect in existing behavior whose remedy corrects it, reproducible, latent, or non-deterministic, with a concrete wrong output; a silent omission of declared behavior; a stated requirement in the org rulebook or the normative design contract that the implementation (code, config, or skill) violates; an authored text that states something the tree does not do; or a new mechanism added to correct such a defect. The remedy need not be known at filing."
     },
     {
@@ -126,6 +143,7 @@
       "axis": "type",
       "color": "5F4B8B",
       "description": "A new repository in the org: the repo, its settings, its pin and its org-map row.",
+      "shared_test": "remedy",
       "test": "The deliverable is a repository that does not exist yet in the org: creating it, its settings, its submodule pin in the umbrella and its org-map row (/charly-internals:repo-setup). The category is the capability the new repository will hold. The content landed in it afterwards is its own issue, typed by its own remedy."
     },
     {
@@ -133,13 +151,15 @@
       "axis": "type",
       "color": "0E8A16",
       "description": "New behavior, coverage, or mechanism not yet implemented; no defect named.",
-      "test": "The remedy adds behavior, coverage, or a mechanism that is not yet implemented, whether or not the design contract states the intent; a capability the tree entirely lacks, unless the change is declaration-only (then spec); no defect named. A bed/check that never landed is feat unless a specific architecture decision requires it and the tree violates that requirement. A gap in an existing gate's tests, checks, or arms where the production behavior is already correct is feat, not fix; an arm whose absence lets wrong output through is still feat unless a concrete wrong output is named in the same issue."
+      "shared_test": "remedy",
+      "test": "The remedy adds behavior, coverage, or a mechanism that is not yet implemented, whether or not the design contract states the intent; a capability the tree entirely lacks, unless the change is declaration-only (then spec); no defect named. A gap in an existing gate's tests, checks, or arms where the production behavior is already correct is feat, not fix; an arm whose absence lets wrong output through is still feat unless a concrete wrong output is named in the same issue."
     },
     {
       "name": "type:decision",
       "axis": "type",
       "color": "5319E7",
       "description": "An architecture-decision amendment that is the primary deliverable.",
+      "shared_test": "remedy",
       "test": "The remedy edits the normative design contract to add or amend an architecture decision as the primary deliverable. When the design contract is amended producer-first as a dependency of implementing a capability, the type is the capability's remedy (fix or feat) and the design edit is a dependent. Implementing an existing decision is never decision; a code/config violation of an existing design requirement is fix or spec; design debt filed from an unrelated change is basis:debt."
     },
     {
@@ -147,6 +167,7 @@
       "axis": "type",
       "color": "1D76DB",
       "description": "A declaration-only change in the machine-checked contract.",
+      "shared_test": "remedy",
       "test": "Every changed file is declaration-only within the machine-checked contract (schema/CUE/generated constants) while the design contract already states the intent. A component's own schema is not spec."
     },
     {
@@ -154,6 +175,7 @@
       "axis": "type",
       "color": "006B75",
       "description": "Prose, Markdown, skill, or site only; an update that corrects no contradiction.",
+      "shared_test": "remedy",
       "test": "Every changed file is prose, Markdown, skill, or site; or the only semantic change is a prose-only field in a config/YAML; or a documentation comment inside a source file; except a design-contract amendment, which is decision. A prose change documenting another capability is docs; a directly edited checked-in Markdown artifact is docs even if tooling computed its value, while editing the generator is that capability's type; regenerating a checked-in Markdown/skill projection is docs and non-prose generated output is chore. Prose that contradicts a stated org-rulebook, design-contract, or machine-contract requirement is fix, not docs; a non-violation prose update is docs. A prose surface that contradicts the shipped implementation it documents violates the present-state rule and is fix; a prose update that corrects nothing is docs."
     },
     {
@@ -161,6 +183,7 @@
       "axis": "type",
       "color": "6E7781",
       "description": "No behavior/schema/prose change: deps, pins, CI, generated code, refactor.",
+      "shared_test": "remedy",
       "test": "No behavior, schema, or prose change: deps, pins, CI/format config, non-prose generated output (code/constants), pure code refactor, or a naming/class-contract cleanup with no behavior change. A stale dependency/version bump is chore unless a behavioral defect is named."
     },
     {
@@ -168,6 +191,7 @@
       "axis": "basis",
       "color": "3D3D3D",
       "description": "Measured against the rulebook: an AGENTS.md rule, a mandate or a skill is violated.",
+      "shared_test": "remedy",
       "test": "The issue cites an org-rulebook rule or mandate, or a skill/process, that code, config, tooling or process violates. A DESIGN requirement is not a rulebook rule: a live DESIGN-cited defect is basis:behavior, a deliberate DESIGN amendment is basis:request, and a DESIGN gap/design debt is basis:debt."
     },
     {
@@ -175,6 +199,7 @@
       "axis": "basis",
       "color": "0EA5E9",
       "description": "An authored text states something the current tree does not do.",
+      "shared_test": "remedy",
       "test": "The issue quotes an authored text (doc, skill, rulebook, README, comment) that states a behaviour, command, path, name or shape the current tree does not have, with the output that contradicts it. It is always type:fix, and category:experience except for the org rulebook's own text, which is category:governance; when the code is the wrong side the issue carries another basis."
     },
     {
@@ -182,6 +207,7 @@
       "axis": "basis",
       "color": "D93F0B",
       "description": "An observed wrong output with a reproducing command; a D-id may corroborate.",
+      "shared_test": "remedy",
       "test": "The issue names an observed wrong output with a reproducing command. A cited D-id or rule may corroborate it, but the basis is the observed behaviour; a capability that does not exist and has no wrong output is basis:request, and a known non-conformance with no current wrong output is basis:debt."
     },
     {
@@ -189,14 +215,16 @@
       "axis": "basis",
       "color": "BFD4F2",
       "description": "A requested capability or DESIGN amendment; nothing violated, no output wrong.",
-      "test": "The issue asks for a capability, a repository or an addition someone needs, states who needs it and why, and names no violated requirement and no wrong output. A deliberate DESIGN amendment is request; a missing capability a cited requirement already demands is basis:debt; a live wrong output is basis:behavior."
+      "shared_test": "remedy",
+      "test": "The issue asks for a capability, a repository or an addition someone needs, states who needs it and why, and names no violated requirement and no wrong output. A deliberate DESIGN amendment is request; a missing capability a cited requirement already demands is basis:debt; a live wrong output is basis:behavior. A repository or component that lacks a mechanism others have is request, unless the issue cites a requirement that demands it there."
     },
     {
       "name": "basis:debt",
       "axis": "basis",
       "color": "C5DEF5",
       "description": "Known debt: design debt, duplication, legacy, cleanup, missing coverage.",
-      "test": "Known non-conformance or cleanup with nothing observed wrong: design debt (non-conforming code a change did not touch; DESIGN lacks a shape the tree has, or the tree lacks what DESIGN requires), duplication, dead code, a legacy name, a workaround to remove, missing coverage, a dependency or pin wave. A live wrong output is basis:behavior; a requested addition or DESIGN amendment is basis:request."
+      "shared_test": "remedy",
+      "test": "Known non-conformance or cleanup with nothing observed wrong: design debt (non-conforming code a change did not touch; DESIGN lacks a shape the tree has, or the tree lacks what DESIGN requires), duplication, dead code, a legacy name, a workaround to remove, the ports, lint findings, version notices and missing checks that the shared test names, a dependency or pin wave. A live wrong output is basis:behavior; a requested addition or DESIGN amendment is basis:request."
     },
     {
       "name": "requires:none",
@@ -252,7 +280,7 @@
       "axis": "requires",
       "color": "D29922",
       "description": "Needs a VM substrate (a hypervisor-backed vm deploy) to test.",
-      "test": "The fresh proof must run in a VM: the substrate kind vm (spec/schema/status.cue _substrateKind) or the nesting word vm (spec/schema/capability.cue _nesting)."
+      "test": "The fresh proof boots a VM or runs inside one, so its host must be able to run VMs: the substrate kind vm (spec/schema/status.cue _substrateKind) or the nesting word vm (spec/schema/capability.cue _nesting). A guest that a Kubernetes cluster runs is requires:kubernetes instead of this value, with requires:kvm when its node boots the guest with KVM. A proof that boots the VM itself carries requires:kvm too."
     },
     {
       "name": "requires:kubernetes",
