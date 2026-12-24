@@ -77,7 +77,7 @@ names_an_earlier_commit() {
 }
 refuses_a_commit_off_main() {
   local commit
-  for commit in "$PROPOSED" "${THEN//[0-9a-f]/d}" "${THEN:0:12}" main; do
+  for commit in "$PROPOSED" "${THEN//[0-9a-f]/d}" "${THEN:0:12}" main ".*" "$THEN"$'\n'"$THEN"; do
     if name "$1" pull_request opencharly/opencharly "" "$commit"; then return 1; fi
     [ ! -s "$STATE/out" ] || return 1
   done
@@ -152,7 +152,7 @@ check names_main "$STATE/name.sh" "the commit main stands at is named"
 check names_main_in_a_queue "$STATE/name.sh" "another repository's queue is given main's commit too"
 check names_the_base "$STATE/name.sh" "the umbrella's queue is given the entry's base"
 check names_an_earlier_commit "$STATE/name.sh" "the emergency variable names an earlier commit of main"
-check refuses_a_commit_off_main "$STATE/name.sh" "it names no proposed, unknown, shortened or symbolic one"
+check refuses_a_commit_off_main "$STATE/name.sh" "it names no proposed, unknown, shortened or symbolic one, and no pattern"
 check refuses_no_base "$STATE/name.sh" "a queue entry of the umbrella without a base names no commit"
 check refuses_unreadable "$STATE/name.sh" "an umbrella that cannot be read names no commit"
 check fetches_the_commit "$STATE/fetch.sh" "the tools are the named commit's, though main has moved on"
@@ -234,6 +234,7 @@ control names_the_base "$STATE/name.sh" 's/merge_group opencharly/merge_group no
 control names_an_earlier_commit "$STATE/name.sh" '/sha=\$EARLIER/d' "the emergency variable changes nothing"
 control refuses_a_commit_off_main "$STATE/name.sh" 's/ \|\| \{ echo "::error::RULES_COMMIT is no commit of main.*/ || true/' "a pull request's commit is taken for main's"
 control refuses_a_commit_off_main "$STATE/name.sh" 's/--first-parent //' "a commit that came with a merge is taken for main's"
+control refuses_a_commit_off_main "$STATE/name.sh" '/RULES_COMMIT is no full commit id/d' "a pattern is taken for a commit of main"
 control wired "$WF" "s/github.repository == 'opencharly\/opencharly' && vars/vars/" "the emergency variable reaches every repository"
 control names_main_in_a_queue "$STATE/name.sh" 's/^( *)sha=\$\{line.*/\1sha=$BASE_SHA/' "another repository's base is taken for the umbrella's"
 control wired "$WF" 's/^( +rules_sha: .*outputs\.)sha/\1commit/' "plan hands on a commit no step wrote"
