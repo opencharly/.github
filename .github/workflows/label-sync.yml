@@ -6,7 +6,7 @@ name: label-sync
 #
 # The repos are cut into shards of SHARD_SIZE, and each shard is one job with its own token.
 # An App installation token lives one hour, and a label create costs about 0.6 s, so one
-# shard creating the whole taxonomy (156 labels) in 20 repos takes about 31 minutes: inside
+# shard creating the whole taxonomy in 20 repos takes about 31 minutes: inside
 # the token's hour and the job's timeout. The shards run one at a time (max-parallel: 1)
 # because they draw on the App installation's hourly quota, which the review and auto-merge
 # jobs share. A shard that fails is re-run on its own: the sync is idempotent.
