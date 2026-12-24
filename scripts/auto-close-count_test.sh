@@ -71,7 +71,8 @@ const src = readFileSync(stepPath, "utf8");
 const comments = JSON.parse(readFileSync(commentsPath, "utf8"));
 
 const infos = [];
-const core = { info: (m) => infos.push(String(m)), warning: () => {}, notice: () => {} };
+const outputs = {};
+const core = { info: (m) => infos.push(String(m)), setOutput: (k, v) => { outputs[k] = v; }, warning: () => {}, notice: () => {} };
 
 let posted = null;
 let closed = false;
@@ -100,7 +101,7 @@ try {
 } catch (e) {
   threw = String(e?.message || e);
 }
-process.stdout.write(JSON.stringify({ threw, closed, posted, infos }));
+process.stdout.write(JSON.stringify({ threw, closed, posted, infos, outputs }));
 HARNESS
 
 fails=0
@@ -130,8 +131,8 @@ five_blocks="[$block_comment,$block_comment,$block_comment,$block_comment,$block
 check() { # check <name> <json> <want-closed> <want-substring|-> [<want-absent>]
   local name="$1" out="$2" want_closed="$3" want="$4" absent="${5:-}"
   local got
-  got="$(printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"threw":d.get("threw"),"closed":d.get("closed"),"posted":d.get("posted"),"infos":d.get("infos")}))')"
-  if ! printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['threw'] is None, d; assert d['closed'] is $([ "$want_closed" = yes ] && echo True || echo False), d"; then
+  got="$(printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"threw":d.get("threw"),"closed":d.get("closed"),"posted":d.get("posted"),"infos":d.get("infos"),"outputs":d.get("outputs")}))')"
+  if ! printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert d['threw'] is None, d; assert d['closed'] is $([ "$want_closed" = yes ] && echo True || echo False), d; assert (d['outputs'].get('closed') == 'true') is d['closed'], d"; then
     fail "$name: expected closed=$want_closed; got $got"; return
   fi
   if [ "$want" != "-" ] && ! printf '%s' "$got" | python3 -I -c "import json,sys; d=json.load(sys.stdin); assert sys.argv[1] in (d.get('posted') or ''), d" "$want"; then
