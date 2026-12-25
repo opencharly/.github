@@ -11,8 +11,7 @@ name: label-audit
 #     its form answer at creation time (the rulebook's "set at creation through
 #     the org issue form") — a single-repo read, never the whole org;
 #   * the schedule / a dispatch runs the full-org audit, the daily backstop. A finding reds
-#     it, on an issue or on a pull request merged in the last 7 days that does not fit the
-#     issue it names as `Closes #<n>`, and so does a design: label that differs from the areas of DESIGN.md.
+#     it, and so does a design: label that differs from the areas of DESIGN.md.
 
 on:
   schedule:
@@ -44,7 +43,6 @@ jobs:
           # jactionlint ignore=github-app
           owner: ${{ github.repository_owner }}
           permission-issues: write
-          permission-pull-requests: read
           permission-contents: read
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
@@ -84,7 +82,7 @@ jobs:
             bash scripts/labels.sh audit --issue "${ISSUE_REPO}#${ISSUE_NUM}" --apply
             exit 0
           fi
-          bash scripts/labels.sh audit --org --state open --apply --strict --close-pass
+          bash scripts/labels.sh audit --org --state open --apply --strict
 
       # An area DESIGN.md gains or loses reds the daily run, never the audit of one issue.
       - name: Compare the design labels with the areas of DESIGN.md

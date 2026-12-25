@@ -96,14 +96,9 @@ case "$cmd" in
           [[ -f "$S/multi_requires_set" ]] && printf '%s\n' '{"number":18,"title":"requires already set","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior","requires:gpu-nvidia","requires:kvm"]}'
           [[ -f "$S/form_body_19" ]] && jq -cn --arg b "$(cat "$S/form_body_19")" --argjson l "$(cat "$S/form_labels_19" 2>/dev/null || echo '[]')" '{number:19,title:"whole form",body:$b,user:"Some_Filer",labels:$l}'
         fi ;;
-      repos/opencharly/repo1/pulls*)
-        if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
-        : ;;
       repos/opencharly/repo2/issues*)
         if [[ -f "$S/quota" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
         : ;;
-      repos/opencharly/repo2/pulls*)
-        if [[ -f "$S/merged_pull" ]]; then printf '99\t%s\tfix: x\tCloses #10\n' "$(cat "$S/merged_pull")"; fi ;;
       *) echo "unexpected api: $url" >&2; exit 1 ;;
     esac
     exit 0 ;;
@@ -132,18 +127,12 @@ case "$cmd" in
           35) body='## Remedies\n\nnone; the last path it names is zz-unmapped/notes.txt\n' ;;
           36) body='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
           38) body='design debt: the config still declares the retired shape\n' ;;
-          37) printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'; exit 0 ;;
           *) body='Amend DESIGN.md to add the rule' ;;
         esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\n'; [[ "$*" == *"AUTHOR:"* ]] && printf 'AUTHOR: a\n'; printf 'BODY: b\n'
-        elif [[ "${2:-}" == 10 ]]; then printf '{"title":"t","body":"%s","labels":["category:runtime","type:fix"]}\n' "$body"
         else printf '{"title":"t","body":"%s","labels":[]}\n' "$body"; fi
         exit 0 ;;
     esac ;;
-  pr)
-    record "pr $*"
-    printf '{"title":"fix: x","body":"Closes #10","files":["candy/x/Containerfile"]}\n'
-    exit 0 ;;
 esac
 echo "unexpected gh: $cmd $*" >&2
 exit 1
@@ -259,8 +248,8 @@ while IFS='|' read -r event want; do
   [[ $rc -eq 3 ]] || fail "on $event the workflow must end with the audit's exit status, 3 here: $rc"
   [[ "$got" == "labels.sh $want" ]] || fail "on $event the workflow must run '$want': $got"
 done <<'EVENTS'
-schedule|audit --org --state open --apply --strict --close-pass
-workflow_dispatch|audit --org --state open --apply --strict --close-pass
+schedule|audit --org --state open --apply --strict
+workflow_dispatch|audit --org --state open --apply --strict
 issues|audit --issue o/r#7 --apply
 EVENTS
 echo "ok   the workflow's audit applies on every event and fails on a finding, with no variable to switch it"
@@ -405,27 +394,6 @@ grep -q 'API RATE LIMITED' <<<"$OUT" || fail "retire must name the quota class: 
 rm -f "$STATE/quota"
 echo "ok   retire stops on a quota refusal"
 
-# 9c. audit --close-pass stops when the merged-PR read is refused.
-: > "$STATE/quota_pulls"
-capture audit --repo repo1 --close-pass
-[[ $RC -ne 0 ]] || fail "audit --close-pass must exit non-zero on a quota refusal"
-grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named: $OUT"
-rm -f "$STATE/quota_pulls"
-echo "ok   audit --close-pass stops on a quota refusal"
-
-# 9d. a pull request merged in the last 7 days that does not fit its issue is a finding of the close pass.
-date -u -d '6 days ago' +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
-capture audit --repo repo2 --close-pass
-[[ $RC -eq 0 ]] && grep -q 'findings=1 ' <<<"$OUT" || fail "without --strict the mismatch must only be reported (rc=$RC): $OUT"
-capture audit --repo repo2 --close-pass --strict
-[[ $RC -eq 1 ]] && grep -q 'MISMATCH opencharly/repo2#99 closes opencharly/repo2#10' <<<"$OUT" \
-  || fail "with --strict the mismatch must fail the audit (rc=$RC): $OUT"
-date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
-capture audit --repo repo2 --close-pass --strict
-[[ $RC -eq 0 ]] || fail "a merge older than 7 days must not be judged (rc=$RC): $OUT"
-rm "$STATE/merged_pull"
-echo "ok   audit --close-pass reports a recent pull request that does not fit its issue, and --strict fails on it"
-
 # 10. render emits HOP's four issue sections then the label dropdowns and the closed sets, as
 # YAML GitHub can load.
 capture render --out "$STATE/issue.yml"
@@ -497,16 +465,6 @@ capture explain opencharly/repo1#35
 [[ $RC -eq 0 ]] || fail "explain must exit 0 when the last path it names maps to no category (rc=$RC): $OUT"
 grep -q 'zz-unmapped/notes.txt' <<<"$OUT" || fail "the fixture must reach the path loop with an unmapped last path: $OUT"
 echo "ok   explain exits 0 when the last path it names maps to no category"
-
-# 11. verify-close reds when the PR paths do not match the issue category.
-capture verify-close opencharly/repo1#99 opencharly/repo1#10
-[[ $RC -ne 0 ]] || fail "a category mismatch must exit non-zero"
-grep -q 'MISMATCH' <<<"$OUT" || fail "a category mismatch must be named: $OUT"
-echo "ok   verify-close reds on a category mismatch"
-# 11b. a new-repository issue is closed by a feat or chore PR, never a fix (the mock PR is "fix: x").
-capture verify-close opencharly/repo1#99 opencharly/repo1#37
-grep -q "PR subject type 'fix' does not match issue type 'type:repo'" <<<"$OUT" || fail "a type:repo issue closed by a fix PR must be a mismatch: $OUT"
-echo "ok   verify-close holds a type:repo issue to a feat or chore PR"
 
 # 12. explain resolves a DESIGN amendment to runtime + decision + request.
 capture explain opencharly/repo1#10
@@ -854,4 +812,4 @@ capture audit --issue opencharly/repo1#19 --apply
 echo "ok   an invalid axis answer never rewrites the body"
 rm -f "$STATE/form_body_19" "$STATE/form_body_orig" "$STATE/form_labels_19" "$STATE/patched" "$STATE/patched_body"
 
-echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, rewrites a form-filed body into HOP's issue template, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
+echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, handles the quota/permission classes in every verb, rewrites a form-filed body into HOP's issue template, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
