@@ -51,9 +51,9 @@ Canonical files:
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
   (dry-run by default; `labels.sh shards` cuts the repositories into shards of 20, and each
   shard is one job with its own App token, run one at a time, so a sync never outlives its
-  token's hour or exhausts the installation's quota) and report missing-required, doubled-single-valued, forbidden and
-  unknown labels
-  daily (report-only until the backfill). The daily run also compares the `design:` labels with the
+  token's hour or exhausts the installation's quota), and audit every open issue daily: the audit
+  makes labels of the issue form's answers, and fails on a missing-required, doubled-single-valued,
+  forbidden or unknown label. The daily run also compares the `design:` labels with the
   areas of the umbrella's `DESIGN.md`, and a difference fails it. Each label's test is in
   `labels/taxonomy.json`, a test that several labels share stated once in `shared_tests`; the
   umbrella's `/charly-internals:issues` says how to apply them.

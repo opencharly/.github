@@ -428,8 +428,9 @@ file. The daily run of the label audit makes this comparison, and a difference f
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default), one shard of
 20 repositories per job, each job with its own App token, one job at a time, so no sync outlives
 its token's hour;
-`.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
-forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
+`.github/workflows/label-audit.yml` runs daily over every open issue: it makes labels of the issue
+form's answers, and fails on a missing-required, doubled-single-valued, forbidden or unknown label.
+An issue filed in this repository is audited when it is opened, edited or reopened. `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
 Remedies the filer already has — then one dropdown per label axis, and applies no static labels.

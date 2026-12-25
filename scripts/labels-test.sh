@@ -242,6 +242,22 @@ grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=basis
 ! grep -q 'api -X POST repos/opencharly/repo1/issues/12/labels' "$STATE/calls" || fail "a complete axis must not be re-applied"
 echo "ok   audit --apply maps the form answer only"
 
+# 6f. the workflow's audit applies on every event, and a finding fails every run but an issue's.
+mkdir -p "$STATE/audit-step/scripts"
+echo 'echo "labels.sh $*"' > "$STATE/audit-step/scripts/labels.sh"
+python3 -c 'import sys, yaml
+print(next(s["run"] for s in yaml.safe_load(open(sys.argv[1]))["jobs"]["audit"]["steps"] if s.get("name") == "Audit the org issue-label taxonomy"))' \
+  "$root/.github/workflows/label-audit.yml" > "$STATE/audit-step/run.sh"
+while IFS='|' read -r event want; do
+  got="$(cd "$STATE/audit-step" && env -i PATH="$PATH" EVENT_NAME="$event" ISSUE_REPO=o/r ISSUE_NUM=7 bash run.sh)"
+  [[ "$got" == "labels.sh $want" ]] || fail "on $event the workflow must run '$want': $got"
+done <<'EVENTS'
+schedule|audit --org --state open --apply --strict --close-pass
+workflow_dispatch|audit --org --state open --apply --strict --close-pass
+issues|audit --issue o/r#7 --apply
+EVENTS
+echo "ok   the workflow's audit applies on every event and fails on a finding, with no variable to switch it"
+
 # 6g. a quota refusal during audit --apply stops it: no further write, the repo unevaluated.
 # Issue 10 has two missing axes and issue 17 comes after it, so a lost stop writes again.
 : > "$STATE/calls"; : > "$STATE/quota_apply"; : > "$STATE/multi_requires"
