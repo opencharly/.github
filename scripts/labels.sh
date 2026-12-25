@@ -1318,7 +1318,8 @@ cmd_validate() {
 }
 
 usage() {
-  sed -n '3,32p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
+  # The comment at the top of this file, from its third line to its end.
+  sed -n -E '1,2d; /^#/!q; s/^# ?//p' "${BASH_SOURCE[0]}"
 }
 
 main() {

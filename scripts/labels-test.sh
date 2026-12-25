@@ -466,6 +466,15 @@ capture explain opencharly/repo1#35
 grep -q 'zz-unmapped/notes.txt' <<<"$OUT" || fail "the fixture must reach the path loop with an unmapped last path: $OUT"
 echo "ok   explain exits 0 when the last path it names maps to no category"
 
+# 11. an unknown verb and an unknown flag are refused by name; the usage is the script's whole header.
+capture verify-close opencharly/repo1#99 opencharly/repo1#10
+[[ $RC -ne 0 ]] && grep -q "unknown verb 'verify-close'" <<<"$OUT" || fail "an unknown verb must be refused by name (rc=$RC): $OUT"
+want="$(awk 'NR > 2 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$STATE/repo/scripts/labels.sh")"
+[[ "$(grep -v "^labels: FAIL" <<<"$OUT")" == "$want" ]] || fail "the usage must be the header, all of it and nothing after it: $OUT"
+capture audit --org --close-pass
+[[ $RC -ne 0 ]] && grep -q "audit: unknown flag '--close-pass'" <<<"$OUT" || fail "an unknown flag must be refused by name (rc=$RC): $OUT"
+echo "ok   an unknown verb and an unknown flag are refused, and the usage is the whole header"
+
 # 12. explain resolves a DESIGN amendment to runtime + decision + request.
 capture explain opencharly/repo1#10
 [[ $RC -eq 0 ]] || fail "explain must succeed: $OUT"
