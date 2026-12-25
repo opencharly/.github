@@ -102,7 +102,8 @@ case "$cmd" in
       repos/opencharly/repo2/issues*)
         if [[ -f "$S/quota" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
         : ;;
-      repos/opencharly/repo2/pulls*) : ;;
+      repos/opencharly/repo2/pulls*)
+        if [[ -f "$S/merged_pull" ]]; then printf '99\t%s\tfix: x\tCloses #10\n' "$(cat "$S/merged_pull")"; fi ;;
       *) echo "unexpected api: $url" >&2; exit 1 ;;
     esac
     exit 0 ;;
@@ -241,6 +242,28 @@ grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=basis
 ! grep -q 'api -X POST repos/opencharly/repo1/issues/11/labels' "$STATE/calls" || fail "a multi-value axis must never be auto-picked"
 ! grep -q 'api -X POST repos/opencharly/repo1/issues/12/labels' "$STATE/calls" || fail "a complete axis must not be re-applied"
 echo "ok   audit --apply maps the form answer only"
+
+# 6f. the workflow's audit applies on every event, and a finding fails every run but an issue's.
+mkdir -p "$STATE/audit-step/scripts"
+echo 'echo "labels.sh $*"; exit 3' > "$STATE/audit-step/scripts/labels.sh"
+python3 - "$root/.github/workflows/label-audit.yml" > "$STATE/audit-step/run.sh" <<'PY' || fail "label-audit.yml must run its audit with no variable to switch it and no tolerated failure"
+import sys, yaml
+text = open(sys.argv[1]).read()
+job = yaml.safe_load(text)["jobs"]["audit"]
+step = next(s for s in job["steps"] if s.get("name") == "Audit the org issue-label taxonomy")
+print(step["run"])
+sys.exit("vars.LABELS_" in text or "continue-on-error" in job or "continue-on-error" in step or "if" in step)
+PY
+while IFS='|' read -r event want; do
+  rc=0; got="$(cd "$STATE/audit-step" && env -i PATH="$PATH" EVENT_NAME="$event" ISSUE_REPO=o/r ISSUE_NUM=7 bash run.sh)" || rc=$?
+  [[ $rc -eq 3 ]] || fail "on $event the workflow must end with the audit's exit status, 3 here: $rc"
+  [[ "$got" == "labels.sh $want" ]] || fail "on $event the workflow must run '$want': $got"
+done <<'EVENTS'
+schedule|audit --org --state open --apply --strict --close-pass
+workflow_dispatch|audit --org --state open --apply --strict --close-pass
+issues|audit --issue o/r#7 --apply
+EVENTS
+echo "ok   the workflow's audit applies on every event and fails on a finding, with no variable to switch it"
 
 # 6g. a quota refusal during audit --apply stops it: no further write, the repo unevaluated.
 # Issue 10 has two missing axes and issue 17 comes after it, so a lost stop writes again.
@@ -389,6 +412,19 @@ capture audit --repo repo1 --close-pass
 grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named: $OUT"
 rm -f "$STATE/quota_pulls"
 echo "ok   audit --close-pass stops on a quota refusal"
+
+# 9d. a pull request merged in the last 7 days that does not fit its issue is a finding of the close pass.
+date -u -d '6 days ago' +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
+capture audit --repo repo2 --close-pass
+[[ $RC -eq 0 ]] && grep -q 'findings=1 ' <<<"$OUT" || fail "without --strict the mismatch must only be reported (rc=$RC): $OUT"
+capture audit --repo repo2 --close-pass --strict
+[[ $RC -eq 1 ]] && grep -q 'MISMATCH opencharly/repo2#99 closes opencharly/repo2#10' <<<"$OUT" \
+  || fail "with --strict the mismatch must fail the audit (rc=$RC): $OUT"
+date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
+capture audit --repo repo2 --close-pass --strict
+[[ $RC -eq 0 ]] || fail "a merge older than 7 days must not be judged (rc=$RC): $OUT"
+rm "$STATE/merged_pull"
+echo "ok   audit --close-pass reports a recent pull request that does not fit its issue, and --strict fails on it"
 
 # 10. render emits HOP's four issue sections then the label dropdowns and the closed sets, as
 # YAML GitHub can load.
