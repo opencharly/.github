@@ -1,15 +1,18 @@
 name: label-audit
 
-# Audit every open issue for exactly one category:, one type: and one basis:, and make a label of
-# every answer the issue form holds, on every axis. There is no fallback label: a missing required
-# axis or a doubled single-valued axis is reported, never guessed.
+# Audit every open issue for exactly one category:, one type: and one basis:, and add the issue
+# form's valid answers as labels: on a single-valued axis only when it has none, on a multi-valued
+# axis each one that is missing, and none on an axis that carries a label the taxonomy refuses.
+# There is no fallback label: a missing required axis or a doubled single-valued axis is reported,
+# never guessed.
 #
 # TWO SCOPES, ONE PARSER:
 #   * an `issues` event (opened/edited/reopened) audits THAT issue only, applying
 #     its form answer at creation time (the rulebook's "set at creation through
 #     the org issue form") — a single-repo read, never the whole org;
 #   * the schedule / a dispatch runs the full-org audit, the daily backstop. A finding reds
-#     it, and so does a design: label that differs from the areas of DESIGN.md.
+#     it, on an issue or on a pull request merged in the last 7 days that does not fit the
+#     issue it closes, and so does a design: label that differs from the areas of DESIGN.md.
 
 on:
   schedule:
