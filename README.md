@@ -16,7 +16,7 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`, `design:` and
   `origin:` axes, with no bare value naming two axes except on a pair of axes that
   declares it shares values, and the
-  sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
+  sync/audit/classify/apply/migrate/validate/retire/render/sample/explain
   tooling and its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
   required `validate / validate` check AND branch protection. On GitHub Team it
@@ -377,8 +377,8 @@ belongs to: one area hive, read from the org map's section of the issue's reposi
 and of the remedy's repository from the `PLAN` on, plus any distro, backend or substrate hive the
 work is specific to, in the shipped schema's own words (the hive model is the umbrella's
 `HIVE.md`). `rule` (multi-valued) names the rulebook ids the issue names as violated, and from
-the `PLAN` on those whose obligation the remedy changes; `design` (multi-valued) names the `DESIGN.md`
-areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
+the `PLAN` on also those whose obligation the remedy changes; `design` (multi-valued) names the
+`DESIGN.md` areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
 states an optional single-valued axis as "at most one".
 
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
@@ -410,8 +410,7 @@ jq -r --arg a hive '(.labels | map(select(.axis == $a))) as $l
 The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
 a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
-`classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
-of `audit --json` — names its axis.
+`classify` and `explain`, and the field names of `audit --json` — names its axis.
 
 `labels/category-rules.json` records the **generic** path/action evidence the
 classifier uses. It contains **no repository names and no repo→category defaults**:
@@ -419,7 +418,7 @@ every category is available in every repository, and a new or future repository 
 no rule change. A new repository inherits the labels from the bootstrap/label-sync;
 no per-repo label config is needed.
 `scripts/labels.sh` owns sync, shards, audit, classify, apply, migrate, validate, retire,
-render, verify-close, sample and explain; its offline mock-`gh` test is
+render, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
@@ -430,8 +429,7 @@ file. The daily run of the label audit makes this comparison, and a difference f
 its token's hour;
 `.github/workflows/label-audit.yml` runs daily over every open issue: it adds the issue
 form's valid answers as the labels an issue lacks, and fails on a missing-required,
-doubled-single-valued, forbidden or unknown label, or on a pull request merged in the last 7 days
-that does not fit the issue it names as `Closes #<n>`.
+doubled-single-valued, forbidden or unknown label.
 An issue filed in this repository is audited when it is opened, edited or reopened. `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
