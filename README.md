@@ -11,12 +11,12 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   `## Verification`, then `## Rulebook compliance`,
   `## Change classification` and `## Filed issues`. The validator judges the
   description as text, so its evidence is the output pasted under `## Verification`.
-- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: 156
-  closed labels on eight axes, exactly one `category:`, one `type:` and one
+- **`labels/` + `scripts/labels.sh`** — the org-wide issue-label taxonomy: a
+  closed set of labels on eight axes, exactly one `category:`, one `type:` and one
   `basis:` per issue plus the optional `requires:`, `hive:`, `rule:`, `design:` and
   `origin:` axes, with no bare value naming two axes except on a pair of axes that
   declares it shares values, and the
-  sync/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
+  sync/audit/classify/apply/migrate/validate/retire/render/sample/explain
   tooling and its offline mock-`gh` test `scripts/labels-test.sh`.
 - **`scripts/org-ruleset.sh`** — the SINGLE organization-wide owner of BOTH the
   required `validate / validate` check AND branch protection. On GitHub Team it
@@ -357,18 +357,19 @@ Setup (already done org-wide):
 Every issue in the org carries **exactly one `category:`, one `type:` and one `basis:`**
 from the closed sets in `labels/taxonomy.json`, and **any number of optional `requires:`
 values** when the fresh proof needs a specific environment. The same labels exist in every
-non-archived repo; the taxonomy is generic (no repo or product names), and there is
-**no fallback value**: an issue that cannot be decided is improved or split.
+non-archived repo; the required axes and `requires` are generic (their tests name no
+product repository), and there is **no fallback value**: an issue that cannot be decided is
+improved or split.
 
 | Axis | Values |
 |---|---|
 | `category` | runtime, delivery, verification, experience, governance, hygiene |
 | `type` | fix, repo, feat, decision, spec, docs, chore |
 | `basis` | rulebook, outdated, behavior, request, debt |
-| `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (14) |
+| `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (13) |
 | `hive` | area: charly, verify, platform, deploy, services, desktop, ai, devtools; target: the 13 `#Distros` ids, the engines podman/docker/containerd, the VM backends libvirt/qemu/krun, the substrates pod/vm/kubernetes/local/kindcluster/kubevirt/firecracker |
 | `rule` | c0–c12, u1–u5, s1–s4, l1–l3 |
-| `design` | d-<area>, one per requirement area of `DESIGN.md` (43) |
+| `design` | d-<area>, one per requirement area of `DESIGN.md` |
 | `origin` | regression, block, automation, person, session |
 
 `requires` is one of the **optional, multi-valued** axes: the test environment a fresh C11
@@ -388,8 +389,8 @@ belongs to: one area hive, read from the org map's section of the issue's reposi
 and of the remedy's repository from the `PLAN` on, plus any distro, backend or substrate hive the
 work is specific to, in the shipped schema's own words (the hive model is the umbrella's
 `HIVE.md`). `rule` (multi-valued) names the rulebook ids the issue names as violated, and from
-the `PLAN` on those whose obligation the remedy changes; `design` (multi-valued) names the `DESIGN.md`
-areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
+the `PLAN` on also those whose obligation the remedy changes; `design` (multi-valued) names the
+`DESIGN.md` areas the issue is about; `origin` (single-valued) says how the issue came to be filed. A form
 states an optional single-valued axis as "at most one".
 
 `category` is the capability the remedy changes, `type` is the remedy, and `basis` is what
@@ -400,11 +401,28 @@ declares it for `requires`, because both name the same closed schema word in two
 `hive:podman` is the work, `requires:podman` the proof's host — and every query names the
 full `axis:value`. A DESIGN-cited live defect is `basis:behavior`, a deliberate DESIGN
 amendment is `basis:request`, and design debt/DESIGN gaps are `basis:debt`; the D-id is
-named in the issue's text. The axes are declared once, in
+named in the issue's text.
+
+A value's test is its label's `test` in `taxonomy.json`. Where the label names a `shared_test`, its
+test is that entry of `shared_tests` read together with the label's own `test`. For a `category:`,
+`type:` or `basis:` label the own `test` is a full test, and a case that the shared test settles is
+settled, whatever the own `test` says. For every other label with a shared test it holds only the
+label's own facts: for a shared test that says `<ID>`, the id. An axis that lists `shared_tests` has
+every label name one of them. `labels.sh validate` refuses a label without a test, a label that
+names no shared test of its axis or whose own facts are not in their form, a shared test that no
+label uses, and one text in three labels whose own `test` is a full test.
+To print one axis with its shared tests:
+
+```sh
+jq -r --arg a hive '(.labels | map(select(.axis == $a))) as $l
+  | (.shared_tests | to_entries[] | select(.key as $k | any($l[]; .shared_test == $k)) | "## \(.key)\n\(.value)\n"),
+    ($l[] | "\(.name)\t[\(.shared_test // "own test")] \(.test)")' labels/taxonomy.json
+```
+
+The axes are declared once, in
 `taxonomy.json`: sync, audit, applying a form's answers and rendering the form iterate them, so
 a new axis is a taxonomy edit. What reads one axis's meaning — the proposal of each value in
-`classify` and `explain`, `verify-close`'s map from a type to a commit subject, and the field names
-of `audit --json` — names its axis.
+`classify` and `explain`, and the field names of `audit --json` — names its axis.
 
 `labels/category-rules.json` records the **generic** path/action evidence the
 classifier uses. It contains **no repository names and no repo→category defaults**:
@@ -412,23 +430,26 @@ every category is available in every repository, and a new or future repository 
 no rule change. A new repository inherits the labels from the bootstrap/label-sync;
 no per-repo label config is needed.
 `scripts/labels.sh` owns sync, shards, audit, classify, apply, migrate, validate, retire,
-render, verify-close, sample and explain; its offline mock-`gh` test is
+render, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
-renames[] contract.
+renames[] contract, and with `--design <DESIGN.md>` that the `design:` labels are the areas of that
+file. The daily run of the label audit makes this comparison, and a difference fails it.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default), one shard of
 20 repositories per job, each job with its own App token, one job at a time, so no sync outlives
 its token's hour;
-`.github/workflows/label-audit.yml` reports missing-required, doubled-single-valued,
-forbidden and unknown labels daily (report-only until the backfill). `.github/ISSUE_TEMPLATE/issue.yml`
+`.github/workflows/label-audit.yml` runs daily over every open issue: it adds the issue
+form's valid answers as the labels an issue lacks, and fails on a missing-required,
+doubled-single-valued, forbidden or unknown label.
+An issue filed in this repository is audited when it is opened, edited or reopened. `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
 Remedies the filer already has — then one dropdown per label axis, and applies no static labels.
 The audit turns those dropdown answers into labels and then rewrites the body into HOP's
-template, so a filed issue never repeats its labels and reads like one filed by an agent. The full yes/no tests,
-precedence rules and the design/rulebook violation table live in the umbrella's
-`/charly-internals:issues` (`references/labels.md`).
+template, so a filed issue never repeats its labels and reads like one filed by an agent. The tests
+in `taxonomy.json` decide between two values of a required axis; what they leave to the reader is in
+the umbrella's `/charly-internals:issues` (`references/labels.md`).
 
 ## Org-wide CI runners — the label contract
 

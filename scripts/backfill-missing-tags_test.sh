@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # The missing-tag backfill's own coverage (opencharly/.github#294).
 #
-# WHY IT EXISTS. The caller reconcile writes straight to `main`, outside the merge path
-# that mints a CalVer tag. A write that bypasses it leaves the head untagged — a
-# `docs: add CHANGELOG …` commit included — so the one-tag-per-landing record has a hole.
-# The backfill
-# tags those heads. A wrong tag is worse than no tag, so each property below is load-
-# bearing and each arm can fail:
+# WHY IT EXISTS. A commit written straight to `main` is outside the merge path that mints a
+# CalVer tag. It leaves the head untagged — a `docs: add CHANGELOG …` commit included — so the
+# one-tag-per-landing record has a hole. The backfill tags those heads. A wrong tag is worse
+# than no tag, so each property below is load-bearing and each arm can fail:
 #
 #   1. a head with NO tag gets a tag at that head;
 #   2. a head whose subject is a `docs: add CHANGELOG …` line is tagged like any other —
@@ -93,7 +91,7 @@ case "$all" in
     if [ -f "$state/rate_limit_subject" ]; then
       echo '{"message":"API rate limit exceeded for user ID 265000000.","status":"403"}' >&2; exit 1
     fi
-    if [ -f "$state/changelog" ]; then printf 'docs: add CHANGELOG 2026.314.0800 for PR #1\n'; else printf 'ci: reconcile the tag-on-merge caller with the canonical template\n'; fi
+    if [ -f "$state/changelog" ]; then printf 'docs: add CHANGELOG 2026.314.0800 for PR #1\n'; else printf 'fix: a commit written straight to main\n'; fi
     exit 0 ;;
   "api "*"/contents/"*)
     # CALLS counts how many repos reached the API, so an arm can prove the run STOPS paying
@@ -114,11 +112,11 @@ reset() { rm -f "$STATE/tags_sha" "$STATE/changelog" "$STATE/no_caller" "$STATE/
 run()   { PATH="$STATE/bin:$PATH" OPENCHARLY_ORG=fixture RECONCILE_REPOS="${1:-}" BF_STATE="$STATE" BF_HEAD="$HEAD_SHA" BF_DATE="$DATE" \
             bash "$STATE/repo/scripts/backfill-missing-tags.sh" "${2:-}" >"$STATE/out" 2>&1; }
 
-# 1. an unexplained head is tagged at that head
+# 1. an untagged head is tagged at that head
 reset fixture; run fixture --apply || { cat "$STATE/out" >&2; fail "apply run failed"; }
 cat "$STATE/out" >&2; cat "$STATE/created" >&2; grep -q "ref=refs/tags/v2026.314.0800" "$STATE/created" || { cat "$STATE/out" >&2; cat "$STATE/created" >&2; fail "expected a plain CalVer tag"; }
 grep -q "sha=$HEAD_SHA" "$STATE/created" || fail "expected the tag at the head commit"
-echo "ok   an unexplained head is tagged at that head"
+echo "ok   an untagged head is tagged at that head"
 
 # 2. a `docs: add CHANGELOG …` tip is an ORDINARY untagged head — no subject earns an
 #    exemption. Its PARENT is at a tag and the head itself is not: the shape that leaves

@@ -5,23 +5,22 @@
 # category, type and basis, required and single; requires, optional and multi-valued) and labels/category-rules.json (generic path/action evidence; no
 # repository names and no repo→category defaults). This script owns every
 # mechanical operation: sync, shards, audit, classify, apply, migrate, validate, retire, render,
-# verify-close, sample and explain. There is NO fallback label: an issue that cannot be decided is
+# sample and explain. There is NO fallback label: an issue that cannot be decided is
 # under-specified or split, never stamped with a guess.
 #
 # Usage:
 #   bash scripts/labels.sh sync       [--org] [--repo <name>]... [--repos "<a b>"] [--dry-run]
 #   bash scripts/labels.sh shards     --size N [--repos "<a b>"]
 #   bash scripts/labels.sh audit      [--org] [--repo ...] [--state open|closed|all] [--issue <owner/repo#N>] [--apply]
-#                                     [--strict] [--json] [--close-pass] [--dry-run]
+#                                     [--strict] [--json] [--dry-run]
 #                                     (--apply also rewrites a form-filed body into HOP's issue
 #                                      template once its label answers are labels)
 #   bash scripts/labels.sh classify   [--org] [--repo ...] [--state open] [--out FILE]
 #   bash scripts/labels.sh apply      --from FILE [--dry-run] [--replace-axis AXIS]...
 #   bash scripts/labels.sh migrate    [--from OLD --to NEW | --all] [--org] [--repo ...] [--repos "..."] [--dry-run]
-#   bash scripts/labels.sh validate
+#   bash scripts/labels.sh validate   [--design DESIGN.md]
 #   bash scripts/labels.sh retire     [--org] [--repo ...] [--after-backfill] [--snapshot-out FILE] [--dry-run]
 #   bash scripts/labels.sh render     [--out FILE]
-#   bash scripts/labels.sh verify-close <owner/repo#pr> <owner/repo#issue>
 #   bash scripts/labels.sh sample     [--n 20] [--out FILE] [--from FILE] [--record] [--set NAME] [--revision REV]
 #   bash scripts/labels.sh explain    <owner/repo#issue>
 #
@@ -76,6 +75,34 @@ validate_spec() {
     | .[] | "\(.[0].value) (axes: \((map(.axis) | unique | join(", "))))"
   ' "$SPEC")"
   [[ -z "$collision" ]] || die "cross-axis value collision: $collision"
+  # A label's test is its shared test, where it names one, with the label's own text: a full
+  # test under `remedy`, whose cases come first, and the label's own facts under every other. An axis
+  # that lists shared_tests has a label name one of them, so a label never stands with its facts
+  # alone. Under a shared test that says <ID>, the label's test is that id.
+  bad="$(jq -r '(.labels[] | {name, test}), (.shared_tests // {} | to_entries[] | {name: "shared_tests.\(.key)", test: .value})
+    | select((.test | type) != "string" or (.test | test("\\S") | not)) | .name' "$SPEC")"
+  [[ -z "$bad" ]] || die "no test text: $bad"
+  bad="$(jq -r '(.shared_tests // {}) as $s | (.axes | map({key: .name, value: .shared_tests}) | from_entries) as $of
+    | .labels[] | select(.shared_test as $t
+        | (has("shared_test") and (($t | type) != "string" or ($s | has($t) | not))) or ($of[.axis] != null and ($of[.axis] | index($t) == null)))
+    | "\(.name) names \(.shared_test // "none")"' "$SPEC")"
+  [[ -z "$bad" ]] || die "label without a shared test of its axis: $bad"
+  bad="$(jq -r '([.labels[].shared_test // empty] | unique) as $used
+    | ((.shared_tests // {} | keys[]), (.axes[].shared_tests // [])[])
+    | select(. as $k | $used | index($k) | not)' "$SPEC")"
+  [[ -z "$bad" ]] || die "shared test no label uses: $bad"
+  bad="$(jq -r '(.shared_tests // {}) as $s | .labels[] | (.name | split(":")[1]) as $v
+    | (($s[.shared_test // ""] // "") | contains("<ID>")) as $by_id
+    | select($by_id != (.test == ($v | ascii_upcase) or "distro-" + .test == $v)) | "\(.name): \(.test[0:60])"' "$SPEC")"
+  [[ -z "$bad" ]] || die "a label's test is its id exactly where its shared test says <ID>: $bad"
+  bad="$(jq -r '.labels[] | (.name | split(":")[1]) as $v
+    | select((.shared_test == "target" and (.test | test("^The (distro|container engine|VM backend|substrate) \($v) \\(spec/schema/[a-z_]+\\.cue [#_A-Za-z]+\\)\\. Dedicated repositories: [a-z0-9, -]+\\.\\z") | not))
+        or (.shared_test == "area" and (.test | test("^((Repositories|Sections|Way-of-working surfaces): ([^.]|\\.(?!\\s|\\z))+\\.( |\\z))+\\z") | not))) | .name' "$SPEC")"
+  [[ -z "$bad" ]] || die "a hive's test holds more or other than its own facts: $bad"
+  bad="$(jq -r '[.labels[] | select(.shared_test | IN(null, "remedy")) | (.name | split(":")[1] | split("-")[-1]) as $v
+      | {name, text: (.test | split($v) | join("<ID>"))}]
+    | group_by(.text)[] | select(length > 2) | map(.name) | join(", ")' "$SPEC")"
+  [[ -z "$bad" ]] || die "one test written out per label (state it once in shared_tests): $bad"
   # Every label's name starts with its declared axis.
   bad="$(jq -r '.labels[] | select((.name | split(":")[0]) != .axis) | .name' "$SPEC")"
   [[ -z "$bad" ]] || die "label name does not start with its axis: $bad"
@@ -470,7 +497,7 @@ cmd_sync() {
 # audit — report missing/multi/forbidden/unknown labels; optionally map form answers.
 # ---------------------------------------------------------------------------
 cmd_audit() {
-  local state=open apply=0 strict=0 json=0 close_pass=0 ignore_retired=0 allow="" repo rc out out2 line cls
+  local state=open apply=0 strict=0 json=0 ignore_retired=0 allow="" repo rc out out2 line cls
   local number title body newbody l
   local only_item="" only_repo="" only_num=""
   local issues=0 findings=0 missing=0 multi=0 forbidden=0 unknown_n=0 applied=0 stripped=0 failed=0
@@ -484,7 +511,6 @@ cmd_audit() {
       --apply) apply=1 ;;
       --strict) strict=1 ;;
       --json) json=1 ;;
-      --close-pass) close_pass=1 ;;
       --ignore-retired) ignore_retired=1 ;;
       --dry-run) ;;   # audit writes only with --apply; accepted so a runbook can always pass it
       *) die "audit: unknown flag '$1'" ;;
@@ -644,36 +670,6 @@ cmd_audit() {
       fi
     done <<<"$out"
   done <<<"$rows"
-  if [[ $close_pass -eq 1 ]]; then
-    local merged cutoff vrc
-    while IFS= read -r repo; do
-      [[ -z "$repo" ]] && continue
-      if [[ $RATE_LIMITED -eq 1 ]]; then L_UNEVAL+=("$repo"); continue; fi
-      gh_call merged api --paginate "repos/$ORG/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=100" \
-        --jq '.[] | select(.merged_at != null) | [.number, .merged_at, .title, .body] | @tsv'; rc=$?
-      if [[ $rc -ne 0 ]]; then
-        handle_api_class audit "$repo" "$rc"; cls=$?
-        [[ $cls -eq 4 ]] && { RATE_LIMITED=1; L_UNEVAL+=("$repo"); break; }
-        continue
-      fi
-      cutoff="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
-      while IFS=$'\t' read -r pnum pmerged ptitle pbody; do
-        [[ -z "$pnum" || "$pmerged" < "$cutoff" ]] && continue
-        while IFS= read -r closes; do
-          [[ -z "$closes" ]] && continue
-          local inum="${closes##*#}"
-          verify_close_one "$ORG/$repo#$pnum" "$ORG/$repo#$inum"; vrc=$?
-          case $vrc in
-            0) ;;
-            4) RATE_LIMITED=1; L_UNEVAL+=("$repo"); break 2 ;;
-            *)
-              findings=$((findings + 1))
-              [[ $json -eq 1 ]] && jq -cn --arg pr "$ORG/$repo#$pnum" --arg issue "$ORG/$repo#$inum" '{repo:($pr|split("#")[0]), pr:($pr|split("#")[1]|tonumber), issue:($issue|split("#")[1]|tonumber), kind:"close-mismatch"}' ;;
-          esac
-        done < <(grep -oiE '(closes|fixes|resolves)[[:space:]]+#[0-9]+' <<<"$pbody" | grep -oE '#[0-9]+' | tr -d '#')
-      done <<<"$merged"
-    done <<<"$rows"
-  fi
   say "audit: repos=$(printf '%s\n' "$rows" | sed '/^$/d' | wc -l) issues=$issues findings=$findings missing=$missing multi=$multi forbidden=$forbidden unknown=$unknown_n applied=$applied stripped=$stripped failed=$failed"
   [[ ${#L_UNEVAL[@]} -gt 0 ]] && { say "  NOT EVALUATED (${#L_UNEVAL[@]}): ${L_UNEVAL[*]}"; say "  retry with : LABELS_REPOS=\"${L_UNEVAL[*]}\" bash scripts/labels.sh audit --state $state"; exit 1; }
   [[ $failed -eq 0 ]] || exit 1
@@ -1156,74 +1152,6 @@ propose_basis() {
 }
 
 # ---------------------------------------------------------------------------
-# verify-close — compare a merged PR to the issue it closes.
-# ---------------------------------------------------------------------------
-verify_close_one() {
-  local pr_item="$1" issue_item="$2" pr_repo pr_num is_repo is_num
-  split_item "$pr_item"; pr_repo="$ITEM_REPO"; pr_num="$ITEM_NUM"
-  split_item "$issue_item"; is_repo="$ITEM_REPO"; is_num="$ITEM_NUM"
-  local pr issue rc cls
-  gh_call pr pr view "$pr_num" -R "$ORG/$pr_repo" --json title,body,files \
-    --jq '{title, body, files: [.files[].path]}'; rc=$?
-  if [[ $rc -ne 0 ]]; then
-    handle_api_class audit "$pr_repo" "$rc"; cls=$?
-    [[ $cls -eq 4 ]] && return 4
-    return 1
-  fi
-  gh_call issue issue view "$is_num" -R "$ORG/$is_repo" --json title,body,labels \
-    --jq '{title, body, labels: [.labels[].name]}'; rc=$?
-  if [[ $rc -ne 0 ]]; then
-    handle_api_class audit "$is_repo" "$rc"; cls=$?
-    [[ $cls -eq 4 ]] && return 4
-    return 1
-  fi
-  local icat itype ibasis ptitle
-  icat="$(jq -r '[.labels[] | select(startswith("category:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
-  itype="$(jq -r '[.labels[] | select(startswith("type:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
-  ibasis="$(jq -r '[.labels[] | select(startswith("basis:"))] | if length == 1 then .[0] else "" end' <<<"$issue")"
-  ptitle="$(jq -r '.title' <<<"$pr")"
-  local -a cats=()
-  local p
-  while IFS= read -r p; do
-    [[ -z "$p" ]] && continue
-    local c; c="$(map_path_category "$p")"
-    [[ -n "$c" ]] && cats+=("$c")
-  done < <(jq -r '.files[]' <<<"$pr")
-  local bad=0
-  if [[ -z "$icat" || -z "$itype" || -z "$ibasis" ]]; then
-    say "MISMATCH $issue_item — the issue must carry exactly one category, one type and one basis (has '$icat' / '$itype' / '$ibasis')"
-    bad=1
-  fi
-  if [[ -n "$icat" && ${#cats[@]} -gt 0 ]]; then
-    if ! grep -qxF "$icat" <<<"$(printf '%s\n' "${cats[@]}")"; then
-      say "MISMATCH $pr_item closes $issue_item — PR paths map to ${cats[*]}, issue says $icat"
-      bad=1
-    fi
-  fi
-  local expect=""
-  case "$itype" in
-    type:fix)   expect='fix' ;;
-    type:feat)  expect='feat' ;;
-    type:repo)  expect='feat|chore' ;;
-    type:docs)  expect='docs' ;;
-    type:chore) expect='chore|ci|refactor|test' ;;
-    type:decision) expect='decision|design|docs|feat|fix' ;;
-    type:spec)   expect='spec|fix|feat|refactor' ;;
-  esac
-  local ptype; ptype="$(sed -nE 's/^([a-z]+)(\([^)]*\))?!?:.*/\1/p' <<<"$ptitle" | head -1)"
-  if [[ -n "$expect" && -n "$ptype" ]] && ! grep -qE "^($expect)$" <<<"$ptype"; then
-    say "MISMATCH $pr_item — PR subject type '$ptype' does not match issue type '$itype'"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]]
-}
-
-cmd_verify_close() {
-  [[ $# -eq 2 ]] || die "verify-close takes <owner/repo#pr> <owner/repo#issue>"
-  verify_close_one "$1" "$2"
-}
-
-# ---------------------------------------------------------------------------
 # sample — draw N unused issues for a held-out cold-reader round; record the ids.
 # ---------------------------------------------------------------------------
 cmd_sample() {
@@ -1365,14 +1293,33 @@ cmd_explain() {
   done <<<"$paths"
 }
 
-# validate — the taxonomy's own invariants (axes, uniqueness, renames). No network.
+# validate — the taxonomy's own invariants (axes, uniqueness, renames). No network. With --design it
+# also compares the labels of the axis design with the areas that have a requirement row in that file.
 cmd_validate() {
+  local design="" areas labels bad
+  while (($#)); do
+    case "$1" in
+      --design) shift; design="${1:?validate: --design needs the path of DESIGN.md}" ;;
+      *) die "validate: unknown flag '$1'" ;;
+    esac
+    shift
+  done
   validate_spec
+  if [[ -n "$design" ]]; then
+    areas="$(sed -nE 's/^\| (D-[A-Z]+)-[0-9]+ \|.*/design:\L\1/p' "$design" | sort -u)"
+    [[ -n "$areas" ]] || die "no requirement row in $design"
+    labels="$(spec_axis_names design | sort)"
+    bad="$(comm -23 <(printf '%s\n' "$labels") <(printf '%s\n' "$areas") | paste -sd ' ')"
+    [[ -z "$bad" ]] || die "label of an area DESIGN does not have: $bad"
+    bad="$(comm -13 <(printf '%s\n' "$labels") <(printf '%s\n' "$areas") | paste -sd ' ')"
+    [[ -z "$bad" ]] || die "area of DESIGN without its label: $bad"
+  fi
   say "taxonomy: OK — $(spec_names | wc -l) labels on $(spec_axes | wc -l) axes"
 }
 
 usage() {
-  sed -n '3,32p' "${BASH_SOURCE[0]}" | sed -E 's/^# ?//'
+  # The comment at the top of this file, from its third line to its end.
+  sed -n -E '1,2d; /^#/!q; s/^# ?//p' "${BASH_SOURCE[0]}"
 }
 
 main() {
@@ -1387,7 +1334,6 @@ main() {
     validate) cmd_validate "$@" ;;
     retire) validate_spec; cmd_retire "$@" ;;
     render) validate_spec; cmd_render "$@" ;;
-    verify-close) validate_spec; cmd_verify_close "$@" ;;
     sample) validate_spec; cmd_sample "$@" ;;
     explain) validate_spec; cmd_explain "$@" ;;
     -h|--help|help|"") usage; exit 0 ;;

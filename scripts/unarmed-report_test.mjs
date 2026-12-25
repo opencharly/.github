@@ -8,7 +8,10 @@
 // The step's `script:` is extracted from .github/workflows/pr-validator.yml, so the code under
 // test is the code the workflow runs.
 //
-// usage: node scripts/unarmed-report_test.mjs [--workflow FILE]
+// `--print CLASS` prints the report of that class for run 4242 of o/r instead, and tests nothing
+// (scripts/recovery-commands_test.sh runs the command in it).
+//
+// usage: node scripts/unarmed-report_test.mjs [--workflow FILE] [--print CLASS]
 // exit 0 clean · 1 finding
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -51,7 +54,7 @@ function extractReportScript(text) {
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const MARKER = `<!-- arm-unarmed-report ${HEAD} -->`;
 
-async function runCase(script, comments) {
+async function runCase(script, comments, cls = "1") {
   const dir = mkdtempSync(join(tmpdir(), "unarmed-report-"));
   try {
     const created = [];
@@ -77,11 +80,12 @@ async function runCase(script, comments) {
       ...process.env,
       AUTHOR: "some-author",
       REVIEWED_HEAD: HEAD,
-      ARM_CLASS: "1",
+      ARM_CLASS: cls,
       ENABLE_OUTCOME: "failure",
       PR_NUMBER: "42",
       RUNNER_TEMP: dir,
-      GITHUB_RUN_ID: "1",
+      GITHUB_REPOSITORY: "o/r",
+      GITHUB_RUN_ID: "4242",
     };
     const stub = join(dir, "hop-cli-stub.mjs");
     writeFileSync(
@@ -106,6 +110,16 @@ const fail = (m) => {
 };
 
 const script = extractReportScript(readFileSync(workflow, "utf8"));
+
+const printArg = argv.indexOf("--print");
+if (printArg !== -1) {
+  if (!/^[0-4]$/.test(argv[printArg + 1] ?? "")) {
+    console.error("--print needs a class, 0 to 4");
+    process.exit(2);
+  }
+  console.log((await runCase(script, [], argv[printArg + 1])).created[0].body);
+  process.exit(0);
+}
 
 if (script.includes("updateComment")) fail("the shipped script still calls updateComment (edits a posted HOP message)");
 else ok("the shipped script calls no updateComment");

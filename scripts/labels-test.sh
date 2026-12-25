@@ -96,13 +96,9 @@ case "$cmd" in
           [[ -f "$S/multi_requires_set" ]] && printf '%s\n' '{"number":18,"title":"requires already set","body":"### Category\n\ncategory:runtime\n\n### Type\n\ntype:fix\n\n### Basis\n\nbasis:behavior\n\n### Requires\n\nrequires:gpu-nvidia, requires:kvm\n","labels":["category:runtime","type:fix","basis:behavior","requires:gpu-nvidia","requires:kvm"]}'
           [[ -f "$S/form_body_19" ]] && jq -cn --arg b "$(cat "$S/form_body_19")" --argjson l "$(cat "$S/form_labels_19" 2>/dev/null || echo '[]')" '{number:19,title:"whole form",body:$b,user:"Some_Filer",labels:$l}'
         fi ;;
-      repos/opencharly/repo1/pulls*)
-        if [[ -f "$S/quota_pulls" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
-        : ;;
       repos/opencharly/repo2/issues*)
         if [[ -f "$S/quota" ]]; then echo 'API rate limit exceeded' >&2; exit 1; fi
         : ;;
-      repos/opencharly/repo2/pulls*) : ;;
       *) echo "unexpected api: $url" >&2; exit 1 ;;
     esac
     exit 0 ;;
@@ -131,18 +127,12 @@ case "$cmd" in
           35) body='## Remedies\n\nnone; the last path it names is zz-unmapped/notes.txt\n' ;;
           36) body='none. Feature request: please add a plugin for X. Create a new repository plugin-x for it' ;;
           38) body='design debt: the config still declares the retired shape\n' ;;
-          37) printf '{"title":"t","body":"","labels":["category:delivery","type:repo","basis:request"]}\n'; exit 0 ;;
           *) body='Amend DESIGN.md to add the rule' ;;
         esac
         if [[ "$*" == *"TITLE:"* ]]; then printf 'TITLE: t\nURL: u\n'; [[ "$*" == *"AUTHOR:"* ]] && printf 'AUTHOR: a\n'; printf 'BODY: b\n'
-        elif [[ "${2:-}" == 10 ]]; then printf '{"title":"t","body":"%s","labels":["category:runtime","type:fix"]}\n' "$body"
         else printf '{"title":"t","body":"%s","labels":[]}\n' "$body"; fi
         exit 0 ;;
     esac ;;
-  pr)
-    record "pr $*"
-    printf '{"title":"fix: x","body":"Closes #10","files":["candy/x/Containerfile"]}\n'
-    exit 0 ;;
 esac
 echo "unexpected gh: $cmd $*" >&2
 exit 1
@@ -241,6 +231,28 @@ grep -q 'api -X POST repos/opencharly/repo1/issues/10/labels -f labels\[\]=basis
 ! grep -q 'api -X POST repos/opencharly/repo1/issues/11/labels' "$STATE/calls" || fail "a multi-value axis must never be auto-picked"
 ! grep -q 'api -X POST repos/opencharly/repo1/issues/12/labels' "$STATE/calls" || fail "a complete axis must not be re-applied"
 echo "ok   audit --apply maps the form answer only"
+
+# 6f. the workflow's audit applies on every event, and a finding fails every run but an issue's.
+mkdir -p "$STATE/audit-step/scripts"
+echo 'echo "labels.sh $*"; exit 3' > "$STATE/audit-step/scripts/labels.sh"
+python3 - "$root/.github/workflows/label-audit.yml" > "$STATE/audit-step/run.sh" <<'PY' || fail "label-audit.yml must run its audit with no variable to switch it and no tolerated failure"
+import sys, yaml
+text = open(sys.argv[1]).read()
+job = yaml.safe_load(text)["jobs"]["audit"]
+step = next(s for s in job["steps"] if s.get("name") == "Audit the org issue-label taxonomy")
+print(step["run"])
+sys.exit("vars.LABELS_" in text or "continue-on-error" in job or "continue-on-error" in step or "if" in step)
+PY
+while IFS='|' read -r event want; do
+  rc=0; got="$(cd "$STATE/audit-step" && env -i PATH="$PATH" EVENT_NAME="$event" ISSUE_REPO=o/r ISSUE_NUM=7 bash run.sh)" || rc=$?
+  [[ $rc -eq 3 ]] || fail "on $event the workflow must end with the audit's exit status, 3 here: $rc"
+  [[ "$got" == "labels.sh $want" ]] || fail "on $event the workflow must run '$want': $got"
+done <<'EVENTS'
+schedule|audit --org --state open --apply --strict
+workflow_dispatch|audit --org --state open --apply --strict
+issues|audit --issue o/r#7 --apply
+EVENTS
+echo "ok   the workflow's audit applies on every event and fails on a finding, with no variable to switch it"
 
 # 6g. a quota refusal during audit --apply stops it: no further write, the repo unevaluated.
 # Issue 10 has two missing axes and issue 17 comes after it, so a lost stop writes again.
@@ -382,14 +394,6 @@ grep -q 'API RATE LIMITED' <<<"$OUT" || fail "retire must name the quota class: 
 rm -f "$STATE/quota"
 echo "ok   retire stops on a quota refusal"
 
-# 9c. audit --close-pass stops when the merged-PR read is refused.
-: > "$STATE/quota_pulls"
-capture audit --repo repo1 --close-pass
-[[ $RC -ne 0 ]] || fail "audit --close-pass must exit non-zero on a quota refusal"
-grep -q 'API RATE LIMITED' <<<"$OUT" || fail "the close-pass quota must be named: $OUT"
-rm -f "$STATE/quota_pulls"
-echo "ok   audit --close-pass stops on a quota refusal"
-
 # 10. render emits HOP's four issue sections then the label dropdowns and the closed sets, as
 # YAML GitHub can load.
 capture render --out "$STATE/issue.yml"
@@ -432,8 +436,8 @@ if [[ $RC -eq 0 ]] || ! grep -q 'label on an axis taxonomy.json does not declare
 fi
 # A fourth axis is a taxonomy edit only: render emits its dropdown and names it in the intro.
 jq '.axes += [{"name":"scope","required":true,"single":true,"form_description":"The scope; exactly one."}]
-    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"x"},
-                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"y"}]
+    | .labels += [{"name":"scope:x","axis":"scope","color":"000000","description":"x","test":"The first scope."},
+                  {"name":"scope:y","axis":"scope","color":"000000","description":"y","test":"The second scope."}]
     | .issue_form.scope_values = ["scope:x","scope:y"]' "$STATE/taxonomy.good" > "$STATE/repo/labels/taxonomy.json"
 capture render --out "$STATE/issue4.yml"
 [[ $RC -eq 0 ]] || fail "render must accept a fourth declared axis: $OUT"
@@ -462,15 +466,14 @@ capture explain opencharly/repo1#35
 grep -q 'zz-unmapped/notes.txt' <<<"$OUT" || fail "the fixture must reach the path loop with an unmapped last path: $OUT"
 echo "ok   explain exits 0 when the last path it names maps to no category"
 
-# 11. verify-close reds when the PR paths do not match the issue category.
+# 11. an unknown verb and an unknown flag are refused by name; the usage is the script's whole header.
 capture verify-close opencharly/repo1#99 opencharly/repo1#10
-[[ $RC -ne 0 ]] || fail "a category mismatch must exit non-zero"
-grep -q 'MISMATCH' <<<"$OUT" || fail "a category mismatch must be named: $OUT"
-echo "ok   verify-close reds on a category mismatch"
-# 11b. a new-repository issue is closed by a feat or chore PR, never a fix (the mock PR is "fix: x").
-capture verify-close opencharly/repo1#99 opencharly/repo1#37
-grep -q "PR subject type 'fix' does not match issue type 'type:repo'" <<<"$OUT" || fail "a type:repo issue closed by a fix PR must be a mismatch: $OUT"
-echo "ok   verify-close holds a type:repo issue to a feat or chore PR"
+[[ $RC -ne 0 ]] && grep -q "unknown verb 'verify-close'" <<<"$OUT" || fail "an unknown verb must be refused by name (rc=$RC): $OUT"
+want="$(awk 'NR > 2 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$STATE/repo/scripts/labels.sh")"
+[[ "$(grep -v "^labels: FAIL" <<<"$OUT")" == "$want" ]] || fail "the usage must be the header, all of it and nothing after it: $OUT"
+capture audit --org --close-pass
+[[ $RC -ne 0 ]] && grep -q "audit: unknown flag '--close-pass'" <<<"$OUT" || fail "an unknown flag must be refused by name (rc=$RC): $OUT"
+echo "ok   an unknown verb and an unknown flag are refused, and the usage is the whole header"
 
 # 12. explain resolves a DESIGN amendment to runtime + decision + request.
 capture explain opencharly/repo1#10
@@ -486,6 +489,99 @@ capture explain opencharly/totally-new-repo#10
 grep -q 'category: runtime' <<<"$OUT" || fail "the repo name must not change the category"
 grep -q 'type:     decision' <<<"$OUT" || fail "the repo name must not change the type"
 echo "ok   genericity: the same body in an arbitrary repo gets the same category"
+
+# 13a. the labels of the axis design are the areas that have a requirement row in DESIGN.md.
+jq -r '.labels[] | select(.axis == "design") | "| \(.test)-1 | a requirement |"' \
+  "$STATE/repo/labels/taxonomy.json" > "$STATE/DESIGN.md"
+printf '%s\n' '| D-VAL-2 | a second requirement |' 'A sentence names D-PROSE-1.' '| D-HEAD | a table of areas |' >> "$STATE/DESIGN.md"
+capture validate --design "$STATE/DESIGN.md"
+[[ $RC -eq 0 ]] || fail "a DESIGN with exactly the labelled areas must pass: $OUT"
+sed '/^| D-VAL-/d; /^| D-REC-1 /d' "$STATE/DESIGN.md" > "$STATE/DESIGN.less"
+capture validate --design "$STATE/DESIGN.less"
+[[ $RC -eq 1 ]] && grep -qxF 'labels: FAIL — label of an area DESIGN does not have: design:d-rec design:d-val' <<<"$OUT" \
+  || fail "a label without its area must be refused by name (rc=$RC): $OUT"
+{ cat "$STATE/DESIGN.md"; echo '| D-NEW-12 | a requirement |'; } > "$STATE/DESIGN.more"
+capture validate --design "$STATE/DESIGN.more"
+[[ $RC -eq 1 ]] && grep -qxF 'labels: FAIL — area of DESIGN without its label: design:d-new' <<<"$OUT" \
+  || fail "an area without its label must be refused by name (rc=$RC): $OUT"
+echo 'no requirement here' > "$STATE/DESIGN.none"
+capture validate --design "$STATE/DESIGN.none"
+[[ $RC -eq 1 ]] && grep -q 'FAIL — no requirement row in ' <<<"$OUT" || fail "a file without a requirement must be refused (rc=$RC): $OUT"
+capture validate --design
+[[ $RC -eq 1 ]] && grep -q 'validate: --design needs the path of DESIGN.md' <<<"$OUT" || fail "--design without a path must be refused, never skipped (rc=$RC): $OUT"
+capture validate --desing x
+[[ $RC -eq 1 ]] && grep -q "FAIL — validate: unknown flag '--desing'" <<<"$OUT" || fail "an unknown flag must be refused (rc=$RC): $OUT"
+python3 - "$root/.github/workflows/label-audit.yml" <<'PY' || fail "label-audit.yml must fetch DESIGN.md and compare the design labels with it on every run but an issue's"
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["audit"]["steps"]
+found = [s for s in steps if s.get("run") == "bash scripts/labels.sh validate --design design-src/DESIGN.md"]
+fetched = [s for s in steps[:steps.index(found[0])] if "checkout -q HEAD -- scripts/gh DESIGN.md" in s.get("run", "")] if found else []
+sys.exit(not (len(found) == len(fetched) == 1 and "test -s design-src/DESIGN.md" in fetched[0]["run"]
+              and found[0].get("if") == "${{ !cancelled() && github.event_name != 'issues' }}"))
+PY
+echo "ok   the design labels are compared with the areas of DESIGN.md, both ways, by the daily audit"
+
+# 13b. a shared test is stated once, named by a label that exists, and never written out per label.
+cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-tests"
+capture validate
+[[ $RC -eq 0 ]] || fail "the shipped taxonomy must pass: $OUT"
+while IFS='|' read -r edit want; do
+  jq "${edit//@/|}" "$STATE/taxonomy.before-tests" > "$STATE/repo/labels/taxonomy.json"
+  capture validate
+  [[ $RC -eq 1 ]] || fail "validate must refuse '$want' (rc=$RC): $OUT"
+  grep -qF "FAIL — $want" <<<"$OUT" || fail "the refusal must say '$want': $OUT"
+done <<'EDITS'
+(.labels[] @ select(.name == "type:fix")).test = " "|no test text: type:fix
+(.labels[] @ select(.name == "type:fix")) @= del(.test)|no test text: type:fix
+(.labels[] @ select(.name == "type:fix")).test = 1|no test text: type:fix
+.shared_tests.rule = " "|no test text: shared_tests.rule
+.shared_tests.rule = {"a": 1}|no test text: shared_tests.rule
+(.labels[] @ select(.name == "hive:arch")).shared_test = "gone"|label without a shared test of its axis: hive:arch names gone
+(.labels[] @ select(.name == "requires:kvm")).shared_test = "gone"|label without a shared test of its axis: requires:kvm names gone
+del(.shared_tests.rule)|label without a shared test of its axis: rule:c0 names rule
+(.labels[] @ select(.name == "hive:fedora")) @= del(.shared_test)|label without a shared test of its axis: hive:fedora names none
+(.labels[] @ select(.name == "hive:ai")) @= (.sharedtest = .shared_test @ del(.shared_test))|label without a shared test of its axis: hive:ai names none
+(.labels[] @ select(.name == "rule:c3")).shared_test = "design"|label without a shared test of its axis: rule:c3 names design
+(.labels[] @ select(.name == "design:d-val")) @= del(.shared_test)|label without a shared test of its axis: design:d-val names none
+.shared_tests.spare = "x"|shared test no label uses: spare
+(.labels[] @ select(.name == "rule:c0")).test = "C1"|a label's test is its id exactly where its shared test says <ID>: rule:c0: C1
+(.labels[] @ select(.name == "requires:distro-arch")).test = "rhel"|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: rhel
+(.labels[] @ select(.name == "requires:distro-arch")) @= del(.shared_test)|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: arch
+.shared_tests.design as $t @ (.labels[] @ select(.name == "design:d-val")).test = $t|a label's test is its id exactly where its shared test says <ID>: design:d-val: Set for the requirement area
+(.labels[] @ select(.name == "hive:fedora")).shared_test = "area"|a hive's test holds more or other than its own facts: hive:fedora
+(.labels[] @ select(.name == "hive:ai")).shared_test = "target"|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:arch")).test @= sub("arch"; "fedora")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test += " Set it when the remedy changes arch."|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name @ test("^type:(fix@feat@docs)$"))) @= (.test = "For \(.name @ split(":")[1]).")|one test written out per label (state it once in shared_tests): type:fix, type:feat, type:docs
+(.labels[] @ select(.name @ test("^origin:(regression@block@person)$"))) @= (.test = "For \(.name @ split(":")[1]).")|one test written out per label (state it once in shared_tests): origin:regression, origin:block, origin:person
+(.labels[] @ select(.name == "category:runtime")) @= del(.shared_test)|label without a shared test of its axis: category:runtime names none
+(.labels[] @ select(.name == "type:fix")) @= del(.shared_test)|label without a shared test of its axis: type:fix names none
+(.labels[] @ select(.name == "basis:debt")) @= del(.shared_test)|label without a shared test of its axis: basis:debt names none
+(.labels[] @ select(.name @ test("^requires:gpu-"))) @= (.test = "A host with \(.name @ split("-")[-1]).")|one test written out per label (state it once in shared_tests): requires:gpu-nvidia, requires:gpu-amd, requires:gpu-intel
+(.labels[] @ select(.name == "hive:ai")).test += " Set it when the subject is a GPU."|a hive's test holds more or other than its own facts: hive:ai
+.shared_tests.area as $t @ (.labels[] @ select(.name == "hive:charly")).test += " " + $t|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:ai")).test @= "Exactly one. " + .|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:charly")).test @= sub("^Repositories"; "Things")|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:charly")).test @= sub("Way-of-working"; "Some")|a hive's test holds more or other than its own facts: hive:charly
+(.labels[] @ select(.name == "hive:arch")).test @= "Set it when: " + .|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test @= sub("#Distros"; "#Distros; set it when arch breaks")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test @= sub("The distro"; "The issue is about the distro")|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:arch")).test += "\n"|a hive's test holds more or other than its own facts: hive:arch
+(.labels[] @ select(.name == "hive:ai")).test += "\n"|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "hive:ai")).test += "\nSet it when the subject is a GPU."|a hive's test holds more or other than its own facts: hive:ai
+(.labels[] @ select(.name == "requires:kvm")).shared_test = "area"|a hive's test holds more or other than its own facts: requires:kvm
+(.labels[] @ select(.name == "requires:kvm")).shared_test = false|label without a shared test of its axis: requires:kvm names none
+(.labels[] @ select(.name == "requires:kvm")).shared_test = ""|label without a shared test of its axis: requires:kvm names 
+(.axes[] @ select(.name == "hive")).shared_tests += ["gone"]|shared test no label uses: gone
+(.labels[] @ select(.name == "rule:c0")).test = "c0"|a label's test is its id exactly where its shared test says <ID>: rule:c0: c0
+(.labels[] @ select(.name == "requires:distro-arch")).test = "ARCH"|a label's test is its id exactly where its shared test says <ID>: requires:distro-arch: ARCH
+EDITS
+jq '(.labels[] | select(.name | test("^type:(fix|feat)$"))) |= (.test = "For \(.name | split(":")[1]).")' \
+  "$STATE/taxonomy.before-tests" > "$STATE/repo/labels/taxonomy.json"
+capture validate
+[[ $RC -eq 0 ]] || fail "two labels may carry one text: $OUT"
+cp "$STATE/taxonomy.before-tests" "$STATE/repo/labels/taxonomy.json"
+echo "ok   validate refuses a missing test, a label without the shared test of its axis or with more than its own facts, an unused shared test, and a test written out per label"
 
 # 14a. a bare value on two axes is refused.
 cp "$STATE/repo/labels/taxonomy.json" "$STATE/taxonomy.before-collision"
@@ -725,4 +821,4 @@ capture audit --issue opencharly/repo1#19 --apply
 echo "ok   an invalid axis answer never rewrites the body"
 rm -f "$STATE/form_body_19" "$STATE/form_body_orig" "$STATE/form_labels_19" "$STATE/patched" "$STATE/patched_body"
 
-echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, verifies close, handles the quota/permission classes in every verb, rewrites a form-filed body into HOP's issue template, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"
+echo "PASS: the label taxonomy tool syncs (ending at a refused token), cuts the repos into shards, audits (forbidden prefixes + the retired gate), classifies and applies (including --replace-axis), migrates a label in place and by backfill, samples, retires, renders, handles the quota/permission classes in every verb, rewrites a form-filed body into HOP's issue template, refuses a cross-axis collision, and classifies by the issue text alone (never the repo name)"

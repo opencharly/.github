@@ -33,9 +33,9 @@ Canonical files:
   `design:` and `origin:` axes, no fallback value, and no bare value naming two axes
   except on a pair of axes that declares `shares_values_with` (`hive` with `requires`). The axes are declared in
   `taxonomy.json`; sync, audit, form application and render iterate them, and only the
-  per-axis proposals, `verify-close`'s type map and the `audit --json` field names name an axis. The rules are generic (no repository names,
+  per-axis proposals and the `audit --json` field names name an axis. The rules are generic (no repository names,
   no repo→category defaults); a new repository inherits via bootstrap/label-sync.
-  The sync/shards/audit/classify/apply/migrate/validate/retire/render/verify-close/sample/explain
+  The sync/shards/audit/classify/apply/migrate/validate/retire/render/sample/explain
   verbs live in the ONE script; its offline mock-`gh` test is `scripts/labels-test.sh`. The
   org-default issue form is `.github/ISSUE_TEMPLATE/issue.yml`, the output of `labels.sh render`:
   HOP's issue template (the umbrella's `HOP.md`, section 12) — the required Problem statement,
@@ -51,10 +51,12 @@ Canonical files:
 - `.github/workflows/label-sync.yml` + `label-audit.yml` — provision the labels
   (dry-run by default; `labels.sh shards` cuts the repositories into shards of 20, and each
   shard is one job with its own App token, run one at a time, so a sync never outlives its
-  token's hour or exhausts the installation's quota) and report missing-required, doubled-single-valued, forbidden and
-  unknown labels
-  daily (report-only until the backfill). The canonical label tests live in the
-  umbrella's `/charly-internals:issues` (`references/labels.md`).
+  token's hour or exhausts the installation's quota), and audit every open issue daily: the audit
+  adds the issue form's valid answers as the labels an issue lacks, and fails on a
+  missing-required, doubled-single-valued, forbidden or unknown label. The daily run also compares the `design:` labels with the
+  areas of the umbrella's `DESIGN.md`, and a difference fails it. Each label's test is in
+  `labels/taxonomy.json`, a test that several labels share stated once in `shared_tests`; the
+  umbrella's `/charly-internals:issues` says how to apply them.
 - `scripts/org-ruleset.sh` — the SINGLE owner of the TWO org rulesets built by ONE
   payload builder (A: active non-fork `main`-default repos; B: the active FORKS on
   `~DEFAULT_BRANCH`, reusing the SAME required workflow so NO per-fork validator
@@ -149,7 +151,8 @@ Canonical files:
   `workflow-checks.yml`: it runs the shipped script against a mock `gh` and covers
   sync (dry-run and apply), the quota, permission and refused-token classes, the shards, audit findings, the
   form-answer apply, TSV apply and --replace-axis, sample disjointness/record,
-  retire dry-run, render, verify-close, the decision/request classification, the
+  retire dry-run, render, the decision/request classification, the comparison of the
+  `design:` labels with `DESIGN.md` and the audit's step for it, the
   cross-axis uniqueness refusal and its declared-sharing exception, the "at most one"
   form text of an optional single-valued axis, migrate rename/backfill/dry-run/idempotence, the
   retired-axis audit, the optional multi-valued requires apply (many values allowed,
@@ -161,12 +164,10 @@ Canonical files:
 - `scripts/org-ruleset.sh verify` asserts the whole org end state, including the
   fork set (ruleset B's scope, no repo-scoped branch ruleset, the tag caller, and
   the settings).
-- The caller reconcile's coverage is `scripts/reconcile-fork-callers_test.sh` (the PURE decision
-  table: state detection, the wanted caller with the SHA policy in every scope, and
-  install/replace/noop — no GitHub boundary is mocked) plus
-  `scripts/reconcile-tag-on-merge-callers_live_test.sh` (the transport, live against the real
-  API or visibly skipped when a credential is absent, with the write leg gated on
-  `RECONCILE_LIVE_REPO`); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
+- The caller report's coverage is `scripts/reconcile-tag-on-merge-callers_test.sh` (the PURE
+  state detection and counts, offline) plus `scripts/reconcile-tag-on-merge-callers_report_test.sh`
+  (the report on one repository, live against the real API or visibly skipped when a credential
+  is absent); `scripts/sync-forks_test.sh` covers the mirror sync (fast-forward
   read-back, merge accepted, conflict reported, allow-list).
 - The tag-on-merge CalVer's minute-collision coverage is `scripts/tag-on-merge-calver_test.sh`:
   it extracts the shipped `planCalver` and runs it with a fixture lookup (no API fake) for two
