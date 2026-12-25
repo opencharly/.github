@@ -7,6 +7,7 @@
 #     has none.
 #   - The lint step: both must pass. A base configuration that does not load gives way only to one
 #     of the pull request that its module passes.
+#   - The step that plans starts the linter only when there is a run.
 #   - The step that names the tree: the event's commit and its first parent, or on a manual dispatch
 #     the head and the base branch.
 #
@@ -25,6 +26,7 @@ trap 'rm -rf "$STATE"' EXIT
 source "$ROOT/scripts/lib-org.sh"
 extract_step_run "$WF" '^      - name: "golangci-lint' "$STATE/lint.sh"
 extract_step_run "$WF" '^      - name: Name the tree and its base' "$STATE/name.sh"
+extract_step_run "$WF" '^      - name: Plan the declared lint' "$STATE/plan.sh"
 
 fails=0
 W="$STATE/w"
@@ -55,6 +57,17 @@ fresh; put lint-base .golangci.yaml=strict; put tree .golangci.yaml=strict .gola
 want "a second name does not shadow the base's" "own . .golangci.json" "base . .golangci.base-_.yaml"
 fresh; put lint-base a/.golangci.yml=strict; put tree a/.golangci.yml=strict a/go.mod=m .golangci.yml=loose
 want "a new one at the root does not replace a module's" "own a .golangci.yml" "base a a/.golangci.base-_.yml"
+fresh; put lint-base a/.golangci.yml=strict c/.golangci.yml=loose; put tree a/.golangci.yml=strict a/b/go.mod=m
+want "the nearest one above a module governs it, and no other" "base a/b a/.golangci.base-_.yml"
+for names in "json toml" "toml yaml" "yaml yml"; do # `golangci-lint config path` prints the first of each pair
+  fresh; put tree ".golangci.${names% *}=x" ".golangci.${names#* }=x" go.mod=m
+  want "of ${names/ / and } the linter takes the first" "own . .golangci.${names% *}"
+done
+fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=looser go.mod=m
+touch -d @1 "$W/tree/.golangci.yml" "$W/lint-base/.golangci.yml"
+want "a change that keeps the size and the time of the file counts" "own . .golangci.yml" "base . .golangci.base-_.yml"
+fresh; put lint-base .golangci.yml=strict; put tree .git/refs/go.mod=m go.mod=m
+want "git's own directory holds no module" "base . .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml/x=loose go.mod=m
 want "a directory in its place changes nothing" "base . .golangci.base-_.yml"
 fresh; put lint-base .golangci.yml=strict; put tree go.mod=m; ln -s nowhere/.golangci.yml "$W/tree/a"
@@ -81,6 +94,16 @@ want "a repository's first configuration counts" "own . .golangci.yml"
 fresh; put tree go.mod=m
 want "a module nobody declares a configuration for is not linted" ""
 
+# --- the step that plans -------------------------------------------------------------------------
+# present <name> <what the step tells the ones after it>
+present() {
+  ln -s "$ROOT" "$W/org-ci"; mkdir "$W/rt"; : >"$W/said"
+  if (cd "$W" && RUNNER_TEMP="$W/rt" GITHUB_OUTPUT="$W/said" bash -eo pipefail "$STATE/plan.sh" >/dev/null) && [ "$(cat "$W/said")" = "$2" ]; then echo "  PASS  $1"
+  else echo "  FAIL  $1: said [$(cat "$W/said")], want [$2]" >&2; fails=$((fails + 1)); fi
+}
+fresh; put tree .golangci.yml=first go.mod=m; present "a planned run starts the linter" present=true
+fresh; put tree go.mod=m; present "an empty plan starts none" ""
+
 # --- the lint step -----------------------------------------------------------------------------
 BIN="$STATE/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint"
 mkdir -p "$(dirname "$BIN")"
@@ -93,6 +116,7 @@ case "$command" in
   run)
     cat >/dev/null
     if grep -q broken "$config"; then exit 3; fi
+    if [ "${PWD##*/}" != empty-module ] && grep -q unsure "$config"; then exit 3; fi
     if [ "${PWD##*/}" = empty-module ] && grep -q fussy "$config"; then exit 3; fi
     if [ "${PWD##*/}" != empty-module ] && grep -q strict "$config"; then exit 1; fi ;;
 esac
@@ -119,6 +143,9 @@ both broken loose; lints "the repair of a base that does not load" ok
 both broken strict; lints "a repair its code fails" refused
 both broken broken; lints "a base that does not load, not repaired" refused
 both strict-fussy loose; lints "a base refused on the empty module alone still judges" refused
+both unsure loose; lints "a base refused on the module alone still judges" refused
+beside() { fresh; put lint-base a/.golangci.yml=loose b/.golangci.yml=broken; put tree go.mod=m; }
+beside; lints "a module that one of two bases passed is no repair of the other" refused
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/go.mod=m
 lints "a finding in an earlier module" refused
 
@@ -145,6 +172,10 @@ names() {
 names pull_request tree=merged base=base
 names merge_group tree=merged base=base
 names workflow_dispatch tree=head base=main
+if PATH="$STATE/bin:$PATH" GITHUB_OUTPUT="$STATE/named" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_SHA=merged GITHUB_REPOSITORY=o/r PR_NUMBER=7/../7 \
+  bash -eo pipefail "$STATE/name.sh" >"$STATE/log" 2>&1 || ! grep -q "must be a number" "$STATE/log"; then
+  echo "  FAIL  a number that is none is not refused" >&2; fails=$((fails + 1))
+else echo "  PASS  a number that is none is refused"; fi
 
 # The controls break a copy, and a case above must then change.
 # control <name> <file> <sed program> <PLAN|LINT> <case> <what it gives on the broken copy>
@@ -170,6 +201,9 @@ control "without the base's configuration a loosening passes" "$ROOT/ci/lint_pla
 control "without every configuration of the base a moved module passes" "$ROOT/ci/lint_plan.py" 's/else list(of_base.values())/else []/' PLAN moved ok
 fussy() { both strict-fussy loose; }
 control "without the module's own refusal the empty module excuses a loosening" "$STATE/lint.sh" 's/ && \[ "\$rc" -eq 3 \]; then$/; then/' LINT fussy ok
+unsure() { both unsure loose; }
+control "without the empty module's own refusal the module's excuses a finding" "$STATE/lint.sh" 's/^\( *\)if \[ "\$rc" -eq 3 \]; then$/\1if true; then/' LINT unsure ok
+control "without its owner a pass of the base excuses another base" "$STATE/lint.sh" 's/if \[ "\$whose" = own \]; then passed="\$module"; fi/passed="$module"/' LINT beside ok
 control "without the exception a broken base cannot be repaired" "$STATE/lint.sh" 's/"\$passed" = "\$module"/"" = "$module"/' LINT repaired refused
 
 [ "$fails" -eq 0 ] || { echo "lint-config-source_test: $fails finding(s)" >&2; exit 1; }

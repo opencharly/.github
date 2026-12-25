@@ -534,7 +534,7 @@ jobs:
             # could repair it. The one whose own configuration the module passed is that repair. The
             # linter ends a refusal with exit 3, and it must end so on an empty module as well: there
             # neither the module's code nor a finding can be the reason.
-            if [ "$whose" = base ] && [ "$passed" = "$module" ] && [ "$rc" -eq 3 ]; then
+            if [ "$passed" = "$module" ] && [ "$rc" -eq 3 ]; then
               rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) > /dev/null || rc=$?
               if [ "$rc" -eq 3 ]; then
                 echo "::notice::the linter refuses the base's configuration; the pull request's own judged this module"
