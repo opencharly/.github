@@ -414,7 +414,7 @@ rm -f "$STATE/quota_pulls"
 echo "ok   audit --close-pass stops on a quota refusal"
 
 # 9d. a pull request merged in the last 7 days that does not fit its issue is a finding of the close pass.
-date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
+date -u -d '6 days ago' +%Y-%m-%dT%H:%M:%SZ > "$STATE/merged_pull"
 capture audit --repo repo2 --close-pass
 [[ $RC -eq 0 ]] && grep -q 'findings=1 ' <<<"$OUT" || fail "without --strict the mismatch must only be reported (rc=$RC): $OUT"
 capture audit --repo repo2 --close-pass --strict

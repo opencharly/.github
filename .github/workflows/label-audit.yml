@@ -12,7 +12,7 @@ name: label-audit
 #     the org issue form") — a single-repo read, never the whole org;
 #   * the schedule / a dispatch runs the full-org audit, the daily backstop. A finding reds
 #     it, on an issue or on a pull request merged in the last 7 days that does not fit the
-#     issue it closes, and so does a design: label that differs from the areas of DESIGN.md.
+#     issue it names as `Closes #<n>`, and so does a design: label that differs from the areas of DESIGN.md.
 
 on:
   schedule:

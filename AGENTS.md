@@ -54,7 +54,7 @@ Canonical files:
   token's hour or exhausts the installation's quota), and audit every open issue daily: the audit
   adds the issue form's valid answers as the labels an issue lacks, and fails on a
   missing-required, doubled-single-valued, forbidden or unknown label, or on a pull request merged
-  in the last 7 days that does not fit the issue it closes. The daily run also compares the `design:` labels with the
+  in the last 7 days that does not fit the issue it names as `Closes #<n>`. The daily run also compares the `design:` labels with the
   areas of the umbrella's `DESIGN.md`, and a difference fails it. Each label's test is in
   `labels/taxonomy.json`, a test that several labels share stated once in `shared_tests`; the
   umbrella's `/charly-internals:issues` says how to apply them.

@@ -431,7 +431,7 @@ its token's hour;
 `.github/workflows/label-audit.yml` runs daily over every open issue: it adds the issue
 form's valid answers as the labels an issue lacks, and fails on a missing-required,
 doubled-single-valued, forbidden or unknown label, or on a pull request merged in the last 7 days
-that does not fit the issue it closes.
+that does not fit the issue it names as `Closes #<n>`.
 An issue filed in this repository is audited when it is opened, edited or reopened. `.github/ISSUE_TEMPLATE/issue.yml`
 is the org-default issue form, inherited by every repository without its own template: it asks
 for HOP's issue template — the Problem statement, and the Root cause analysis, Spike and
