@@ -357,7 +357,7 @@ improved or split.
 | `requires` | none, amd64, arm64, gpu-nvidia, gpu-amd, gpu-intel, kvm, vm, kubernetes, local, rootful, podman, docker, containerd, libvirt, qemu, krun, distro-<id> (13) |
 | `hive` | area: charly, verify, platform, deploy, services, desktop, ai, devtools; target: the 13 `#Distros` ids, the engines podman/docker/containerd, the VM backends libvirt/qemu/krun, the substrates pod/vm/kubernetes/local/kindcluster/kubevirt/firecracker |
 | `rule` | c0–c12, u1–u5, s1–s4, l1–l3 |
-| `design` | d-<area>, one per requirement area of `DESIGN.md` (43) |
+| `design` | d-<area>, one per requirement area of `DESIGN.md` |
 | `origin` | regression, block, automation, person, session |
 
 `requires` is one of the **optional, multi-valued** axes: the test environment a fresh C11
@@ -423,7 +423,8 @@ render, verify-close, sample and explain; its offline mock-`gh` test is
 `scripts/labels-test.sh`. `migrate` renames a label in place, or backfills every
 issue/PR carrier before deleting the old label when both names exist; `validate`
 enforces the cross-axis uniqueness of bare values (a declared sharing pair excepted) and the
-renames[] contract.
+renames[] contract, and with `--design <DESIGN.md>` that the `design:` labels are the areas of that
+file. The daily run of the label audit makes this comparison, and a difference fails it.
 `.github/workflows/label-sync.yml` provisions the labels (dry-run by default), one shard of
 20 repositories per job, each job with its own App token, one job at a time, so no sync outlives
 its token's hour;

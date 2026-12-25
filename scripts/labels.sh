@@ -18,7 +18,7 @@
 #   bash scripts/labels.sh classify   [--org] [--repo ...] [--state open] [--out FILE]
 #   bash scripts/labels.sh apply      --from FILE [--dry-run] [--replace-axis AXIS]...
 #   bash scripts/labels.sh migrate    [--from OLD --to NEW | --all] [--org] [--repo ...] [--repos "..."] [--dry-run]
-#   bash scripts/labels.sh validate
+#   bash scripts/labels.sh validate   [--design DESIGN.md]
 #   bash scripts/labels.sh retire     [--org] [--repo ...] [--after-backfill] [--snapshot-out FILE] [--dry-run]
 #   bash scripts/labels.sh render     [--out FILE]
 #   bash scripts/labels.sh verify-close <owner/repo#pr> <owner/repo#issue>
@@ -1393,9 +1393,27 @@ cmd_explain() {
   done <<<"$paths"
 }
 
-# validate — the taxonomy's own invariants (axes, uniqueness, renames). No network.
+# validate — the taxonomy's own invariants (axes, uniqueness, renames). No network. With --design it
+# also compares the labels of the axis design with the areas that have a requirement row in that file.
 cmd_validate() {
+  local design="" areas labels bad
+  while (($#)); do
+    case "$1" in
+      --design) shift; design="${1:?validate: --design needs the path of DESIGN.md}" ;;
+      *) die "validate: unknown flag '$1'" ;;
+    esac
+    shift
+  done
   validate_spec
+  if [[ -n "$design" ]]; then
+    areas="$(sed -nE 's/^\| (D-[A-Z]+)-[0-9]+ \|.*/design:\L\1/p' "$design" | sort -u)"
+    [[ -n "$areas" ]] || die "no requirement row in $design"
+    labels="$(spec_axis_names design | sort)"
+    bad="$(comm -23 <(printf '%s\n' "$labels") <(printf '%s\n' "$areas") | paste -sd ' ')"
+    [[ -z "$bad" ]] || die "label of an area DESIGN does not have: $bad"
+    bad="$(comm -13 <(printf '%s\n' "$labels") <(printf '%s\n' "$areas") | paste -sd ' ')"
+    [[ -z "$bad" ]] || die "area of DESIGN without its label: $bad"
+  fi
   say "taxonomy: OK — $(spec_names | wc -l) labels on $(spec_axes | wc -l) axes"
 }
 

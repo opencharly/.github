@@ -978,14 +978,6 @@
       "test": "D-CLI"
     },
     {
-      "name": "design:d-code",
-      "axis": "design",
-      "color": "0F766E",
-      "description": "DESIGN area D-CODE.",
-      "shared_test": "design",
-      "test": "D-CODE"
-    },
-    {
       "name": "design:d-conc",
       "axis": "design",
       "color": "0F766E",
@@ -1048,14 +1040,6 @@
       "description": "DESIGN area D-FORM.",
       "shared_test": "design",
       "test": "D-FORM"
-    },
-    {
-      "name": "design:d-gen",
-      "axis": "design",
-      "color": "0F766E",
-      "description": "DESIGN area D-GEN.",
-      "shared_test": "design",
-      "test": "D-GEN"
     },
     {
       "name": "design:d-hw",
@@ -1162,6 +1146,14 @@
       "test": "D-PULL"
     },
     {
+      "name": "design:d-rec",
+      "axis": "design",
+      "color": "0F766E",
+      "description": "DESIGN area D-REC.",
+      "shared_test": "design",
+      "test": "D-REC"
+    },
+    {
       "name": "design:d-ref",
       "axis": "design",
       "color": "0F766E",
@@ -1194,28 +1186,12 @@
       "test": "D-SCH"
     },
     {
-      "name": "design:d-sdk",
-      "axis": "design",
-      "color": "0F766E",
-      "description": "DESIGN area D-SDK.",
-      "shared_test": "design",
-      "test": "D-SDK"
-    },
-    {
       "name": "design:d-sec",
       "axis": "design",
       "color": "0F766E",
       "description": "DESIGN area D-SEC.",
       "shared_test": "design",
       "test": "D-SEC"
-    },
-    {
-      "name": "design:d-spec",
-      "axis": "design",
-      "color": "0F766E",
-      "description": "DESIGN area D-SPEC.",
-      "shared_test": "design",
-      "test": "D-SPEC"
     },
     {
       "name": "design:d-src",
@@ -1451,6 +1427,26 @@
       "name": "requires:distro-alpine",
       "replacement": null,
       "reason": "Alpine is not an id in spec's #Distros vocabulary (DESIGN's distro set); the label cited a #DistroID that does not exist."
+    },
+    {
+      "name": "design:d-code",
+      "replacement": null,
+      "reason": "DESIGN has no area D-CODE."
+    },
+    {
+      "name": "design:d-gen",
+      "replacement": null,
+      "reason": "DESIGN has no area D-GEN."
+    },
+    {
+      "name": "design:d-sdk",
+      "replacement": null,
+      "reason": "DESIGN has no area D-SDK."
+    },
+    {
+      "name": "design:d-spec",
+      "replacement": null,
+      "reason": "DESIGN has no area D-SPEC."
     }
   ],
   "renames": [
@@ -1641,7 +1637,6 @@
       "design:d-capture",
       "design:d-chk",
       "design:d-cli",
-      "design:d-code",
       "design:d-conc",
       "design:d-core",
       "design:d-def",
@@ -1650,7 +1645,6 @@
       "design:d-drv",
       "design:d-flow",
       "design:d-form",
-      "design:d-gen",
       "design:d-hw",
       "design:d-ir",
       "design:d-kind",
@@ -1664,13 +1658,12 @@
       "design:d-proto",
       "design:d-pub",
       "design:d-pull",
+      "design:d-rec",
       "design:d-ref",
       "design:d-repo",
       "design:d-role",
       "design:d-sch",
-      "design:d-sdk",
       "design:d-sec",
-      "design:d-spec",
       "design:d-src",
       "design:d-store",
       "design:d-val",
