@@ -524,39 +524,46 @@ jobs:
           # --allow-parallel-runners is golangci-lint's own concurrency mode: its default lock
           # lives in the temp directory, shared by every runner job of one host, so co-tenant
           # lint jobs each lint their own tree instead of one exiting while another holds the lock.
-          # The plan is redirected into the loop, never piped: the loop body must run in THIS shell, or
-          # `fail` would be lost in a subshell and the gate would always exit green. It has its own
-          # descriptor, so nothing the linter starts can read the rest of the plan as its input.
-          passed=""
+          # --fix=false: the lint judges the code as it is, whatever a configuration says.
+          # The plan is read as a whole before the first run, because a configuration can make the
+          # linter write to any file, the plan included. For the same reason it lists every run by a
+          # configuration of the base before the first one by the pull request's own.
+          mapfile -d '' -t runs < "$RUNNER_TEMP/lint.plan"
+          declare -A refused=()
           EMPTY="$RUNNER_TEMP/empty-module"
           mkdir -p "$EMPTY"
           printf 'module empty\n\ngo 1.21\n' > "$EMPTY/go.mod"
           printf '// Package empty holds nothing.\npackage empty\n' > "$EMPTY/empty.go"
-          while IFS= read -r -d '' -u 3 whose && IFS= read -r -d '' -u 3 module && IFS= read -r -d '' -u 3 config; do
+          for ((i = 0; i < ${#runs[@]}; i += 3)); do
+            whose="${runs[i]}" module="${runs[i + 1]}" config="${runs[i + 2]}"
             printf '== golangci-lint: %q by the %s configuration %q ==\n' "${module#"$GITHUB_WORKSPACE/"}" "$whose" "${config#"$GITHUB_WORKSPACE/"}" | tee -a "$FINDINGS"
             # ⚑ `|| rc=$?` IS LOAD-BEARING (opencharly/.github#221 review). Under the workflow's
             # `-eo pipefail` the pipeline reports the linter's status, not `tee`'s; unguarded, it would
             # end the shell AT THE PIPELINE, before fail=1 is set and before the summary and ::error::
             # below ever run.
             rc=0
-            ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS" || rc=$?
+            ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --fix=false --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS" || rc=$?
             if [ "$rc" -eq 0 ]; then
-              if [ "$whose" = own ]; then passed="$module"; fi
+              if [ "$whose" = own ]; then refused["$module"]=""; fi
               continue
             fi
             # A base configuration that this linter refuses fails every module, so no pull request
-            # could repair it. The one whose own configuration the module passed is that repair. The
+            # could repair it. The one whose own configuration the module passes is that repair. The
             # linter ends a refusal with exit 3, and it must end so on an empty module as well: there
             # neither the module's code nor a finding can be the reason.
-            if [ "$passed" = "$module" ] && [ "$rc" -eq 3 ]; then
-              rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --config "$config" ./... ) > /dev/null || rc=$?
+            if [ "$whose" = base ] && [ "$rc" -eq 3 ]; then
+              rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --fix=false --config "$config" ./... ) > /dev/null || rc=$?
               if [ "$rc" -eq 3 ]; then
-                echo "::notice::the linter refuses the base's configuration; the pull request's own judged this module"
+                echo "::notice::the linter refuses this configuration of the base; only the pull request's own can judge the module instead"
+                refused["$module"]="$module"
                 continue
               fi
             fi
             fail=1
-          done 3< "$RUNNER_TEMP/lint.plan"
+          done
+          for module in "${refused[@]}"; do
+            if [ -n "$module" ]; then fail=1; fi
+          done
           if [ "$fail" -ne 0 ]; then
             # THE FINDINGS MUST SURVIVE THE JOB (opencharly/.github#219). They were echoed to
             # stdout, which lives in a step log this API does not return (gh run view

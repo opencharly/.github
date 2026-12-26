@@ -15,9 +15,12 @@ directory or above. That is asked of both trees:
 golangci-lint reads the path patterns of a configuration from the directory the file is in. So each
 configuration of the base is put into the tree under a new name: in the directory it has in the base
 where it governs the module, and in the module's own where it does not. No file of the tree is changed.
+A file that a configuration refers to, as a header template, is read from the tree like the code.
 
 FILE gets three fields per run, each ended by a NUL because a path may hold any other character:
-`own` or `base`, the module's directory, the configuration. The own one of a module comes first.
+`own` or `base`, the module's directory, the configuration. Every base run comes before the first own
+one, because a configuration can make the linter write files: the pull request's must find all of the
+base's judgment done.
 Exits 1 when a directory cannot be read.
 """
 import argparse
@@ -66,17 +69,18 @@ def put(config, directory):
 
 
 def plan(tree, base):
-    of_base, of_tree = configs(base), configs(tree)
+    of_base, of_tree, last = configs(base), configs(tree), []
     # The walk follows no link, so a module it finds is in the tree itself, and so is each directory above it.
     for module in [d for d, files in walk(tree) if "go.mod" in files]:
         nearest = governing(of_base, module)
         judges = [nearest] if nearest else list(of_base.values())
         own = governing(of_tree, module)
         if own and not any(filecmp.cmp(own, judge, shallow=False) for judge in judges):
-            yield "own", module, own
+            last.append(("own", module, own))
         for judge in judges:
             home = os.path.relpath(os.path.dirname(judge), base) if nearest else module
             yield "base", module, put(judge, os.path.normpath(os.path.join(tree, home)))
+    yield from last
 
 
 def main():
