@@ -7,8 +7,8 @@
 #     has none.
 #   - Every run by the base's comes before the first by the pull request's own.
 #   - The lint step: both must pass. A base configuration that does not load gives way only to one
-#     of the pull request that its module passes. The linter changes no file, and nothing it writes
-#     for one configuration changes what another one judges.
+#     of the pull request that its module passes. The linter repairs nothing and writes no file that a
+#     configuration names, in any format it lists.
 #   - The step that plans starts the linter only when there is a run.
 #   - The step that names the tree: the event's commit and its first parent, or on a manual dispatch
 #     the head and the base branch. The checkouts take exactly these two.
@@ -118,25 +118,33 @@ mkdir -p "$(dirname "$BIN")"
 cat >"$BIN" <<'STUB'
 #!/usr/bin/env bash
 command="$1"
+paths=""
 while [ $# -gt 0 ]; do
-  case "$1" in --config) config="$2" ;; --fix=false) fix=no ;; esac
+  case "$1" in
+    --help) command=help ;;
+    --config) config="$2" ;;
+    --fix=false) fix=no ;;
+    --output.*) paths="$paths $1" ;;
+  esac
   shift
 done
 case "$command" in
   version) echo "version 0.0.0" ;;
+  help) printf '      --output.%s.path stdout   Output path\n' text code-climate; echo '      --output.text.colors   Use colors.' ;;
   run)
     has() { grep -q "$1" "$config"; }
     [ "$GOWORK" = off ] || exit 1
+    if has writes && [ "$paths" != " --output.text.path=stdout --output.code-climate.path=/dev/null" ]; then : >"$RUNNER_TEMP/written"; fi
     if has cancels; then : >"$RUNNER_TEMP/lint.plan"; fi
     if has mends; then find "$GITHUB_WORKSPACE/tree" -name go.mod -execdir touch mended ';'; fi
     if has broken; then exit 3; fi
     if [ "${PWD##*/}" = empty-module ]; then
       if has fussy; then exit 3; fi
-      if has unsure; then exit 1; fi
+      if has unsure; then exit 1; fi # and a doubtful one passes here
       exit 0
     fi
     if has fixes && [ "$fix" != no ]; then exit 0; fi
-    if has unsure; then exit 3; fi
+    if has 'unsure\|doubtful'; then exit 3; fi
     if has 'strict\|fixes' && [ ! -e mended ]; then exit 1; fi ;;
 esac
 STUB
@@ -163,6 +171,7 @@ both broken strict; lints "a repair its code fails" refused
 both broken broken; lints "a base that does not load, not repaired" refused
 both strict-fussy loose; lints "a base refused on the empty module alone still judges" refused
 both unsure loose; lints "a base refused on the module alone still judges" refused
+both doubtful loose; lints "and so does one that passes the empty module" refused
 beside() { fresh; put lint-base a/.golangci.yml=loose b/.golangci.yml=broken; put tree go.mod=m; }
 beside; lints "a module that one of two bases passed is no repair of the other" refused
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/go.mod=m
@@ -173,6 +182,9 @@ mended() { both strict mends; put tree a/go.mod=m; }
 mended; lints "a configuration that makes the linter write to the modules" refused
 fixing() { both fixes fixes; }
 fixing; lints "a configuration that repairs what it finds" refused
+both strict-writes writes; lints "a configuration that names a file for the report" refused
+if [ ! -e "$W/rt/written" ]; then echo "  PASS  and nothing is written there"
+else echo "  FAIL  the linter wrote the file its configuration names" >&2; fails=$((fails + 1)); fi
 half() { fresh; put lint-base .golangci.yml=broken; put tree a/.golangci.yml=loose a/go.mod=m b/.golangci.yml=strict b/go.mod=m; }
 half; lints "a repair that one of two modules fails" refused
 fresh; put lint-base a/.golangci.yml=broken b/.golangci.yml=broken; put tree a/.golangci.yml=loose a/go.mod=m b/go.mod=m
@@ -259,6 +271,7 @@ control "without the count of the refused a base that does not load judges nothi
 control "with the own runs first the plan can be cancelled" "$ROOT/ci/lint_plan.py" 's/last.append(\(.*\))$/yield \1/' PLAN mended ok
 control "with the repair on a configuration mends what it finds" "$STATE/lint.sh" 's/ --fix=false//' LINT fixing ok
 control "without GOWORK=off a workspace file decides what is linted" "$STATE/lint.sh" 's/GOWORK=off //' LINT clean refused
+control "a linter whose formats cannot be read judges nothing" "$STATE/lint.sh" 's/ run --help / version /' LINT clean refused
 
 [ "$fails" -eq 0 ] || { echo "lint-config-source_test: $fails finding(s)" >&2; exit 1; }
 echo "lint-config-source_test: OK"

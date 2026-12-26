@@ -19,8 +19,7 @@ A file that a configuration refers to, as a header template, is read from the tr
 
 FILE gets three fields per run, each ended by a NUL because a path may hold any other character:
 `own` or `base`, the module's directory, the configuration. Every base run comes before the first own
-one, because a configuration can make the linter write files: the pull request's must find all of the
-base's judgment done.
+one, so nothing the linter does for the pull request's comes before the base's judgment.
 Exits 1 when a directory cannot be read.
 """
 import argparse

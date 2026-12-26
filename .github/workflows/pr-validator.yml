@@ -524,10 +524,15 @@ jobs:
           # --allow-parallel-runners is golangci-lint's own concurrency mode: its default lock
           # lives in the temp directory, shared by every runner job of one host, so co-tenant
           # lint jobs each lint their own tree instead of one exiting while another holds the lock.
-          # --fix=false: the lint judges the code as it is, whatever a configuration says.
-          # The plan is read as a whole before the first run, because a configuration can make the
-          # linter write to any file, the plan included. For the same reason it lists every run by a
-          # configuration of the base before the first one by the pull request's own.
+          # --fix=false and the output paths keep the linter from writing any file a configuration
+          # names, in the tree or on the runner. The linter itself lists its output formats.
+          lint=(env GOWORK=off "$BIN" run --allow-parallel-runners --fix=false --output.text.path=stdout)
+          formats="$("$BIN" run --help | grep -oE -- '--output\.[a-z-]+\.path')"
+          for format in $formats; do
+            if [ "$format" != --output.text.path ]; then lint+=("$format=/dev/null"); fi
+          done
+          # The plan lists every run by a configuration of the base before the first one by the pull
+          # request's own, and is read as a whole, so nothing the own one does comes before the base's.
           mapfile -d '' -t runs < "$RUNNER_TEMP/lint.plan"
           declare -A refused=()
           EMPTY="$RUNNER_TEMP/empty-module"
@@ -542,7 +547,7 @@ jobs:
             # end the shell AT THE PIPELINE, before fail=1 is set and before the summary and ::error::
             # below ever run.
             rc=0
-            ( cd "$module" && GOWORK=off "$BIN" run --allow-parallel-runners --fix=false --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS" || rc=$?
+            ( cd "$module" && "${lint[@]}" --config "$config" ./... ) 2>&1 | tee -a "$FINDINGS" || rc=$?
             if [ "$rc" -eq 0 ]; then
               if [ "$whose" = own ]; then refused["$module"]=""; fi
               continue
@@ -552,7 +557,7 @@ jobs:
             # linter ends a refusal with exit 3, and it must end so on an empty module as well: there
             # neither the module's code nor a finding can be the reason.
             if [ "$whose" = base ] && [ "$rc" -eq 3 ]; then
-              rc=0; ( cd "$EMPTY" && GOWORK=off "$BIN" run --allow-parallel-runners --fix=false --config "$config" ./... ) > /dev/null || rc=$?
+              rc=0; ( cd "$EMPTY" && "${lint[@]}" --config "$config" ./... ) > /dev/null || rc=$?
               if [ "$rc" -eq 3 ]; then
                 echo "::notice::the linter refuses this configuration of the base; only the pull request's own can judge the module instead"
                 refused["$module"]="$module"

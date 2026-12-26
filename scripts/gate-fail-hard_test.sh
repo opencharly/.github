@@ -48,6 +48,7 @@ lint="$STATE/lint"; mkdir -p "$lint/w/tree" "$lint/rt" "$lint/home/.cache/charly
 cat > "$lint/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint" <<'STUB'
 #!/bin/sh
 [ "$1" = version ] && { echo "version 0.0.0"; exit 0; }
+[ "$2" = --help ] && { echo "  --output.text.path stdout"; exit 0; }
 echo "x.go:1:1: x is unused (unused)"
 echo "1 issues:"
 exit 1
