@@ -28,7 +28,8 @@
 # THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
 # there, and `arm` takes the umbrella's tools from it. `certify` names its own when it starts, because
 # rules can change while the checks before it run. In the umbrella's own merge queue both name the
-# entry's base, the commit it merges onto. `cli.ts rules` writes the system prompt, which the engine
+# entry's base, the commit it merges onto. On the umbrella the keeper's emergency variable RULES_COMMIT
+# makes both name an earlier commit of `main`. `cli.ts rules` writes the system prompt, which the engine
 # takes as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the
 # texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the rules of the skills, and the target
 # repository's AGENTS.md from its default branch. The pull request supplies none of them. The engine
@@ -184,11 +185,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
       # The commit of the rules for `contract`, `review` and `arm`: the umbrella's `main`, never the pull
       # request's. In the umbrella's own merge queue it is the entry's base, which holds the entries that
-      # merge before it.
+      # merge before it. The keeper's emergency variable names an earlier one.
       - name: Name the commit of the rules
         id: rules
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          EARLIER: ${{ github.repository == 'opencharly/opencharly' && vars.RULES_COMMIT || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
             sha=$BASE_SHA
@@ -197,6 +199,18 @@ jobs:
             sha=${line%%[[:space:]]*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
+          # The keeper's way out when `main` gives rules no review can start with: a commit `main` stood
+          # at earlier, for the umbrella's own pull requests, the repair among them. Nothing else is taken.
+          if [ -n "$EARLIER" ]; then
+            [[ "$EARLIER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::RULES_COMMIT is no full commit id: '$EARLIER'"; exit 1; }
+            git init -q --bare "$RUNNER_TEMP/rules-history"
+            git -C "$RUNNER_TEMP/rules-history" fetch -q --filter=tree:0 https://github.com/opencharly/opencharly.git "$sha"
+            # The first parents alone: every other commit in the history came with a pull request.
+            stood=$(git -C "$RUNNER_TEMP/rules-history" rev-list --first-parent "$sha")
+            grep -qx "$EARLIER" <<<"$stood" || { echo "::error::RULES_COMMIT is no commit of main: $EARLIER"; exit 1; }
+            echo "::warning::RULES_COMMIT is set: the rules are those of $EARLIER, an earlier commit of main"
+            sha=$EARLIER
+          fi
           echo "rules=opencharly/opencharly@$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
@@ -959,8 +973,12 @@ jobs:
           # THE SELF-TEST DECIDES. The verified engine and its bundle must answer their own
           # self-test before the review runs; an engine that fails it is an INFRASTRUCTURE
           # failure (no review ran), reported with the self-test's output, never a warning.
+          # It runs in an empty directory: the engine loads a project it stands in, and the
+          # workspace holds what an earlier job left there.
+          rm -rf "${{ runner.temp }}/self-test"
+          mkdir "${{ runner.temp }}/self-test"
           st_rc=0
-          CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test > "${{ runner.temp }}/self-test.log" 2>&1 || st_rc=$?
+          (cd "${{ runner.temp }}/self-test" && CHARLY_PLUGIN_DIR="$D/plugins" "$ENGINE_BIN" review --self-test) > "${{ runner.temp }}/self-test.log" 2>&1 || st_rc=$?
           cat "${{ runner.temp }}/self-test.log"
           if [ "$st_rc" -ne 0 ]; then
             {
@@ -1595,6 +1613,7 @@ jobs:
               ...context.repo, pull_number: issue_number, state: 'closed',
             });
             if (closed.state !== 'closed') throw new Error('auto-close postcondition failed');
+            core.setOutput('closed', 'true');
 
       # ---------------------------------------------------------------------------
       # THE VERDICT GATES — IN THIS JOB, ON PURPOSE, AND THEY MUST STAY HERE.
@@ -1633,6 +1652,7 @@ jobs:
           REVIEW_RC: ${{ steps.review.outputs.review_rc }}
           INCONCLUSIVE_CLASS: ${{ steps.review.outputs.inconclusive_class }}
           INCONCLUSIVE_INFRA: ${{ steps.parse.outputs.inconclusive_infra }}
+          THREAD_CLOSED: ${{ steps.auto-close.outputs.closed }}
           ENGINE_UNRESOLVED: ${{ steps.ensure-charly.outputs.engine_unresolved }}
           PIN_TAG: ${{ steps.ensure-charly.outputs.pin_tag }}
           PIN_FROM: ${{ steps.ensure-charly.outputs.pin_from }}
@@ -1655,6 +1675,13 @@ jobs:
           rootcause="**Root cause.** The review plan produced no Verdict line, and this log carries NONE of the recognised signatures: no completed turn 1, no stall marker, and no HTTP rejection. The gate therefore REPORTS the class instead of inventing a cause."
           remedy1="1. open this run's evidence artifact — it holds the full review log and names the failing step;"
           remedy2="2. classify from THAT evidence (a provider status, a stall, a timeout, a crashed plan) rather than from this template."
+          # The two remedies of a request that a limit refused, for both classes that end that way.
+          limit_account="1. read the provider message in this run's evidence artifact — it names the limit it enforced. A limit of the account (a balance, a quota, a rate) is the keeper's to lift (K6): ask;"
+          limit_context="2. any other limit is the context-growth class: raising a cap or retrying does not shrink the request (C5)."
+          # When to re-run, said by the last step alone and never by a remedy. A class whose failing hop
+          # is transient has nothing to fix, so it says "now".
+          rerun_when="once the cause is fixed, and not before, re-run this run."
+          rerun_now="RE-RUN this run now: the failing hop is transient, and the gate keeps NO in-job retry (C5)."
           # The ENGINE-TERMINAL classes come FIRST among the LOG-SIGNATURE heuristics below:
           # the engine's own `inconclusive:` line is the run's direct statement of why it
           # ended, while every branch under it is a heuristic over log signatures. A direct
@@ -1686,33 +1713,36 @@ jobs:
             if [ "$ASSET_STATE" = "latest-unavailable" ]; then
               class="the latest charly release could not be resolved — no review ran"
               rootcause="**Root cause (measured in this run).** The gate resolves its engine from \`GET /repos/opencharly/charly/releases/latest\` when no emergency override is set, and that call answered no \`tag_name\`. So the engine was never selected: no diff was read. This is a release-API/network condition, not a finding about this diff, and it is EXCLUDED from both auto-close bounds."
-              remedy1="1. RE-RUN this review on the same head — the release API is the failing hop, and an explicit re-run is the remedy for a transient failure (the gate keeps NO in-job retry, C5);"
-              remedy2="2. if it persists, set a repo-scoped emergency override to the last-good tag and file the RCA; delete it once the release API is healthy (AGENTS.md, 'When the gate cannot judge its own repair')."
+              remedy1="1. there is nothing to fix in the change: the release API is the failing hop;"
+              rerun_when="$rerun_now"
+              remedy2="2. when this class comes back after a re-run, the keeper sets a repo-scoped emergency override to the last-good tag, files the RCA and deletes the override once the release API is healthy (AGENTS.md, 'When the gate cannot judge its own repair')."
             elif [ "$RELEASE_STATE" = "no-tag" ]; then
               class="engine unresolvable — the engine tag names no existing release tag: ${PIN_TAG} is absent from opencharly/charly and ${ASSET_URL} answered HTTP ${ASSET_HTTP}, so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, which is not a tag in \`opencharly/charly\`: the release API answered 404 both for a release of that name and for the tag ref itself, so there is nothing to serve its assets — an override typo, or a release tag not yet cut."
               remedy1="1. confirm the tag set — \`git ls-remote --tags https://github.com/opencharly/charly.git 'refs/tags/${PIN_TAG}'\`; an empty answer is the proof;"
-              remedy2="2. if an emergency override is set, point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists, then re-run. The fix is the keeper's, not the author's diff."
+              remedy2="2. if an emergency override is set, point \`vars.CHARLY_VERSION\` (or this run's \`charly-version\` input) at a tag that exists. The fix is the keeper's, not the author's diff."
             elif [ "$RELEASE_STATE" = "absent" ] || [ "$RELEASE_STATE" = "draft" ]; then
               class="engine pin unresolvable — the tag ${PIN_TAG} has no PUBLIC release to serve its assets (state: ${RELEASE_STATE}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`; the TAG exists, but the release API has no PUBLISHED release for it (\`${RELEASE_STATE}\`), so its assets cannot be downloaded at all. Measured live 2026-10-13: \`opencharly/charly\` carries 717 tags and 272 releases, so a tag without a published release is reachable by an ordinary pin bump (reproduced on \`opencharly/sdk#317\`, where the run ended with no verdict AND no comment)."
-              remedy1="1. serve the release — \`gh release view ${PIN_TAG} --repo opencharly/charly\`; if the tag has no release, its build is \`release-binary.yml\` (workflow_run on tag-on-merge, or a manual dispatch): publish it, then re-run this review;"
-              remedy2="2. or, with an emergency override set, move it to a tag whose release exists, then re-run. Either way the fix is the keeper's, not the author's diff."
+              remedy1="1. serve the release — \`gh release view ${PIN_TAG} --repo opencharly/charly\`; if the tag has no release, its build is \`release-binary.yml\` (workflow_run on tag-on-merge, or a manual dispatch): publish it;"
+              remedy2="2. or, with an emergency override set, move it to a tag whose release exists. Either way the fix is the keeper's, not the author's diff."
             elif [ "$ASSET_STATE" = "endpoint-failed" ]; then
               class="asset unreachable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} (${ASSET_BYTES} bytes, ${ASSET_FORM}), so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** \`${PIN_FROM}\` names \`${PIN_TAG}\`, the release exists and is PUBLISHED, and its assets are \`uploaded\` at their full sizes in the release API — yet the DOWNLOAD PATH answered **HTTP ${ASSET_HTTP}** with a ${ASSET_BYTES}-byte body (${ASSET_FORM}). So neither the engine tag nor the release is the defect: the failing hop is GitHub's release-download path. This class is INTERMITTENT and per-OBJECT, not per-tag and not per-size — measured 2026-11-09 within one minute: \`v2026.313.0209/charly-linux-amd64\` answered 504 with this same 92-byte gateway page while \`v2026.313.0209/charly-candy-charly.yml\` answered 200 and the OTHER release's 37 MB binary answered 200. Moving the override therefore cannot fix it: it moves the failure, it does not remove it."
-              remedy1="1. RE-RUN this review on the same head — the engine tag and the release are correct, and an explicit re-run is the remedy for a transient 5xx (the gate keeps NO in-job retry, C5). Do NOT move the override and do NOT re-upload the release;"
+              remedy1="1. there is nothing to fix: the engine tag and the release are correct. Do NOT move the override and do NOT re-upload the release;"
+              rerun_when="$rerun_now"
               remedy2="2. while the path is down, verify the release itself is intact: \`gh release view ${PIN_TAG} --repo opencharly/charly\` lists that asset \`uploaded\`, and GitHub's API asset route (\`GET /repos/opencharly/charly/releases/assets/<id>\` with \`Accept: application/octet-stream\`) serves the same bytes. The gate deliberately does NOT fall back to that route: a silent second fetch would hide this class instead of naming it (C5)."
             elif [ "$ASSET_STATE" = "absent" ]; then
               class="asset absent — the published release ${PIN_TAG} does not serve ${ASSET_URL} (HTTP ${ASSET_HTTP}), so NO review ran (opencharly/charly#723)"
               rootcause="**Root cause (measured in this run).** The release for \`${PIN_TAG}\` is PUBLISHED, but the asset the gate must fetch is not served: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}**. That is the release's OWN defect — an upload that never completed, or an asset removed or renamed — and the 4xx says nothing transient is involved, so waiting and re-running cannot clear it."
-              remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag — then re-run this review;"
+              remedy1="1. serve the asset — \`gh release upload ${PIN_TAG} <file> --repo opencharly/charly\`, or re-run \`release-binary.yml\` for the tag;"
               remedy2="2. or, with an emergency override set, move it to a tag whose release serves both \`charly-linux-amd64\` and \`charly-plugins-linux-amd64.tar.gz\`. Either way the fix is the keeper's, not the author's diff."
             elif [ "$ASSET_STATE" = "digest-unavailable" ]; then
               class="engine unverifiable — the digests of release ${PIN_TAG} could not be read (${ASSET_FORM}), so NO review ran and no unverified engine was run"
               rootcause="**Root cause (measured in this run).** The gate runs only an engine whose sha256 equals the digest the release API publishes. \`${ASSET_URL}\` gave no digest for the binary or the bundle: ${ASSET_FORM}. Nothing was downloaded."
               remedy1="1. check the release API from a runner: \`gh api repos/opencharly/charly/releases/tags/${PIN_TAG} --jq '.assets[] | {name, digest}'\` lists both assets with a \`sha256:\` digest;"
               remedy2="2. a failed or slow API answer from the runner is opencharly/.github#227's class; a release without digests is the release's defect, fixed by re-running \`release-binary.yml\` for the tag."
+              rerun_when="once the command above lists both digests, and not before, re-run this run."
             elif [ "$ASSET_STATE" = "self-test-failed" ]; then
               class="engine self-test failed — the verified engine ${PIN_TAG} did not pass \`charly review --self-test\` (${ASSET_FORM}), so NO review ran"
               rootcause="**Root cause (measured in this run).** The engine and its bundle matched their published digests, and the engine then failed its own self-test: ${ASSET_FORM}. The release itself, or the runner it ran on, is the defect, not the author's diff."
@@ -1721,12 +1751,12 @@ jobs:
             elif [ "$ASSET_STATE" = "incomplete-bundle" ]; then
               class="plugin bundle incomplete — ${ASSET_URL} extracted without the welded plugin-review, so NO review ran and none was host-built (opencharly/.github#398)"
               rootcause="**Root cause (measured in this run).** The release served its plugin tarball, but the extracted bundle carries no \`plugin-review\` (or no \`.providers\` manifest), so the bundle cannot supply the welded review command. The gate refuses to BUILD the plugin on the runner: that build depends on the runner's toolchain and module egress and is exactly the non-determinism the release bundle exists to remove."
-              remedy1="1. re-run \`release-binary.yml\` for ${PIN_TAG} and confirm the bundle lists \`plugin-review\` (\`tar -tzf charly-plugins-linux-amd64.tar.gz | grep -x plugin-review\`), then re-run this review;"
+              remedy1="1. re-run \`release-binary.yml\` for ${PIN_TAG} and confirm the bundle lists \`plugin-review\` (\`tar -tzf charly-plugins-linux-amd64.tar.gz | grep -x plugin-review\`);"
               remedy2="2. or, with an emergency override set, move it to a tag whose bundle is complete. Either way the fix is the release's, not the author's diff."
             else
               class="asset unreadable — ${ASSET_URL} answered HTTP ${ASSET_HTTP} with ${ASSET_BYTES} bytes that are ${ASSET_FORM}, so NO review ran (opencharly/.github#285)"
               rootcause="**Root cause (measured in this run).** The fetch SUCCEEDED at the HTTP level but the bytes are not the asset: \`${ASSET_URL}\` answered **HTTP ${ASSET_HTTP}** and the body is ${ASSET_FORM}. This is a truncated/other object at the release, or an interception page on the runner's egress — and the gate refuses to run a binary it cannot identify, because a plausible-looking wrong engine is worse than none."
-              remedy1="1. re-upload that asset, then re-run this review;"
+              remedy1="1. re-upload that asset;"
               remedy2="2. if the body is an HTML/proxy page, this run's egress is intercepted — escalate to the keeper: the runner's network path, not the release, is then the defect."
             fi
           elif [ "$INCONCLUSIVE_CLASS" = "attempt-cap" ]; then
@@ -1737,60 +1767,62 @@ jobs:
           elif [ "$INCONCLUSIVE_CLASS" = "empty-completion" ]; then
             class="empty completion (the token budget was spent on reasoning before any answer; not retryable)"
             rootcause="**Root cause (measured in this run).** The engine's own terminal line names the class: the model used the shared \`max_tokens\` budget on reasoning and produced no answer (opencharly/plugin-review#12). A re-run with the same bounds reproduces it."
-            remedy1="1. raise \`AI_REVIEW_MAX_TOKENS\` so reasoning leaves room for the answer, or lower \`AI_REVIEW_REASONING_EFFORT\`;"
-            remedy2="2. do not re-run with unchanged bounds — the class is deterministic (C5)."
+            remedy1="1. raise \`AI_REVIEW_MAX_TOKENS\` so reasoning leaves room for the answer, or lower \`AI_REVIEW_REASONING_EFFORT\`."
+            remedy2=""
           elif [ "$INCONCLUSIVE_CLASS" = "engine-build" ]; then
             class="the welded review plugin could not be BUILT on this runner — the engine never started (opencharly/.github#400)"
             rootcause="**Root cause (measured in this run).** \`charly review\` exited non-zero after a \`go build\` of the welded \`plugin-review\`, so no review turn ran. The build depends on the runner's Go toolchain and its module egress; the gate's contract is the opposite — the release's PLUGIN BUNDLE is supplied and used, and nothing is built on a runner (opencharly/.github#398). This is INFRASTRUCTURE, not a finding about this diff, and it is EXCLUDED from the auto-close count."
-            remedy1="1. the gate must supply the release bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`, then re-run;"
-            remedy2="2. do not retry the same head blindly: an engine build failure is deterministic per runner/toolchain (C5)."
+            remedy1="1. the gate must supply the release bundle: check the \`Ensure charly\` path for a bundle that extracted without \`plugin-review\`."
+            remedy2=""
           elif [ "$INCONCLUSIVE_CLASS" = "context-not-loaded" ]; then
             class="the engine did not load the rules it was given — no verdict of this run counts"
             rootcause="**Root cause (measured in this run).** The step \`Give the engine the rules\` wrote the rules from \`main\` and counted them, and the engine's own \`context files=N reference_bytes=M\` line in the review log is missing or gives other numbers. The model judged by something else, or never started, so nothing it wrote counts. This is INFRASTRUCTURE and is EXCLUDED from the auto-close count."
-            remedy1="1. compare the two lines in this run's log; if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used;"
-            remedy2="2. re-run after the engine is correct; do not re-run the same head blindly (C5)."
+            remedy1="1. compare the two lines in this run's log; if an emergency \`CHARLY_VERSION\` override is in force, DELETE it so the latest release is used."
+            remedy2=""
           elif [ "$INCONCLUSIVE_CLASS" = "context-missing" ]; then
             class="the engine could not read a file of the rules — the review failed closed (INFRA)"
             rootcause="**Root cause (measured in this run).** The engine reported \`inconclusive: context reference …\`: a file of the rules was missing, unreadable or empty, and the engine refuses to review without it."
-            remedy1="1. check the step \`Give the engine the rules\`: it names each file with its size;"
-            remedy2="2. re-run after the step is fixed; the gate never passes a review it could not give the rules."
+            remedy1="1. check the step \`Give the engine the rules\`: it names each file with its size."
+            remedy2=""
           elif [ "$INCONCLUSIVE_CLASS" = "engine-terminal-other" ]; then
             class="the engine's own terminal line names the class (this workflow keeps no"
             class="$class narrative for this marker, so it DEFERS to the line): $(printf '%s' "$ENGINE_TERMINAL" | cut -c1-180)"
             rootcause="**Root cause (measured in this run).** The engine classified the run ITSELF, and its terminal line is quoted below. For a marker this workflow has no bespoke narrative for, the gate does not re-derive a cause from a signature: the engine's own line IS the diagnosis, and where it names a knob to change, that is the remedy. A signature heuristic must never overwrite what the engine stated."
             remedy1="1. act on the engine's quoted line above: where it names a knob, change that knob;"
             remedy2="2. if the marker is one the gate does not recognise, this workflow's decision table is missing a row: report the marker so the table learns it (a new engine class is a contract change, not a wording change)."
-          elif [ "$ENGINE_DEFECTIVE" = "true" ] && [ -n "$PROVIDER_ERROR" ]; then
+          # A 4xx refuses the request; a 5xx is the provider's own failure and says nothing about the
+          # request, so only a 4xx makes one of the two context classes.
+          elif [ "$ENGINE_DEFECTIVE" = "true" ] && [[ "$PROVIDER_ERROR" == 4* ]]; then
             class="provider rejected a LATER request (HTTP ${PROVIDER_ERROR}) after turn 1 completed — the enlarged-context class (opencharly/.github#97)"
-            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in the diagnostics below. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
-            remedy1="1. read the provider message in the diagnostics — it names the limit it enforced;"
-            remedy2="2. treat it as the context-growth class: raising a cap or retrying does not shrink the request (C5)."
-          elif [ -n "$PROVIDER_ERROR" ] && [ "$PROVIDER_UNANSWERED" = "true" ]; then
+            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and the provider then REFUSED a later request with **HTTP ${PROVIDER_ERROR}**: each turn appends its tool results to the context, and past a size or rate limit the endpoint rejects the request outright. Both facts are in this run's evidence artifact. This is therefore NOT reported as a plain protocol fault — the rejection is a SYMPTOM of the unbounded context growth, and the durable fix is the engine's bound on tool-result payloads (owner: plugin-review)."
+            remedy1="$limit_account"
+            remedy2="$limit_context"
+          elif [[ "$PROVIDER_ERROR" == 4* ]] && [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider rejected the request (HTTP ${PROVIDER_ERROR}) and another attempt stalled without headers — the unbounded-context class (opencharly/.github#97)"
-            rootcause="**Root cause.** This log carries BOTH signatures: the endpoint REFUSED a request with **HTTP ${PROVIDER_ERROR}**, and another attempt stalled without response headers. Neither is asserted alone, because both are the unbounded-context class — each turn appends its tool results, and past a size or rate limit the request is either refused outright or is too large to answer. This is neither a credentials fault nor a blind-retry case."
-            remedy1="1. read the provider message in the diagnostics — it names the limit it enforced;"
-            remedy2="2. treat it as the context-growth class: raising a cap or retrying does not shrink the request (C5)."
-          elif [ -n "$PROVIDER_ERROR" ]; then
-            class="provider rejected the request (HTTP ${PROVIDER_ERROR}) — a provider/protocol/config matter, not an engine verdict"
-            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit REJECTION: the provider parsed the request and refused it, and its own message is in the diagnostics below. This log carries NO stall marker (which is what the no-headers class requires) and no completed-turn-1-then-stall pair (which is the engine-defective signature), so neither of those classes describes this run: the rejection itself is the cause."
-            remedy1="1. read the provider message in the diagnostics below — it names the missing or wrong element;"
-            remedy2="2. fix it at the review client or in the org AI_REVIEW_* variables, then open a CLEAN PR from scratch. An HTTP rejection is deterministic — do NOT retry blindly (C5)."
+            rootcause="**Root cause.** This log carries BOTH signatures: the endpoint REFUSED a request with **HTTP ${PROVIDER_ERROR}**, and another attempt stalled without response headers. Neither is asserted alone, because both are the unbounded-context class — each turn appends its tool results, and past a size or rate limit the request is either refused outright or is too large to answer. A blind retry answers neither."
+            remedy1="$limit_account"
+            remedy2="$limit_context"
+          elif [ -n "$PROVIDER_ERROR" ] && [ "$ENGINE_DEFECTIVE" != "true" ]; then
+            class="provider answered HTTP ${PROVIDER_ERROR} — a provider/protocol/config matter, not an engine verdict"
+            rootcause="**Root cause.** The model endpoint answered **HTTP ${PROVIDER_ERROR}** — an explicit answer, not silence: a 4xx refuses the request, a 5xx is the provider's own failure. Its own message is in this run's evidence artifact. That answer is the cause."
+            remedy1="1. read the provider message in this run's evidence artifact — it names the reason;"
+            remedy2="2. a balance, a quota, a credential or an org AI_REVIEW_* variable is the keeper's to fix (K6): ask. A request the provider refuses for its shape is fixed in the review client (opencharly/plugin-review). An HTTP 5xx is the provider's own failure: ask the keeper whether to wait for it or to change the provider."
           elif [ "$ENGINE_DEFECTIVE" = "true" ]; then
             class="engine-defective (the review engine completed turn 1 and failed a later turn — the context-dependent timeout/empty-content class; opencharly/.github#97)"
-            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97)."
+            rootcause="**Root cause.** The engine COMPLETED turn 1 (the endpoint answered) and a LATER turn failed — the context-dependent class a provider story cannot explain (opencharly/.github#97).${PROVIDER_ERROR:+ The log also has the answer HTTP ${PROVIDER_ERROR} of the provider.}"
             remedy1="1. route it to the engine owner (opencharly/plugin-review) with this run's evidence artifact;"
             remedy2="2. an engine change needs the keeper's sign-off (C12); when the released engine cannot judge its own repair, the umbrella's repo-setup skill says how it lands."
           elif [ "$PROVIDER_UNANSWERED" = "true" ]; then
             class="provider unanswered (the provider stopped answering within the stream-idle bound)"
             rootcause="**Root cause.** The model endpoint stopped answering — no response headers, or a stream that went silent past \`AI_REVIEW_STREAM_IDLE_TIMEOUT\`. That is a provider/endpoint matter, not a code finding."
-            remedy1="1. escalate to the keeper: the provider and its \`AI_REVIEW_*\` configuration are theirs;"
-            remedy2="2. re-run this review once the provider answers again."
+            remedy1="1. escalate to the keeper: the provider and its \`AI_REVIEW_*\` configuration are theirs."
+            remedy2=""
           elif [ "$DISCARDED_VERDICT" = "true" ]; then
             class="charly review exited rc=${REVIEW_RC} with a non-BLOCK"
             class="$class verdict — FAIL-CLOSED: a non-zero review exit may"
             class="$class only carry a real BLOCK finding, discarded"
             rootcause='**Root cause.** The review exited non-zero and had written a verdict that is NOT BLOCK. That verdict is untrustworthy by construction: a crashed or non-clean run may only carry a real BLOCK finding, so the file was moved aside and the run is reported as INCONCLUSIVE.'
-            remedy1="1. open a CLEAN PR from scratch once the engine is healthy — this infra failure is EXCLUDED from the auto-close count, so this thread stays open;"
+            remedy1="1. read in the evidence artifact why the review exited non-zero, and fix that where it belongs: the engine (opencharly/plugin-review), the runner or the provider;"
             remedy2="2. never treat a non-zero run PASS as a verdict — fail-closed is by design."
           fi
           # INFRA vs EVAL — the split the auto-close step reads (opencharly/.github#170). The
@@ -1800,11 +1832,11 @@ jobs:
           # matches this line, so changing it here must change the counter too.
           verdict_class_label="eval (counts toward AI_REVIEW_AUTO_CLOSE_AFTER and AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER)"
           # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
-          thread_note='**Thread policy.** A thread gets up to `AI_REVIEW_AUTO_CLOSE_AFTER` counting verdicts (`BLOCK` + engine/eval `INCONCLUSIVE`), and independently up to `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` engine/eval `INCONCLUSIVE` verdicts, before the auto-close step closes it. A clear INFRA failure counts toward neither, so this thread stays open for a fresh attempt.'
+          thread_note='**Thread policy.** A thread gets up to `AI_REVIEW_AUTO_CLOSE_AFTER` counting verdicts (`BLOCK` + engine/eval `INCONCLUSIVE`), and independently up to `AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER` engine/eval `INCONCLUSIVE` verdicts, before the auto-close step closes it. A clear INFRA failure counts toward neither.'
           if [ "$INCONCLUSIVE_INFRA" = "true" ]; then
             verdict_class_label="infra (does NOT count toward either auto-close bound)"
             # shellcheck disable=SC2016 # literal markdown backticks, not an expansion
-            thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it. Fix any `BLOCK` findings and re-run, or open a clean PR from scratch once the provider/runner condition is resolved.'
+            thread_note='**Thread policy.** This is a clear **infrastructure** failure (the provider/GitHub, not the engine) — it is EXCLUDED from the auto-close count, so this thread is NOT closed on it.'
           fi
           # The notice is HOP's `RCA` from `pr-validator` (the umbrella's HOP.md): no verdict was
           # produced, and the body is the analysis. `Post INCONCLUSIVE evidence` writes it, naming the
@@ -1837,9 +1869,19 @@ jobs:
             fi
             echo '**Durable remedy.**'
             echo "$remedy1"
-            echo "$remedy2"
-            echo
-            echo "$thread_note"
+            last=2
+            if [ -n "$remedy2" ]; then echo "$remedy2"; last=3; fi
+            if [ "${THREAD_CLOSED:-}" = "true" ]; then
+              echo "$last. do not re-run this run: it closed the thread at its limit. The gate's \`ASK\` on this thread says how the work continues."
+            else
+              echo "$last. $rerun_when The pull request keeps its head and its thread:"
+              echo
+              echo '```sh'
+              echo "gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/rerun"
+              echo '```'
+              echo
+              echo "$thread_note"
+            fi
             echo
             echo 'A run that produced no verdict keeps this required check **RED**: unreviewed code must never merge.'
             echo
@@ -2053,6 +2095,7 @@ jobs:
         id: rules
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          EARLIER: ${{ github.repository == 'opencharly/opencharly' && vars.RULES_COMMIT || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
             sha=$BASE_SHA
@@ -2061,6 +2104,18 @@ jobs:
             sha=${line%%[[:space:]]*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
+          # The keeper's way out when `main` gives rules no review can start with: a commit `main` stood
+          # at earlier, for the umbrella's own pull requests, the repair among them. Nothing else is taken.
+          if [ -n "$EARLIER" ]; then
+            [[ "$EARLIER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::RULES_COMMIT is no full commit id: '$EARLIER'"; exit 1; }
+            git init -q --bare "$RUNNER_TEMP/rules-history"
+            git -C "$RUNNER_TEMP/rules-history" fetch -q --filter=tree:0 https://github.com/opencharly/opencharly.git "$sha"
+            # The first parents alone: every other commit in the history came with a pull request.
+            stood=$(git -C "$RUNNER_TEMP/rules-history" rev-list --first-parent "$sha")
+            grep -qx "$EARLIER" <<<"$stood" || { echo "::error::RULES_COMMIT is no commit of main: $EARLIER"; exit 1; }
+            echo "::warning::RULES_COMMIT is set: the rules are those of $EARLIER, an earlier commit of main"
+            sha=$EARLIER
+          fi
           echo "rules=opencharly/opencharly@$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Fetch the umbrella's tools at the rules' commit
@@ -2307,6 +2362,11 @@ jobs:
           backstop="${SETTLE_BACKSTOP_SECONDS:-4200}"
           margin="${SETTLE_REPORT_MARGIN_SECONDS:-300}"
           budget=$(( backstop - margin ))
+          # The one command that re-runs this job alone. `gh run view` and `gh run rerun` answer 404 for a
+          # run of a workflow that a ruleset requires, and a called workflow's job carries its caller's name.
+          # The report of an unarmed head prints it too, from this step's output.
+          rerun_arm="gh api -X POST \"repos/${GITHUB_REPOSITORY}/actions/jobs/\$(gh api 'repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100' --jq '.jobs[]|select(.name|endswith(\"/ arm\")).id')/rerun\""
+          echo "rerun=$rerun_arm" >> "$GITHUB_OUTPUT"
           interval="${SETTLE_POLL_INTERVAL_SECONDS:-15}"
           deadline=$(( $(date +%s) + budget ))
 
@@ -2364,8 +2424,7 @@ jobs:
             echo "::error::NOT a finding about the change: this gate could not OBSERVE the head's checks. Auto-merge is NOT armed."
             echo "::error::This job runs only after 'validate' completed, so the required context's check run is on the head. An empty set means that run is not VISIBLE here — a wrong head SHA, an API anomaly, or a lookup that does not cover it — not that the head is green."
             echo "::error::Re-run ONLY this job. It has no dependent jobs, so the review is NOT re-run and the verdict cannot change:"
-            echo "::error::  gh run view ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} --json jobs --jq '.jobs[] | select(.name==\"arm\") | .databaseId'"
-            echo "::error::  gh run rerun --job <that databaseId> --repo ${GITHUB_REPOSITORY}"
+            echo "::error::  $rerun_arm"
             echo "green=false" >> "$GITHUB_OUTPUT"
             echo "class=4" >> "$GITHUB_OUTPUT"
             exit 4
@@ -2384,8 +2443,7 @@ jobs:
             echo "::error title=Still in flight — this head could not be confirmed green::still in flight after ${budget}s — $(jq -r '.pending | join(", ")' <<<"$snap")"
             echo "::error::NOT a finding about the change: the check is RUNNING, not failing. This is the workflow's own INCONCLUSIVE class."
             echo "::error::Re-run ONLY this job. It has no dependent jobs, so the review is NOT re-run and the verdict cannot change (GitHub REST: 'Re-run a job and its dependent jobs'):"
-            echo "::error::  gh run view ${GITHUB_RUN_ID} --repo ${GITHUB_REPOSITORY} --json jobs --jq '.jobs[] | select(.name==\"arm\") | .databaseId'"
-            echo "::error::  gh run rerun --job <that databaseId> --repo ${GITHUB_REPOSITORY}"
+            echo "::error::  $rerun_arm"
             echo "green=false" >> "$GITHUB_OUTPUT"
             echo "class=2" >> "$GITHUB_OUTPUT"
             exit 2
@@ -2579,6 +2637,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           ARM_CLASS: ${{ steps.head-checks.outputs.class }}
+          RERUN: ${{ steps.head-checks.outputs.rerun }}
           ENABLE_OUTCOME: ${{ steps.arm-token.outcome == 'failure' && 'failure' || steps.enable.outcome }}
           REVIEWED_HEAD: ${{ needs.validate.outputs.head_sha }}
           AUTHOR: ${{ needs.validate.outputs.author }}
@@ -2595,14 +2654,15 @@ jobs:
             const remedies = {
               '0': 'the head was green but `Enable auto-merge` did not complete — see that step\'s log.',
               '1': 'at least one check run on this head did not pass. Fix it and push; auto-merge arms on the next PASS.',
-              '2': 'at least one check on this head was STILL IN FLIGHT when the wait budget ran out. Re-run the `arm` job only (`gh run rerun --job <id>`): it has no dependent jobs, so the review is not re-run and the verdict cannot change.',
-              '3': 'the head could not be READ (no `HEAD_SHA`, or the API did not answer). This is NOT a finding about the change. Re-run the `arm` job only (`gh run rerun --job <id>`).',
-              '4': 'the API returned ZERO check runs for this head — an unjudgeable head, NOT a green one. Re-run the `arm` job only (`gh run rerun --job <id>`).',
+              '2': 'at least one check on this head was STILL IN FLIGHT when the wait budget ran out. Re-run the `arm` job only: it has no dependent jobs, so the review is not re-run and the verdict cannot change.',
+              '3': 'the head could not be READ (no `HEAD_SHA`, or the API did not answer). This is NOT a finding about the change. Re-run the `arm` job only.',
+              '4': 'the API returned ZERO check runs for this head — an unjudgeable head, NOT a green one. Re-run the `arm` job only.',
             };
             const why = remedies[cls] || (process.env.ENABLE_OUTCOME === 'failure'
               ? '`Enable auto-merge` failed — see that step\'s log.'
               : 'this head was not armed — see the `arm` job log.');
             const keeperToo = cls === '0' || (!remedies[cls] && process.env.ENABLE_OUTCOME === 'failure');
+            const rerun = ['2', '3', '4'].includes(cls) ? ['```sh', process.env.RERUN, '```', ''] : [];
             // The message is written by the umbrella's `cli.ts build` (HOP.md section 2): an
             // automation that runs no model signs with `Harness:` and no `Model:` (`--no-model`).
             const text = [
@@ -2610,6 +2670,7 @@ jobs:
               '',
               `Class: \`${cls || 'n/a'}\` — ${why}`,
               '',
+              ...rerun,
               'This is reported as a comment because a failing `validate / arm` check run would make the',
               'pull request permanently `unstable` and block every later arming attempt',
               '(opencharly/.github#313). The `arm` job therefore reports success and this comment is its alarm.',

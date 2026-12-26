@@ -345,6 +345,11 @@ expect_class() {
   got="$(sed -n 's/^class=//p' "${out%.out}.ghout" | tail -1)"
   [[ "$got" == "$want" ]] \
     || { echo "FAIL: ${out} reported class [${got}], want [${want}]" >&2; exit 1; }
+  # The report of these classes prints the re-run command, which the step hands over before it ends.
+  if [[ "$want" == [234] ]]; then
+    grep -q '^rerun=gh api ' "${out%.out}.ghout" \
+      || { echo "FAIL: ${out}: class ${want} hands no re-run command to the report" >&2; exit 1; }
+  fi
 }
 
 # ---- the runner --------------------------------------------------------------------
@@ -416,7 +421,7 @@ grep -q 'NOT a finding about the change' "$STATE/c.out" \
   || { echo "FAIL: (C) the in-flight class must say it is not a finding" >&2; cat "$STATE/c.out" >&2; exit 1; }
 grep -q 'Re-run ONLY this job' "$STATE/c.out" \
   || { echo "FAIL: (C) the in-flight class must name its remedy" >&2; cat "$STATE/c.out" >&2; exit 1; }
-grep -q 'gh run rerun --job' "$STATE/c.out" \
+grep -q 'actions/jobs/.*/rerun' "$STATE/c.out" \
   || { echo "FAIL: (C) the remedy must be the cheap one — this job only" >&2; exit 1; }
 echo "ok  (C) IN-FLIGHT        -> exit 2  ($(grep -m1 'still in flight after' "$STATE/c.out" | tr -s ' '))"
 

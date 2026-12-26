@@ -20,11 +20,10 @@
 # current at its bootstrap: the norm is pin and prose.
 #
 # Every repository carries the canonical caller: the org has one caller rule, and no
-# repository decides its own. A copy that pins the reusable to a 40-hex SHA keeps that policy
-# at the current opencharly/.github commit (`sha-current`) or is `sha-stale`; the verify report
-# counts and lists both, and `want_content`/`plan_action`/`render_canonical` below state the
-# caller policy as a pure decision table. The scope selects the POPULATION (targets or forks
-# and their default branches), never a different caller policy.
+# repository decides its own. A copy that pins the reusable to a 40-hex SHA is at the current
+# opencharly/.github commit (`sha-current`) or is `sha-stale`; the report counts both and lists
+# the stale ones. The scope selects the POPULATION (targets or forks and their default
+# branches), never a different caller rule.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib-org.sh
@@ -120,39 +119,6 @@ ref_section() {
   for line in "${other_list[@]+"${other_list[@]}"}"; do echo "  $line"; done
 }
 
-# render_canonical <canonical> <sha> — the canonical caller with a policy repo's SHA pin.
-# An empty <sha> leaves the canonical `@main` (the safe, mutable form).
-render_canonical() {
-  local can="$1" sha="$2"
-  if [[ -z "$sha" ]]; then printf '%s\n' "$can"; return 0; fi
-  printf '%s\n' "$can" | sed -E "s#(uses: opencharly/\.github/\.github/workflows/tag-on-merge\.yml)@[^[:space:]]+#\1@$sha#"
-}
-
-# want_content <content> <canonical> <dotgithub_sha> — the caller this repo SHOULD carry: the
-# canonical template, rendered with the current dotgithub SHA when the copy pins the reusable to
-# a SHA. PURE: no network, no repository.
-want_content() {
-  local content="$1" canonical="$2" sha="$3" ref
-  ref="$(ref_state "$content" "$sha")"
-  case "$ref" in
-    sha-current|sha-stale)
-      # A SHA-pinned copy whose current SHA could not be read is left UNCHANGED: converting the
-      # pin to @main would silently drop the repo's pin policy (C5: no fallback). The caller has
-      # already reported the failed read.
-      if [[ -z "$sha" ]]; then printf '%s\n' "$content"; return 0; fi
-      render_canonical "$canonical" "$sha" ;;
-    *) printf '%s\n' "$canonical" ;;
-  esac
-}
-
-# plan_action <content> <canonical> <dotgithub_sha> — PURE decision for one repo:
-# install (no caller), replace (a caller that differs from want_content), or noop.
-plan_action() {
-  local content="$1" canonical="$2" sha="$3"
-  if [[ -z "$content" ]]; then echo install; return 0; fi
-  if [[ "$content" == "$(want_content "$content" "$canonical" "$sha")" ]]; then echo noop; else echo replace; fi
-}
-
 # filter_fork_rows lives in lib-org.sh (shared with sync-forks.sh, C4).
 
 fetch_caller() {
@@ -196,10 +162,8 @@ main() {
     [[ -z "$repo" ]] && continue
     default="${default:-main}"
     DEFAULTS["$repo"]="$default"
-    # NEVER touch the SOURCE repo. Its `.github/workflows/tag-on-merge.yml` is the
-    # REUSABLE workflow every caller invokes, not a copy of the caller template; writing
-    # the template there replaces the reusable with a caller and breaks every
-    # `uses: opencharly/.github/...@main` in the org (measured: opencharly/.github#294).
+    # The SOURCE repo has no caller to compare: its `.github/workflows/tag-on-merge.yml` is
+    # the REUSABLE workflow that every caller invokes.
     if [[ "$repo" == "${SOURCE_REPO:-.github}" ]]; then
       echo "  skipped (the source repo holds the REUSABLE, not a caller): $repo"
       continue

@@ -116,6 +116,10 @@ jobs:
       # guardrail is found in the org instead of here.
       - name: Run the head-settle gate test (offline, extracted step text)
         run: bash scripts/head-settle_test.sh
+      # The command a notice prints is run here against a stand-in for `gh`: one that a required
+      # workflow's run answers with 404 is found before a reader finds it.
+      - name: Run the recovery command test (offline, extracted step text)
+        run: bash scripts/recovery-commands_test.sh
       # The `Enable auto-merge` step is shipped JAVASCRIPT, so its coverage extracts the
       # shipped `script:` text and runs THAT under node with mocked `github`/`context`/
       # `core` — the same "the text under test is the text that runs" discipline the shell
@@ -218,13 +222,12 @@ jobs:
       # The reconcile script's three dimensions (pin, prose, ref) and its repo allow-list.
       - name: Run the tag-on-merge caller-reconcile script test (offline)
         run: bash scripts/reconcile-tag-on-merge-callers_test.sh
-      # The verify report's ref column against the real API, live or visibly skipped when no
-      # GitHub credential is present.
+      # The same report against the real API, live or visibly skipped when no GitHub credential
+      # is present.
       - name: Run the tag-on-merge ref-column report test (live or visibly skipped)
         run: bash scripts/reconcile-tag-on-merge-callers_report_test.sh
-      # opencharly/.github#294: the heads the reconcile wrote BEFORE it learned to tag
-      # them. This test proves the backfill tags only untagged, unexplained heads, in the
-      # per-repo form, and never re-creates an existing tag.
+      # A head that reached `main` outside the merge path carries no tag. This test proves that
+      # the backfill tags only untagged heads and never re-creates an existing tag.
       - name: Run the missing-tag backfill test (offline, mock gh)
         run: bash scripts/backfill-missing-tags_test.sh
       # The DETECTOR that makes an untagged merge loud (opencharly/.github#286).
@@ -238,15 +241,6 @@ jobs:
       # (no API fake) for two same-minute merges.
       - name: Run the tag-on-merge CalVer test (extracted step text)
         run: bash scripts/tag-on-merge-calver_test.sh
-      # The caller reconcile's PURE decision table: state detection, the wanted caller (the
-      # SHA-pin policy applies in every scope), and install/replace/noop. No GitHub boundary is
-      # mocked here (C9); the transport is the live-or-skipped step below.
-      - name: Run the caller-reconcile decision test (pure)
-        run: bash scripts/reconcile-fork-callers_test.sh
-      # The GitHub boundary, live or visibly skipped: the read-only verify leg runs when a
-      # credential exists; the write leg runs only on RECONCILE_LIVE_REPO and otherwise says so.
-      - name: Run the caller-reconcile live boundary test (live or visibly skipped)
-        run: bash scripts/reconcile-tag-on-merge-callers_live_test.sh
       # The App-token mirror sync: a fast-forward is read back, a merge is accepted, and a
       # conflict is REPORTED and fails the run — never forced.
       - name: Run the fork sync test (offline, mock gh)

@@ -281,8 +281,7 @@ extract_step_yaml() {
 }
 
 # calver_at <org> <repo> <commit-sha> — the CalVer tag of a commit, from its OWN committer date, in
-# the v<YYYY>.<DDD>.<HHMM> form tag-on-merge gives every merge. The commits named here change the tag
-# job's caller and no Go module, so they get no tag in Go's form.
+# the v<YYYY>.<DDD>.<HHMM> form tag-on-merge gives every merge. It is not a module's tag in Go's form.
 calver_at() {
   local org="$1" repo="$2" sha="$3" iso
   iso="$(gh api "repos/$org/$repo/commits/$sha" --jq '.commit.committer.date')" || return 1
