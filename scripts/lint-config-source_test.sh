@@ -139,6 +139,7 @@ case "$command" in
     if has mends; then find "$GITHUB_WORKSPACE/tree" -name go.mod -execdir touch mended ';'; fi
     if has broken; then exit 3; fi
     if [ "${PWD##*/}" = empty-module ]; then
+      if ! grep -q '^module ' go.mod || ! grep -q '^package ' ./*.go; then exit 3; fi # as the linter does without them
       if has fussy; then exit 3; fi
       if has unsure; then exit 1; fi # and a doubtful one passes here
       exit 0
@@ -218,21 +219,30 @@ if PATH="$STATE/bin:$PATH" GITHUB_OUTPUT="$STATE/named" GITHUB_EVENT_NAME=workfl
   echo "  FAIL  a number that is none is not refused" >&2; fails=$((fails + 1))
 else echo "  PASS  a number that is none is refused"; fi
 
-# checks_out <path> <its lines>: what the checkout into that directory takes
-checks_out() {
-  local got
-  got="$(awk -v p="path: $1" '/^      - /{if (hit) exit; block=""} {block=block $0 "\n"} $0 ~ "^ *" p "$" {hit=1} END{if (hit) printf "%s", block}' "$WF" | grep -E '^ *(repository|ref|sparse-checkout):' | sed 's/^ *//')"
-  if [ "$got" = "$2" ]; then echo "  PASS  the checkout into $1"
-  else echo "  FAIL  the checkout into $1 takes [$got], want [$2]" >&2; fails=$((fails + 1)); fi
+# --- what the job hands to its steps ------------------------------------------------------------
+# wires <workflow>: what each step of the lint job takes from another one, or from a repository
+wires() {
+  python3 -I - "$1" <<'PY'
+import sys, yaml
+for step in yaml.safe_load(open(sys.argv[1]))["jobs"]["lint"]["steps"]:
+    given = {k: step[k] for k in ("id", "if") if k in step}
+    given.update((k, step["env"][k]) for k in ("GH_TOKEN", "PR_NUMBER") if k in step.get("env", {}))
+    if "checkout" in step.get("uses", ""):
+        given.update(step["with"])
+    print(" | ".join(f"{k}: {v}" for k, v in given.items()))
+PY
 }
-# shellcheck disable=SC2016 # the workflow's own expressions
-checks_out tree 'ref: ${{ steps.judged.outputs.tree }}'
-# shellcheck disable=SC2016
-checks_out lint-base 'ref: ${{ steps.judged.outputs.base }}
-sparse-checkout: .golangci.*'
-checks_out org-ci 'repository: opencharly/.github
-ref: main
-sparse-checkout: ci'
+cat >"$STATE/wires" <<'WANT'
+id: judged | GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} | PR_NUMBER: ${{ inputs.pr-number }}
+ref: ${{ steps.judged.outputs.tree }} | path: tree | fetch-depth: 1 | persist-credentials: False
+ref: ${{ steps.judged.outputs.base }} | path: lint-base | fetch-depth: 1 | persist-credentials: False | sparse-checkout: .golangci.* | sparse-checkout-cone-mode: False
+repository: opencharly/.github | ref: main | path: org-ci | sparse-checkout: ci | persist-credentials: False
+id: go-modules
+if: steps.go-modules.outputs.present == 'true'
+id: golint | if: steps.go-modules.outputs.present == 'true'
+WANT
+if wires "$WF" | diff "$STATE/wires" - >"$STATE/log"; then echo "  PASS  the lint job lints the tree by its base's configurations, planned by main's copy of the plan"
+else echo "  FAIL  a step of the lint job takes something else:" >&2; cat "$STATE/log" >&2; fails=$((fails + 1)); fi
 
 # The controls break a copy, and a case above must then change.
 # control <name> <file> <sed program> <PLAN|LINT> <case> <what it gives on the broken copy>
@@ -259,11 +269,14 @@ control "without every configuration of the base a moved module passes" "$ROOT/c
 fussy() { both strict-fussy loose; }
 control "without the module's own refusal the empty module excuses a loosening" "$STATE/lint.sh" 's/"\$whose" = base \] && \[ "\$rc" -eq 3 \]/"$whose" = base ]/' LINT fussy ok
 unsure() { both unsure loose; }
+doubtful() { both doubtful loose; }
 beside_last() { fresh; put lint-base a/.golangci.yml=broken b/.golangci.yml=loose; put tree go.mod=m; }
 half_last() { fresh; put lint-base a/.golangci.yml=broken b/.golangci.yml=broken; put tree a/go.mod=m b/.golangci.yml=loose b/go.mod=m; }
 unrepaired() { both broken broken; }
 clean() { both loose loose; }
 control "without the empty module's own refusal the module's excuses a finding" "$STATE/lint.sh" 's/^\( *\)if \[ "\$rc" -eq 3 \]; then$/\1if true; then/' LINT unsure ok
+control "without its module file the empty module excuses every refusal" "$STATE/lint.sh" '/EMPTY\/go.mod"$/d' LINT doubtful ok
+control "without a package the empty module excuses every refusal" "$STATE/lint.sh" '/EMPTY\/empty.go"$/d' LINT doubtful ok
 control "without its owner a pass of the base excuses another base" "$STATE/lint.sh" 's/if \[ "\$whose" = own \]; then refused/if true; then refused/' LINT beside_last ok
 control "without its module a repair excuses every other" "$STATE/lint.sh" 's/refused\["\$module"\]/refused[one]/' LINT half_last ok
 control "without the exception a broken base cannot be repaired" "$STATE/lint.sh" 's/then refused\["\$module"\]=""; fi/then :; fi/' LINT repaired refused
