@@ -4,6 +4,7 @@
 # WHAT IT PINS, on the shipped text of each step (extracted from the workflow and run):
 #   1. `Name the commit of the rules` publishes the commit `main` stands at, or the entry's base in the
 #      umbrella's own merge queue, and fails when it has neither. `plan` runs it, and `certify` again.
+#      The emergency variable names an earlier commit of `main`, for the umbrella alone, or fails.
 #   2. `Fetch the umbrella's tools at the rules' commit` checks out THAT commit: `main` has moved on
 #      in the fixture, and its newer files must not appear. Every job that runs it carries one text.
 #   3. `Give the engine the rules` hands the engine the whole prompt, every file and their count, and
@@ -41,6 +42,8 @@ git -C "$UP" config uploadpack.allowFilter true; git -C "$UP" config uploadpack.
 mkdir -p "$UP/scripts/gh"
 echo earlier >"$UP/scripts/gh/cli.ts"; echo x >"$UP/scripts/design-cue.sh"; echo x >"$UP/HOP.cue"
 git -C "$UP" add .; git -C "$UP" commit -qm earlier; THEN=$(git -C "$UP" rev-parse HEAD)
+git -C "$UP" checkout -qb proposed; git -C "$UP" commit -q --allow-empty -m proposed; PROPOSED=$(git -C "$UP" rev-parse HEAD)
+git -C "$UP" checkout -q main; git -C "$UP" merge -q --no-ff -m merged proposed
 echo later >"$UP/scripts/gh/cli.ts"; git -C "$UP" commit -qam later; LATER=$(git -C "$UP" rev-parse HEAD)
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$STATE/up/.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/"
 
@@ -54,9 +57,10 @@ step "Fetch the umbrella's tools at the rules' commit" "$STATE/fetch.sh"
 step "Give the engine the rules" "$STATE/give.sh"
 
 # --- the cases, each a function of the script it runs, so a control can run a broken copy --------
-name() { # <script> <event> <repository> <the entry's base>
-  : >"$STATE/out"
-  GITHUB_EVENT_NAME="$2" GITHUB_REPOSITORY="$3" BASE_SHA="$4" GITHUB_OUTPUT="$STATE/out" bash -eo pipefail "$1" >/dev/null 2>&1
+name() { # <script> <event> <repository> <the entry's base> [<the emergency variable>]
+  : >"$STATE/out"; rm -rf "$STATE/rt"; mkdir "$STATE/rt"
+  GITHUB_EVENT_NAME="$2" GITHUB_REPOSITORY="$3" BASE_SHA="$4" EARLIER="${5:-}" RUNNER_TEMP="$STATE/rt" GITHUB_OUTPUT="$STATE/out" \
+    bash -eo pipefail "$1" >/dev/null 2>&1
 }
 names_main() {
   name "$1" pull_request opencharly/opencharly "" && grep -qx "sha=$LATER" "$STATE/out"
@@ -66,6 +70,17 @@ names_main_in_a_queue() { # another repository's base is no commit of the umbrel
 }
 names_the_base() { # `main` can still lack an entry that merges first; the base holds it
   name "$1" merge_group opencharly/opencharly "$THEN" && grep -qx "sha=$THEN" "$STATE/out"
+}
+names_an_earlier_commit() {
+  name "$1" pull_request opencharly/opencharly "" "$THEN" && grep -qx "sha=$THEN" "$STATE/out" &&
+    name "$1" merge_group opencharly/opencharly "$LATER" "$THEN" && grep -qx "sha=$THEN" "$STATE/out"
+}
+refuses_a_commit_off_main() {
+  local commit
+  for commit in "$PROPOSED" "${THEN//[0-9a-f]/d}" "${THEN:0:12}" main ".*" "$THEN"$'\n'"$THEN"; do
+    if name "$1" pull_request opencharly/opencharly "" "$commit"; then return 1; fi
+    [ ! -s "$STATE/out" ] || return 1
+  done
 }
 refuses_no_base() {
   if name "$1" merge_group opencharly/opencharly ""; then return 1; fi
@@ -136,6 +151,8 @@ check() { if "$1" "$2"; then pass "$3"; else fail "$3"; fi; }
 check names_main "$STATE/name.sh" "the commit main stands at is named"
 check names_main_in_a_queue "$STATE/name.sh" "another repository's queue is given main's commit too"
 check names_the_base "$STATE/name.sh" "the umbrella's queue is given the entry's base"
+check names_an_earlier_commit "$STATE/name.sh" "the emergency variable names an earlier commit of main"
+check refuses_a_commit_off_main "$STATE/name.sh" "it names no proposed, unknown, shortened or symbolic one, and no pattern"
 check refuses_no_base "$STATE/name.sh" "a queue entry of the umbrella without a base names no commit"
 check refuses_unreadable "$STATE/name.sh" "an umbrella that cannot be read names no commit"
 check fetches_the_commit "$STATE/fetch.sh" "the tools are the named commit's, though main has moved on"
@@ -162,7 +179,7 @@ users = ["contract", "review", "certify", "arm"]
 assert [j for j, _ in fetch] == users, fetch
 assert all(s["run"] == fetch[0][1]["run"] for _, s in fetch), "the fetch steps differ"
 assert fetch[3][1].get("if") == one("Report an unarmed head")["if"], "arm fetches the tools under another condition than the report that needs them"
-assert t.count("opencharly/opencharly.git") == len(users) + 2, "the umbrella is fetched in another way too"
+assert t.count("opencharly/opencharly.git") == len(users) + 2 * len(["plan", "certify"]), "the umbrella is fetched in another way too"
 for j, s in every:
     given = set(s.get("env") or {}) & {"AI_REVIEW_PROMPT", "AI_REVIEW_CONTEXT_FILES"}
     assert not given, f"{j}: '{s.get('name')}' sets {given}"
@@ -171,7 +188,11 @@ for j, s in every:
 naming = [(j, s) for j, s in every if s.get("name") == "Name the commit of the rules"]
 assert [j for j, _ in naming] == ["plan", "certify"], naming
 assert naming[0][1] == naming[1][1] and naming[0][1]["id"] == "rules", "plan and certify name the commit in two ways"
-assert naming[0][1]["env"] == {"BASE_SHA": "${{ github.event.merge_group.base_sha }}"}, "the queue entry's base is not given"
+assert naming[0][1]["env"] == {
+    "BASE_SHA": "${{ github.event.merge_group.base_sha }}",
+    "EARLIER": "${{ github.repository == 'opencharly/opencharly' && vars.RULES_COMMIT || '' }}",
+}, "the queue entry's base is not given, or the emergency variable reaches another repository"
+assert t.count("vars.RULES_COMMIT") == 2, "the emergency variable is read elsewhere"
 assert jobs["certify"]["steps"][0] == naming[1][1], "certify does not start with the commit"
 commit = {j: "${{ steps.rules.outputs.sha }}" if j == "certify" else "${{ needs.plan.outputs.rules_sha }}" for j in users}
 for j in users:
@@ -210,6 +231,11 @@ control gives_the_rules "$STATE/give.sh" 's/reference_bytes=.*reference_bytes\)"
 control refuses_unreadable "$STATE/name.sh" 's/line=\$\((.*)\)$/line=$(\1 || true)/; /=~/d' "an unread umbrella is accepted"
 control refuses_no_base "$STATE/name.sh" '/=~/d' "an entry without a base is accepted"
 control names_the_base "$STATE/name.sh" 's/merge_group opencharly/merge_group none/' "the umbrella's queue reads main before its predecessor merged"
+control names_an_earlier_commit "$STATE/name.sh" '/sha=\$EARLIER/d' "the emergency variable changes nothing"
+control refuses_a_commit_off_main "$STATE/name.sh" 's/ \|\| \{ echo "::error::RULES_COMMIT is no commit of main.*/ || true/' "a pull request's commit is taken for main's"
+control refuses_a_commit_off_main "$STATE/name.sh" 's/--first-parent //' "a commit that came with a merge is taken for main's"
+control refuses_a_commit_off_main "$STATE/name.sh" '/RULES_COMMIT is no full commit id/d' "a pattern is taken for a commit of main"
+control wired "$WF" "s/github.repository == 'opencharly\/opencharly' && vars/vars/" "the emergency variable reaches every repository"
 control names_main_in_a_queue "$STATE/name.sh" 's/^( *)sha=\$\{line.*/\1sha=$BASE_SHA/' "another repository's base is taken for the umbrella's"
 control wired "$WF" 's/^( +rules_sha: .*outputs\.)sha/\1commit/' "plan hands on a commit no step wrote"
 control wired "$WF" 's/^( +RULES_SHA: ).*steps\.rules\.outputs\.sha.*/\1${{ needs.plan.outputs.rules_sha }}/' "the queue compares with the commit plan named"

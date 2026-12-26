@@ -28,7 +28,8 @@
 # THE RULES. `plan` names one commit of the umbrella's `main`. `contract` and `review` read the rules
 # there, and `arm` takes the umbrella's tools from it. `certify` names its own when it starts, because
 # rules can change while the checks before it run. In the umbrella's own merge queue both name the
-# entry's base, the commit it merges onto. `cli.ts rules` writes the system prompt, which the engine
+# entry's base, the commit it merges onto. On the umbrella the keeper's emergency variable RULES_COMMIT
+# makes both name an earlier commit of `main`. `cli.ts rules` writes the system prompt, which the engine
 # takes as AI_REVIEW_PROMPT, and the rules as reference files, AI_REVIEW_CONTEXT_FILES. They are the
 # texts an author works by: AGENTS.md, DESIGN.md, HOP.md and the rules of the skills, and the target
 # repository's AGENTS.md from its default branch. The pull request supplies none of them. The engine
@@ -184,11 +185,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "check_ref=$head" >> "$GITHUB_OUTPUT"; fi
       # The commit of the rules for `contract`, `review` and `arm`: the umbrella's `main`, never the pull
       # request's. In the umbrella's own merge queue it is the entry's base, which holds the entries that
-      # merge before it.
+      # merge before it. The keeper's emergency variable names an earlier one.
       - name: Name the commit of the rules
         id: rules
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          EARLIER: ${{ github.repository == 'opencharly/opencharly' && vars.RULES_COMMIT || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
             sha=$BASE_SHA
@@ -197,6 +199,18 @@ jobs:
             sha=${line%%[[:space:]]*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
+          # The keeper's way out when `main` gives rules no review can start with: a commit `main` stood
+          # at earlier, for the umbrella's own pull requests, the repair among them. Nothing else is taken.
+          if [ -n "$EARLIER" ]; then
+            [[ "$EARLIER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::RULES_COMMIT is no full commit id: '$EARLIER'"; exit 1; }
+            git init -q --bare "$RUNNER_TEMP/rules-history"
+            git -C "$RUNNER_TEMP/rules-history" fetch -q --filter=tree:0 https://github.com/opencharly/opencharly.git "$sha"
+            # The first parents alone: every other commit in the history came with a pull request.
+            stood=$(git -C "$RUNNER_TEMP/rules-history" rev-list --first-parent "$sha")
+            grep -qx "$EARLIER" <<<"$stood" || { echo "::error::RULES_COMMIT is no commit of main: $EARLIER"; exit 1; }
+            echo "::warning::RULES_COMMIT is set: the rules are those of $EARLIER, an earlier commit of main"
+            sha=$EARLIER
+          fi
           echo "rules=opencharly/opencharly@$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
@@ -2109,6 +2123,7 @@ jobs:
         id: rules
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          EARLIER: ${{ github.repository == 'opencharly/opencharly' && vars.RULES_COMMIT || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME $GITHUB_REPOSITORY" = "merge_group opencharly/opencharly" ]; then
             sha=$BASE_SHA
@@ -2117,6 +2132,18 @@ jobs:
             sha=${line%%[[:space:]]*}
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit of the rules: '$sha'"; exit 1; }
+          # The keeper's way out when `main` gives rules no review can start with: a commit `main` stood
+          # at earlier, for the umbrella's own pull requests, the repair among them. Nothing else is taken.
+          if [ -n "$EARLIER" ]; then
+            [[ "$EARLIER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::RULES_COMMIT is no full commit id: '$EARLIER'"; exit 1; }
+            git init -q --bare "$RUNNER_TEMP/rules-history"
+            git -C "$RUNNER_TEMP/rules-history" fetch -q --filter=tree:0 https://github.com/opencharly/opencharly.git "$sha"
+            # The first parents alone: every other commit in the history came with a pull request.
+            stood=$(git -C "$RUNNER_TEMP/rules-history" rev-list --first-parent "$sha")
+            grep -qx "$EARLIER" <<<"$stood" || { echo "::error::RULES_COMMIT is no commit of main: $EARLIER"; exit 1; }
+            echo "::warning::RULES_COMMIT is set: the rules are those of $EARLIER, an earlier commit of main"
+            sha=$EARLIER
+          fi
           echo "rules=opencharly/opencharly@$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Fetch the umbrella's tools at the rules' commit

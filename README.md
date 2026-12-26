@@ -297,6 +297,18 @@ gh variable set    CONFIG_CHARLY_VERSION --repo opencharly/<repo> --body <last-g
 gh variable delete CONFIG_CHARLY_VERSION --repo opencharly/<repo>
 ```
 
+`vars.RULES_COMMIT` is the emergency override for the rules. A review fails in its step `Give the engine
+the rules` when `main` of the umbrella lacks a file or heading the validator is given, and so does the
+review of the pull request that repairs it. The keeper then names the last commit of `main` that gave a
+verdict; an earlier verdict's line `Rules:` holds one. The gate takes the variable only on the umbrella,
+where the repair lands, and only for a commit of its `main`. Any other value fails the run. Remove it as
+soon as the repair has merged:
+
+```
+gh variable set    RULES_COMMIT --repo opencharly/opencharly --body <full-commit-id>
+gh variable delete RULES_COMMIT --repo opencharly/opencharly
+```
+
 The resolved release can still be unobtainable, so the gate measures the fetch and names the
 class it got instead of guessing at one. `asset unreachable — <url> answered HTTP <status>`
 means GitHub's download path failed to serve the asset: the engine tag and the release are both
