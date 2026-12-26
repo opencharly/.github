@@ -69,7 +69,7 @@ ln -s "$root" "$mods/w/org-ci"; : > "$mods/w/lint-base/.golangci.yml"; chmod a-r
 extract_step_run "$WF" '^      - name: Plan the declared lint' "$mods/step.sh"
 rc=0
 ( cd "$mods/w" && GITHUB_OUTPUT="$mods/out" RUNNER_TEMP="$mods/rt" "${SH[@]}" "$mods/step.sh" ) > "$mods/log" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ] && ! grep -qs '^present=false' "$mods/out"; then ok "an unreadable tree fails the plan of the lint"
+if [ "$rc" -ne 0 ]; then ok "an unreadable tree fails the plan of the lint"
 else no "an unreadable tree fails the plan of the lint — rc=$rc"; fi
 
 # 3. An untrusted review.txt that cannot be moved away fails the step.

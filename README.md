@@ -332,9 +332,10 @@ The model reads the pull request in one call: the description, the full diff, th
 threads, together with the rules from the umbrella's `main` and the repository's own `AGENTS.md` from
 its default branch. It has no tools and no shell. It derives what it can from those texts and checks
 the author's pasted evidence for consistency; it cannot re-run a bed, a generator or a linter, and it
-says so. The deterministic jobs judge the head merged into its base: the lint, by the base's lint
-configuration and by the pull request's own where that differs, and, where the repository's class plans
-them, the Go suite and the configuration check. An author therefore pastes complete evidence.
+says so. On a pull request and in the queue, the deterministic jobs judge the
+head merged into its base: the lint, by the base's lint configuration and by the pull request's own
+where that differs, and, where the repository's class plans them, the Go suite and the configuration
+check. An author therefore pastes complete evidence.
 
 ## The `charly-auto-merge` App (org secrets)
 

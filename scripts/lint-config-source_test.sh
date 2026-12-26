@@ -177,6 +177,8 @@ beside() { fresh; put lint-base a/.golangci.yml=loose b/.golangci.yml=broken; pu
 beside; lints "a module that one of two bases passed is no repair of the other" refused
 fresh; put lint-base .golangci.yml=strict; put tree .golangci.yml=loose go.mod=m a/go.mod=m
 lints "a finding in an earlier module" refused
+if [ "$(grep -c '^== golangci-lint: ' "$W/summary")" = "$(($(tr -cd '\0' <"$W/plan" | wc -c) / 3))" ]; then echo "  PASS  and the summary holds every run"
+else echo "  FAIL  the summary lacks a run:" >&2; cat "$W/summary" >&2; fails=$((fails + 1)); fi
 cancelled() { both strict cancels; }
 cancelled; lints "a configuration that makes the linter empty the plan" refused
 mended() { both strict mends; put tree a/go.mod=m; }
