@@ -49,7 +49,7 @@ cat > "$lint/home/.cache/charly/tools/golangci-lint-0.0.0/golangci-lint" <<'STUB
 #!/bin/sh
 [ "$1" = version ] && { echo "version 0.0.0"; exit 0; }
 [ "$2" = --help ] && { echo "  --output.text.path stdout"; exit 0; }
-echo "x.go:1:1: x is unused (unused)"
+echo "x.go:1:1: x is unused (unused)" >&2
 echo "1 issues:"
 exit 1
 STUB
@@ -60,7 +60,7 @@ rc=0
 ( cd "$lint/w" && HOME="$lint/home" RUNNER_TEMP="$lint/rt" GITHUB_STEP_SUMMARY="$lint/summary" \
     GITHUB_WORKSPACE="$lint/w" GOLANGCI_LINT_VERSION=v0.0.0 \
     "${SH[@]}" "$lint/step.sh" ) > "$lint/log" 2>&1 || rc=$?
-if [ "$rc" -ne 0 ] && grep -q 'the declared-lint gate FAILED' "$lint/log"; then ok "a lint finding fails the lint step"
+if [ "$rc" -ne 0 ] && grep -q 'the declared-lint gate FAILED' "$lint/log" && grep -q 'x is unused' "$lint/summary"; then ok "a lint finding fails the lint step"
 else no "a lint finding fails the lint step — rc=$rc"; fi
 
 # 2. A tree the plan of the lint cannot read fails it; it is not a tree without Go modules.
