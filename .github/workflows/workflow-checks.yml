@@ -164,13 +164,17 @@ jobs:
       # repository whose `main` has moved on.
       - name: Run the rules-source test (offline, extracted step text)
         run: bash scripts/rules-source_test.sh
+      # A pull request is linted by its base's configuration, and by its own where that differs. The
+      # coverage runs the plan on small trees and the EXTRACTED steps with stubs, with controls.
+      - name: Run the lint-configuration test (offline, extracted step text)
+        run: bash scripts/lint-config-source_test.sh
       # The guard over the rules the engine loaded: a verdict is discarded unless the engine reports
       # the files and bytes it was given. The coverage extracts the guard block and sources it with
       # fixtures.
       - name: Run the rules guard test (offline, extracted guard text)
         run: bash scripts/context-guard_test.sh
-      # A gate step whose own command fails must fail: a linter or a `find` behind a pipe, the
-      # discard of an untrusted verdict, the release-cache prune.
+      # A gate step whose own command fails must fail: a linter behind a pipe, the plan of the lint,
+      # the discard of an untrusted verdict, the release-cache prune.
       - name: Run the gate fail-hard test (extracted step text under the workflow's shell)
         run: bash scripts/gate-fail-hard_test.sh
       # The engine-pin ASSET PROBE lives INSIDE the reusable workflow too: it decides
