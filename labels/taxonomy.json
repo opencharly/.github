@@ -455,7 +455,7 @@
       "color": "111827",
       "description": "All charly work: the engine, contracts, CLI, authoring, docs, and the way of working.",
       "shared_test": "area",
-      "test": "Repositories: the umbrella, .github, action-review, plugin-review. Sections: Core and contract; Candy layers: The charly toolchain itself; Candy layers: Docs and remote execution; Plugins: Boxes, candies and authoring; Plugins: Core plumbing; Pods: charly and its own tooling. Way-of-working surfaces: an AGENTS.md, the umbrella's .agents/, HOP.md/HOP.cue, DGM.md, HIVE.md, GUIDANCE.md, SOUL.md, TEACHING.md, ORG.md, scripts/gh, the hooks, the harness configuration, the label taxonomy, the review gate."
+      "test": "Repositories: the umbrella, .github, plugin-review. Sections: Core and contract; Candy layers: The charly toolchain itself; Candy layers: Docs and remote execution; Plugins: Boxes, candies and authoring; Plugins: Core plumbing; Pods: charly and its own tooling. Way-of-working surfaces: an AGENTS.md, the umbrella's .agents/, HOP.md/HOP.cue, DGM.md, HIVE.md, GUIDANCE.md, SOUL.md, TEACHING.md, ORG.md, scripts/gh, the hooks, the harness configuration, the label taxonomy, the review gate."
     },
     {
       "name": "hive:verify",

@@ -183,13 +183,12 @@ Canonical files:
   skills, and the target repository's own `AGENTS.md` from its default branch.
   `scripts/gh/validator/` in the umbrella holds the system prompt and the list of what the model is
   given. An org-wide rule changes in the umbrella alone and is in force on the next review, on the
-  umbrella as soon as `RULES_COMMIT` is not set. Nothing in `opencharly/action-review` supplies one,
-  and nothing selects a source other than the umbrella's `main`. A rule that blocks too much is
-  taken back the same way, by a pull request that reverts it. On a pull request's run, a re-run of
-  the failed jobs alone keeps the commit `plan` named; the REST `/rerun` of the whole run takes the
-  newest. Shortly before a merge, `certify` compares the texts the `PASS` was given with the same
-  texts as they stand then: when one of them or the keeper's sign-off changed, it refuses the entry,
-  and the author re-runs the pull request's whole run.
+  umbrella as soon as `RULES_COMMIT` is not set. Nothing selects a source other than the umbrella's
+  `main`. A rule that blocks too much is taken back the same way, by a pull request that reverts it.
+  On a pull request's run, a re-run of the failed jobs alone keeps the commit `plan` named; the REST
+  `/rerun` of the whole run takes the newest. Shortly before a merge, `certify` compares the texts
+  the `PASS` was given with the same texts as they stand then: when one of them or the keeper's
+  sign-off changed, it refuses the entry, and the author re-runs the pull request's whole run.
 - The gate, the ruleset, and the template are self-modifying-security surfaces:
   a change here gets heightened review and must strengthen or preserve the gate.
 - **A change to `pr-validator.yml` is a change to the gate itself: it needs the keeper's sign-off on
