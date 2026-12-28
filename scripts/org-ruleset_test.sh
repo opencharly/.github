@@ -284,6 +284,9 @@ JSON
 }
 export -f gh
 export STATE
+# The fixture org has no authorized exception (`santas-workshop` is the real org's):
+# its exclusion list is derived alone.
+export AUTHORIZED_EXCLUDES=""
 
 # apply REFUSES while alpha's dispatcher survives (it would be a duplicate producer).
 if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then

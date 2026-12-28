@@ -80,9 +80,20 @@ discover_repos() {
   discover_all | awk -F'\t' '$2 == "false" && $3 == "false" && $4 == "main" { print $1 }' | sort
 }
 
-# discover_excludes — everything NOT in the target set (archived, fork, non-main).
+# AUTHORIZED_EXCLUDES — repositories excluded from the org ruleset on purpose although
+# no repository attribute derives it (they are targets by discover_repos). One name per
+# line. Every other exclusion is derived, never listed. `santas-workshop` is the
+# keeper's recorded exception. Overridable by the environment (a test
+# org with no exception sets it empty).
+readonly AUTHORIZED_EXCLUDES="${AUTHORIZED_EXCLUDES-santas-workshop}"
+
+# discover_excludes — everything NOT in the target set (archived, fork, non-main), plus
+# the authorized exclusions. A discovery failure stays a failure (status checked at the
+# call site).
 discover_excludes() {
-  discover_all | awk -F'\t' '$2 == "true" || $3 == "true" || $4 != "main" { print $1 }' | sort
+  local derived
+  derived="$(discover_all | awk -F'\t' '$2 == "true" || $3 == "true" || $4 != "main" { print $1 }')" || return 1
+  { printf '%s\n' "$derived"; printf '%s\n' "$AUTHORIZED_EXCLUDES"; } | sed '/^$/d' | sort -u
 }
 
 # discover_forks — ACTIVE forks as `<name>\t<default_branch>`, sorted. Forks are the org's
