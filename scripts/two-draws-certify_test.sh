@@ -138,7 +138,8 @@ case "$method $path" in
     if [ "$word" = none ]; then echo "gh: HTTP 503" >&2; exit 1; fi
     echo "$word" ;;
   */pulls/*)
-    if [ -z "$jqf" ]; then cat "$FIX/pr.json"
+    # As gh does, a control byte of the answer is given as two characters.
+    if [ -z "$jqf" ]; then sed 's/\\u001b/^[/g' "$FIX/pr.json"
     elif [ "${NEW_HEAD:-}" = none ]; then echo "gh: HTTP 503" >&2; exit 1
     else jq -r "$jqf" "$FIX/pr.json" | sed "s/.*/${NEW_HEAD:-&}/"; fi ;;
   */comments) jq -r "$jqf" "$FIX/comments.json" ;;
@@ -146,12 +147,20 @@ case "$method $path" in
 esac
 STUB
 chmod +x "$STATE/bin/gh"
+# `curl` stub: the pull request, for a caller that gives the token on stdin and not as an argument.
+cat >"$STATE/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "-fsS -H @- https://api.test/repos/opencharly/fixture/pulls/1" ] || { echo "unexpected curl $*" >&2; exit 2; }
+[ "$(cat)" = "Authorization: Bearer the-token" ] || { echo "curl: (22) 401" >&2; exit 22; }
+cat "$FIX/pr.json"
+STUB
+chmod +x "$STATE/bin/curl"
 printf '#!/bin/sh\necho "$1" >>"$FIX/slept"\n' >"$STATE/bin/sleep"
 chmod +x "$STATE/bin/sleep"
 
 HEAD=1111111111111111111111111111111111111111
 OTHER=2222222222222222222222222222222222222222
-BODY=$'## PR\r\nFrom: someone\r\n\r\nthe description'
+BODY=$'## PR\r\nFrom: someone\r\n\r\nthe description, with \e[2mcoloured\e[22m output'
 DIGEST=$(printf '%s' "$BODY" | sha256sum | cut -d' ' -f1)
 
 THEN=3333333333333333333333333333333333333333 # the rules' commit at the review
@@ -182,7 +191,7 @@ certify_case() {
   jq -n --arg head "$HEAD" --arg body "$BODY" '{head: {sha: $head}, body: $body}' >"$dir/fix/pr.json"
   if [ $# -gt 0 ]; then printf '%s\n' "$@" | jq -s . >"$dir/fix/comments.json"; else echo '[]' >"$dir/fix/comments.json"; fi
   PATH="$STATE/bin:$PATH" FIX="$dir/fix" RUNNER_TEMP="$dir" HOP_CLI="$STATE/cli.mjs" PR_NUMBER=1 RULES_SHA="$NOW" \
-    GITHUB_REPOSITORY=opencharly/fixture bash -eo pipefail "${CERTIFY:-$STATE/certify.sh}" >"$dir/out" 2>&1 || rc=$?
+    GITHUB_API_URL=https://api.test GH_TOKEN="${TOKEN-the-token}" GITHUB_REPOSITORY=opencharly/fixture bash -eo pipefail "${CERTIFY:-$STATE/certify.sh}" >"$dir/out" 2>&1 || rc=$?
   got=ok; [ "$rc" -eq 0 ] || got=refused
   if [ -e "$dir/fix/started" ]; then
     if [ "$got $(cat "$dir/fix/started")" = "refused repos/opencharly/fixture/actions/runs/77/rerun" ]; then got=renewed
@@ -200,6 +209,7 @@ certify_case later-pass    ok      "$(verdict "$G" BLOCK "$HEAD" "$DIGEST")" "$(
 certify_case moved-head    refused "$(verdict "$G" PASS "$OTHER" "$DIGEST")"
 certify_case edited-body   renewed "$(verdict "$G" PASS "$HEAD" 0000000000000000000000000000000000000000000000000000000000000000)"
 certify_case no-verdict    refused
+TOKEN=none SAYS="401" certify_case description-unreadable refused "$(verdict "$G" PASS "$HEAD" "$DIGEST")"
 certify_case other-account refused "$(verdict someone PASS "$HEAD" "$DIGEST")"
 
 PASSED=$(verdict "$G" PASS "$HEAD" "$DIGEST")
@@ -264,6 +274,15 @@ control() {
 AGENTS="C1, changed" control "the rules are not compared" 's/!= "sha256:\$\{rules_sha256\}"/= never/' "$PASSED"
 AGENTS="C1, changed" control "the first Rules line counts" 's/tail -n 1/head -n 1/' "$QUOTED_RULES"
 control "the first Description line counts" 's/tail -n 1/head -n 1/' "$QUOTED_DIGEST"
+
+# Read by gh, a description with a control byte has another digest than the one the review job took.
+python3 -I - "$STATE/certify.sh" >"$STATE/by-gh.sh" <<'PY'
+import re, sys
+print(re.sub(r'curl -fsS .*?> "\$RUNNER_TEMP/pr\.json"', 'gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"', open(sys.argv[1]).read(), count=1, flags=re.S), end="")
+PY
+if cmp -s "$STATE/certify.sh" "$STATE/by-gh.sh"; then fail "control 'gh reads the description' changed nothing: its line moved"; fi
+CERTIFY="$STATE/by-gh.sh" certify_case control-by-gh renewed "$PASSED"
+if [ "$CERTIFIED" = renewed ]; then pass "control 'gh reads the description' is caught"; else fail "control 'gh reads the description' was not caught: $CERTIFIED"; fi
 
 sed -E 's/gh api -X POST "\$run" [|][|]/true ||/' "$STATE/certify.sh" >"$STATE/silent.sh"
 if cmp -s "$STATE/certify.sh" "$STATE/silent.sh"; then fail "control 'nothing is started' changed nothing: its line moved"; fi
