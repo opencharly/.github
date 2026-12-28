@@ -6,7 +6,6 @@ set -euo pipefail
 #   PASS  drift: a name in the live ruleset that nothing expects is reported by name, exit 1.
 #   PASS  drift: an expected name missing from the live ruleset is reported by name, exit 1.
 #   PASS  no ruleset of that name: exit 2, nothing derived from a guess.
-#   PASS  without the authorized list the exception is reported as drift.
 #   PASS  read-only: the check sends no request that names a write method.
 # usage: bash scripts/check-ruleset-drift_test.sh
 
@@ -50,7 +49,7 @@ export -f gh
 export STATE
 
 run() {
-  export RULESET_ID LIVE_EXCLUDE AUTHORIZED_EXCLUDES
+  export RULESET_ID LIVE_EXCLUDE
   set +e
   out="$(bash "$ROOT/scripts/check-ruleset-drift.sh" 2>&1)"
   rc=$?

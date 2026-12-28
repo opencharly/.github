@@ -501,6 +501,13 @@ EXCLUDE_LIST=$'fork-a\narchived-b' OPENCHARLY_ORG='test' "$root/scripts/org-rule
 jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a","santas-workshop"]' "$STATE/payload_A.json" >/dev/null \
   || { echo "FAIL: non-empty exclude set must round-trip with the authorized exception (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
 
+# The exclude set an apply writes ignores AUTHORIZED_EXCLUDES from the environment;
+# `EXCLUDE_LIST` above is only this test's mock-`gh` fixture knob.
+rm -f "$STATE/legacy_alpha"; rm -f "$STATE/disp_alpha"; rm -f "$STATE/org_ruleset_id"
+AUTHORIZED_EXCLUDES='ghost' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null
+jq -e '.conditions.repository_name.exclude == ["santas-workshop"]' "$STATE/payload_A.json" >/dev/null \
+  || { echo "FAIL: AUTHORIZED_EXCLUDES in the environment must not change the exclude set (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
+
 # ─── THE FORK SET (org ruleset B) ──────────────────────────────────────────────
 # Fixture: fork-a (main) carries a non-canonical branch repo ruleset (901), a
 # tag-target repo ruleset (902) that must be KEPT, and no validator copy; fork-b
