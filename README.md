@@ -73,8 +73,10 @@ copy inherits the files here — so a change lands **once**, not in every repo.
   Validate changes to the review/landing path by running `pr-validator.yml` on
   the actual PR branch and checking the live GitHub state and complete job log.
 - **A red run that no push answers — MANUAL (the REST re-run).** This is the way after a corrected
-  body, after the keeper's sign-off, and after a rule changed on the umbrella's `main`, also when the
-  merge queue refused a `PASS` for it: its `certify` job then names the run and the command.
+  body, after the keeper's sign-off, and after a rule that a `BLOCK` cites changed on the umbrella's
+  `main`. When the merge queue refuses a `PASS` because the description,
+  a rule or the sign-off changed, its `certify` job starts that run itself: the error of the job says
+  so, or says why not.
   A REQUIRED workflow acts ONLY on the default push-driven `pull_request` types and IGNORES `on.types` — MEASURED *and* confirmed
   by the GitHub docs ("Troubleshooting rules": ruleset workflows ignore `branches`/`paths`/
   `types`; they run only on the default activity types `opened, synchronize, reopened`), so a
