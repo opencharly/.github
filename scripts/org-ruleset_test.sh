@@ -284,9 +284,6 @@ JSON
 }
 export -f gh
 export STATE
-# The fixture org has no authorized exception (`santas-workshop` is the real org's):
-# its exclusion list is derived alone.
-export AUTHORIZED_EXCLUDES=""
 
 # apply REFUSES while alpha's dispatcher survives (it would be a duplicate producer).
 if OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null 2>&1; then
@@ -333,12 +330,12 @@ got_log="$(grep '^beta: set ' "$STATE/msgonly.out" || true)"
 [[ "$(cat "$STATE/set_squash_merge_commit_message_beta")" == PR_BODY ]] || { echo "FAIL: beta squash message not PR_BODY" >&2; exit 1; }
 grep -q 'PATCH alpha' "$STATE/transcript" && { echo "FAIL: alpha auto-merge must not be re-patched" >&2; exit 1; }
 
-# The posted payload must render the `repository_name.exclude` set as `[]`, not
-# `[""]` (the mapfile-on-empty bug). A plain `grep '"exclude": []'` is INSUFFICIENT —
-# the hardcoded `ref_name` line also contains `"exclude": []`, so it would pass even
-# when repository_name.exclude were `[""]`. Assert the SPECIFIC field via jq.
-jq -e '.conditions.repository_name.exclude == []' "$STATE/payload_A.json" >/dev/null \
-  || { echo "FAIL: empty exclude set must render repository_name.exclude == [] (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
+# The posted payload must render the `repository_name.exclude` set as the authorized
+# exception alone — this fixture derives none — and never as `[""]` (the mapfile-on-empty
+# bug). A plain grep on `"exclude": []` is INSUFFICIENT: the hardcoded `ref_name` line
+# also carries `"exclude": []`. Assert the SPECIFIC field via jq.
+jq -e '.conditions.repository_name.exclude == ["santas-workshop"]' "$STATE/payload_A.json" >/dev/null \
+  || { echo "FAIL: derived-empty exclude must render the authorized exception alone (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
 jq -e '.conditions.repository_name.include == ["~ALL"]' "$STATE/payload_A.json" >/dev/null \
   || { echo "FAIL: ruleset must include ~ALL" >&2; exit 1; }
 
@@ -501,8 +498,8 @@ rm -f "$STATE/discovery_calls"
 # exclude_json with REAL content: a non-empty exclude set must round-trip verbatim.
 rm -f "$STATE/legacy_alpha"; rm -f "$STATE/disp_alpha"; rm -f "$STATE/org_ruleset_id"
 EXCLUDE_LIST=$'fork-a\narchived-b' OPENCHARLY_ORG='test' "$root/scripts/org-ruleset.sh" apply >/dev/null
-jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a"]' "$STATE/payload_A.json" >/dev/null \
-  || { echo "FAIL: non-empty exclude set must round-trip (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
+jq -e '.conditions.repository_name.exclude == ["archived-b","fork-a","santas-workshop"]' "$STATE/payload_A.json" >/dev/null \
+  || { echo "FAIL: non-empty exclude set must round-trip with the authorized exception (got: $(jq -c '.conditions.repository_name.exclude' "$STATE/payload_A.json"))" >&2; exit 1; }
 
 # ─── THE FORK SET (org ruleset B) ──────────────────────────────────────────────
 # Fixture: fork-a (main) carries a non-canonical branch repo ruleset (901), a

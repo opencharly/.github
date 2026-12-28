@@ -70,12 +70,6 @@ LIVE_EXCLUDE="santas-workshop"
 run
 if [[ $rc -eq 1 && "$out" == *"expected, not in the live ruleset: old-archived"* ]]; then pass "an expected name missing from the live ruleset is reported"; else fail "live-missing: rc=$rc out=$out"; fi
 
-AUTHORIZED_EXCLUDES=""
-LIVE_EXCLUDE="old-archived,santas-workshop"
-run
-if [[ $rc -eq 1 && "$out" == *"in the live ruleset, not expected: santas-workshop"* ]]; then pass "without the authorized list the exception is reported as drift"; else fail "no-authorized: rc=$rc out=$out"; fi
-AUTHORIZED_EXCLUDES="santas-workshop"
-
 RULESET_ID=""
 run
 if [[ $rc -eq 2 && "$out" == *"no org ruleset named"* ]]; then pass "a missing ruleset aborts with exit 2"; else fail "no-ruleset: rc=$rc out=$out"; fi
