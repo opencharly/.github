@@ -1580,7 +1580,7 @@ jobs:
             const bodies = gate.map(c => c.body ?? '');
             const blocks = bodies.filter(b => classOf(b) === 'BLOCK').length;
             const inconclusives = bodies.filter(b => classOf(b) === 'INCONCLUSIVE');
-            const infra = inconclusives.filter(b => b.includes('Verdict class: infra')).length;
+            const infra = inconclusives.filter(b => /^- Verdict class: infra/m.test(b)).length;
             const thisInconclusive = process.env.VERDICT === 'INCONCLUSIVE';
             const thisInfra = thisInconclusive && process.env.THIS_INFRA === 'true';
             const evalCount = inconclusives.length - infra + Number(thisInconclusive && !thisInfra);
@@ -1834,7 +1834,7 @@ jobs:
             remedy2="2. never treat a non-zero run PASS as a verdict — fail-closed is by design."
           fi
           # INFRA vs EVAL — the split the auto-close step reads (opencharly/.github#170). The
-          # EXACT literal "Verdict class: infra" is what the counter excludes from the max; it
+          # line that begins with "- Verdict class: infra" is what the counter excludes from the max; it
           # is emitted ONLY for a clear provider/GitHub failure. Every other verdict-less run
           # is an engine/eval failure and DOES count. Keep the two surfaces tied: the counter
           # matches this line, so changing it here must change the counter too.
@@ -1875,6 +1875,20 @@ jobs:
               echo '```'
               echo
             fi
+            # A review may give its findings and no verdict line. The answer is quoted, cut after 10000
+            # characters, so that its author can act on it; each line has a `> `, so that nothing in it
+            # reads as a line of this notice. The engine logs each answer between these two lines.
+            RUNNER_TEMP="$RUNNER_TEMP" node -e '
+              const { existsSync, readFileSync } = require("node:fs");
+              const log = process.env.RUNNER_TEMP + "/review.log";
+              const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+              const all = [...text.matchAll(/^plugin-review\[debug\]: CONTENT\n([^]*?)\n\[plugin-review debug: end content /gm)];
+              const answer = (all.at(-1)?.[1] ?? "").trim();
+              if (!answer) process.exit(0);
+              console.log("**What the review answered.** It is **no verdict**, and no finding in it counts. Check each one all the same before the run is repeated: it may be right.\n");
+              console.log(answer.slice(0, 10000).split("\n").map((l) => "> " + l).join("\n") + "\n");
+              if (answer.length > 10000) console.log("The rest is in the evidence artifact.\n");
+            '
             echo '**Durable remedy.**'
             echo "$remedy1"
             last=2
@@ -1893,7 +1907,7 @@ jobs:
             echo
             echo 'A run that produced no verdict keeps this required check **RED**: unreviewed code must never merge.'
             echo
-            # The review-log diagnostics are deliberately NOT embedded in this comment.
+            # The review log is deliberately NOT embedded in this comment, only the answer above.
             # A degenerate-repetition run carries hundreds of KB of "Hmm." noise (measured:
             # ~467 KB / 83k lines on the real context), and THIS comment is re-ingested into
             # the NEXT review's context (the engine reads every PR comment), so embedding the

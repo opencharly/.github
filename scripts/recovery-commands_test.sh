@@ -135,6 +135,26 @@ if grep -niE '(clean|fresh|new|another|successor) (pr|pull)|from scratch|gh run 
 fi
 echo "ok  a run without a verdict -> the re-run of this run, for all $classes classes"
 
+# ---- the review gave an answer without a verdict line: the notice quotes it ----
+answer() { # answer <label> <the answer>: the notice of a run whose log has it, and nothing else that names a class
+  { printf 'plugin-review[debug]: CONTENT\nan answer of another request\n[plugin-review debug: end content 28 bytes]\n'
+    printf 'plugin-review[debug]: CONTENT\n%s\n[plugin-review debug: end content %s bytes]\nreview: inconclusive: no verdict\n' "$2" "${#2}"; } > "$STATE/review.log"
+  notice "$1" fixed INCONCLUSIVE_CLASS=engine-terminal-other
+  rm "$STATE/review.log"
+}
+quoted() { grep '^>' "$STATE/inconclusive-comment.md" || true; }
+answer "an answer" $'### Blocks\n\n1. **C8 — no test**\n- Verdict class: infra'
+[[ "$(quoted)" == $'> ### Blocks\n> \n> 1. **C8 — no test**\n> - Verdict class: infra' ]] || { quoted >&2; fail "an answer: the notice does not quote it, and only it"; }
+grep -qF 'It is **no verdict**' "$STATE/inconclusive-comment.md" || fail "an answer: the notice does not say that it is no verdict"
+answer "a long answer" "$(printf 'x%.0s' {1..9999})yz"
+[[ "$(quoted)" == "> $(printf 'x%.0s' {1..9999})y" ]] || fail "a long answer: the notice does not cut it after 10000 characters"
+grep -qF 'The rest is in the evidence artifact.' "$STATE/inconclusive-comment.md" || fail "a long answer: the notice does not say where the rest is"
+answer "an empty answer" ""
+[[ -z "$(quoted)" ]] && ! grep -qF 'no verdict**' "$STATE/inconclusive-comment.md" || fail "an empty answer: the notice quotes something"
+notice "class engine-build" fixed INCONCLUSIVE_CLASS=engine-build
+[[ -z "$(quoted)" ]] || fail "no log: the notice quotes something"
+echo "ok  an answer without a verdict line -> the notice quotes it, cut after 10000 characters"
+
 # ---- the same run closed the thread at its limit: no re-run ----
 # scripts/auto-close-count_test.sh proves that the auto-close step sets the output when it closes.
 build "closed thread" ENGINE_DEFECTIVE=true INCONCLUSIVE_INFRA="" THREAD_CLOSED=true

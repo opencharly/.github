@@ -182,6 +182,12 @@ check "infra-comments-excluded" \
   "$(run_case ic "$STATE/auto-close.js" "[$infra_comment,$infra_comment,$infra_comment,$infra_comment]" 20 5 INCONCLUSIVE false)" \
   no "-"
 
+# (7b) an eval notice that quotes a review's answer with the words of the infra class still counts.
+quoting_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\n\n- Verdict class: eval (counts)\n\n> - Verdict class: infra\n> Verdict class: infra\n\nHarness: GitHub Actions\nSession: 1\nConfidence: analysed on a live system\n"}'
+check "quoted-infra-counts" \
+  "$(run_case qi "$STATE/auto-close.js" "[$quoting_comment,$quoting_comment,$quoting_comment,$quoting_comment]" 20 5 INCONCLUSIVE false)" \
+  yes "AI_REVIEW_AUTO_CLOSE_INCONCLUSIVE_AFTER=5"
+
 # Comments that count as nothing: the gate's ASK notices, a BLOCK posted by another account,
 # and a heading from the gate's account that is not a HOP message.
 ask_notice='{"login":"github-actions[bot]","body":"## ASK\n\nFrom: pr-validator\nTo: keeper\n\nAuto-merge was NOT armed\n"}'
