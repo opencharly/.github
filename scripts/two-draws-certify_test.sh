@@ -278,10 +278,10 @@ control "the first Description line counts" 's/tail -n 1/head -n 1/' "$QUOTED_DI
 # Read by gh, a description with a control byte has another digest than the one the review job took.
 python3 -I - "$STATE/certify.sh" >"$STATE/by-gh.sh" <<'PY'
 import re, sys
-print(re.sub(r'curl -fsS .*?> "\$RUNNER_TEMP/pr\.json"', 'gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"', open(sys.argv[1]).read(), count=1, flags=re.S))
+print(re.sub(r'curl -fsS .*?> "\$RUNNER_TEMP/pr\.json"', 'gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"', open(sys.argv[1]).read(), count=1, flags=re.S), end="")
 PY
 if cmp -s "$STATE/certify.sh" "$STATE/by-gh.sh"; then fail "control 'gh reads the description' changed nothing: its line moved"; fi
-CERTIFY="$STATE/by-gh.sh" certify_case control-by-gh ok "$PASSED"
+CERTIFY="$STATE/by-gh.sh" certify_case control-by-gh renewed "$PASSED"
 if [ "$CERTIFIED" = renewed ]; then pass "control 'gh reads the description' is caught"; else fail "control 'gh reads the description' was not caught: $CERTIFIED"; fi
 
 sed -E 's/gh api -X POST "\$run" [|][|]/true ||/' "$STATE/certify.sh" >"$STATE/silent.sh"
