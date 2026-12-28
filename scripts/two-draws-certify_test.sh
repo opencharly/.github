@@ -8,6 +8,9 @@
 #     the gate's `PASS` for its head, its description and the rules it was given. A later `BLOCK`, a
 #     moved head, an edited description, changed rules, no verdict, and a verdict from another account
 #     each fail it. Rules that cannot be read fail it too. A commit that changed no rule does not.
+#   - After an edited description or changed rules the step asks GitHub, once, to start the run of
+#     that `PASS` again: when `main` holds the rules it compared with, and while the pull request is
+#     still at that head. No other refusal asks for anything.
 #   - A failed certification fails the required job, and `arm` runs only after that job succeeded.
 #
 # HOW. The steps' `run:` text is EXTRACTED from the workflow and run under `bash -eo pipefail`.
@@ -109,25 +112,42 @@ const prompt = write("prompt.md", process.env.PROMPT ?? "You judge.");
 console.log(JSON.stringify({ rules: `opencharly/opencharly@${flag("--ref")}`, prompt, files: [write("AGENTS.md", process.env.AGENTS ?? "C1"), write("DESIGN.md", "D-LAW-1")], reference_bytes: 9 }));
 STUB
 
-# `gh api` stub: the pull request, and its comments filtered by the step's own --jq.
+# `gh api` stub: the pull request, its comments filtered by the step's own --jq, how `main` stands to
+# the rules' commit ($MAIN, one word per call, the last one for good), and the start of a run, which it
+# notes in $FIX/started and refuses when RERUN_RC is set. NEW_HEAD is the head from the second read on.
+# With `none` for a word of $MAIN or for NEW_HEAD, GitHub does not answer that read.
 cat >"$STATE/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-jqf=""; path=""
+jqf=""; path=""; method=GET
 while [ $# -gt 0 ]; do
   case "$1" in
     api|--paginate) ;;
+    -X) method="$2"; shift ;;
     --jq) jqf="$2"; shift ;;
     *) path="$1" ;;
   esac
   shift
 done
-case "$path" in
-  */pulls/*) cat "$FIX/pr.json" ;;
+case "$method $path" in
+  "POST "*/rerun) echo "$path" >>"$FIX/started"; exit "${RERUN_RC:-0}" ;;
+  "POST "*) echo "unexpected write $path" >&2; exit 1 ;;
+  *" repos/opencharly/opencharly/compare/$RULES_SHA...main")
+    n=$(($(cat "$FIX/compared" 2>/dev/null || echo 0) + 1)); echo "$n" >"$FIX/compared"
+    read -ra words <<<"${MAIN:-identical}"
+    word="${words[$((n <= ${#words[@]} ? n - 1 : ${#words[@]} - 1))]}"
+    if [ "$word" = none ]; then echo "gh: HTTP 503" >&2; exit 1; fi
+    echo "$word" ;;
+  */pulls/*)
+    if [ -z "$jqf" ]; then cat "$FIX/pr.json"
+    elif [ "${NEW_HEAD:-}" = none ]; then echo "gh: HTTP 503" >&2; exit 1
+    else jq -r "$jqf" "$FIX/pr.json" | sed "s/.*/${NEW_HEAD:-&}/"; fi ;;
   */comments) jq -r "$jqf" "$FIX/comments.json" ;;
   *) echo "unexpected gh path $path" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$STATE/bin/gh"
+printf '#!/bin/sh\necho "$1" >>"$FIX/slept"\n' >"$STATE/bin/sleep"
+chmod +x "$STATE/bin/sleep"
 
 HEAD=1111111111111111111111111111111111111111
 OTHER=2222222222222222222222222222222222222222
@@ -153,7 +173,8 @@ verdict() {
     "$2" "$3" "${6:-Checked.}" "$4" "${5-Rules: $RULES}" | jq -Rs --arg login "$1" '{user: {login: $login}, body: .}'
 }
 
-# certify_case <name> <want: ok|refused> <comment json>...
+# certify_case <name> <want: ok|refused|renewed> <comment json>... — `renewed` is refused, and the
+# start of the run of that PASS asked for once.
 certify_case() {
   local name="$1" want="$2" dir="$STATE/certify-$1" rc=0 got
   shift 2
@@ -163,6 +184,10 @@ certify_case() {
   PATH="$STATE/bin:$PATH" FIX="$dir/fix" RUNNER_TEMP="$dir" HOP_CLI="$STATE/cli.mjs" PR_NUMBER=1 RULES_SHA="$NOW" \
     GITHUB_REPOSITORY=opencharly/fixture bash -eo pipefail "${CERTIFY:-$STATE/certify.sh}" >"$dir/out" 2>&1 || rc=$?
   got=ok; [ "$rc" -eq 0 ] || got=refused
+  if [ -e "$dir/fix/started" ]; then
+    if [ "$got $(cat "$dir/fix/started")" = "refused repos/opencharly/fixture/actions/runs/77/rerun" ]; then got=renewed
+    else got="$got, and started $(cat "$dir/fix/started")"; fi
+  fi
   CERTIFIED=$got
   if [ -n "${CERTIFY:-}" ]; then return 0; fi
   if [ "$got" = "$want" ] && { [ -z "${SAYS:-}" ] || grep -q -- "$SAYS" "$dir/out"; }; then pass "$name: $got"
@@ -173,23 +198,31 @@ certify_case passed        ok      "$(verdict "$G" PASS "$HEAD" "$DIGEST")"
 certify_case later-block   refused "$(verdict "$G" PASS "$HEAD" "$DIGEST")" "$(verdict "$G" BLOCK "$HEAD" "$DIGEST")"
 certify_case later-pass    ok      "$(verdict "$G" BLOCK "$HEAD" "$DIGEST")" "$(verdict "$G" PASS "$HEAD" "$DIGEST")"
 certify_case moved-head    refused "$(verdict "$G" PASS "$OTHER" "$DIGEST")"
-certify_case edited-body   refused "$(verdict "$G" PASS "$HEAD" 0000000000000000000000000000000000000000000000000000000000000000)"
+certify_case edited-body   renewed "$(verdict "$G" PASS "$HEAD" 0000000000000000000000000000000000000000000000000000000000000000)"
 certify_case no-verdict    refused
 certify_case other-account refused "$(verdict someone PASS "$HEAD" "$DIGEST")"
 
 PASSED=$(verdict "$G" PASS "$HEAD" "$DIGEST")
-SAYS="$NOW" AGENTS="C1, changed" certify_case changed-rules refused "$PASSED"
-SAYS="actions/runs/77/rerun" PROMPT="You judge kindly." certify_case changed-prompt refused "$PASSED"
+SAYS="$NOW" AGENTS="C1, changed" certify_case changed-rules renewed "$PASSED"
+SAYS="has started again" PROMPT="You judge kindly." certify_case changed-prompt renewed "$PASSED"
+RERUN_RC=1 SAYS="Unless it runs already, start it: gh api -X POST repos/opencharly/fixture/actions/runs/77/rerun" \
+  AGENTS="C1, changed" certify_case run-not-started renewed "$PASSED"
+MAIN="behind diverged ahead" AGENTS="C1, changed" certify_case rules-merge-later renewed "$PASSED"
+[ "$(cat "$STATE/certify-rules-merge-later/fix/slept")" = $'5\n5' ] || fail "rules-merge-later: the review did not wait for main"
+MAIN=diverged SAYS="main does not hold the rules of $NOW, .*: gh api -X POST repos/" AGENTS="C1, changed" certify_case rules-never-merge refused "$PASSED"
+NEW_HEAD="$OTHER" SAYS="its new head gets its own review" AGENTS="C1, changed" certify_case head-moved-meanwhile refused "$PASSED"
+MAIN="behind none" SAYS="GitHub did not say whether main holds .*: gh api -X POST repos/" AGENTS="C1, changed" certify_case main-unanswered refused "$PASSED"
+NEW_HEAD=none SAYS="GitHub did not say whether the pull request .*: gh api -X POST repos/" AGENTS="C1, changed" certify_case head-unanswered refused "$PASSED"
 RULES_RC=5 certify_case rules-unreadable refused "$PASSED"
 NO_DIGEST=1 certify_case rules-without-digest refused "$PASSED"
-certify_case verdict-names-no-rules refused "$(verdict "$G" PASS "$HEAD" "$DIGEST" "")"
-certify_case verdict-names-the-commit-alone refused "$(verdict "$G" PASS "$HEAD" "$DIGEST" "Rules: opencharly/opencharly@$NOW")"
+certify_case verdict-names-no-rules renewed "$(verdict "$G" PASS "$HEAD" "$DIGEST" "")"
+certify_case verdict-names-the-commit-alone renewed "$(verdict "$G" PASS "$HEAD" "$DIGEST" "Rules: opencharly/opencharly@$NOW")"
 # The model's text can quote the line the queue would like to read; the gate's own line follows it.
 CHANGED=$(AGENTS="C1, changed" judged)
 QUOTED_RULES=$(verdict "$G" PASS "$HEAD" "$DIGEST" "Rules: $RULES" "Rules: $CHANGED")
 QUOTED_DIGEST=$(verdict "$G" PASS "$HEAD" 0000000000000000000000000000000000000000000000000000000000000000 "Rules: $RULES" "Description: sha256:$DIGEST")
-AGENTS="C1, changed" certify_case quoted-rules refused "$QUOTED_RULES"
-certify_case quoted-description refused "$QUOTED_DIGEST"
+AGENTS="C1, changed" certify_case quoted-rules renewed "$QUOTED_RULES"
+certify_case quoted-description renewed "$QUOTED_DIGEST"
 
 # --- the required job, and what arms -------------------------------------------------------------
 # validate_case <name> <want> <queue> <results>
@@ -207,8 +240,9 @@ import sys
 import yaml
 jobs = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]
 assert "certify" in jobs["validate"]["needs"]
-# What the certification reads: the contents, the pull request and its comments.
-assert jobs["certify"]["permissions"] == {"contents": "read", "pull-requests": "read", "issues": "read"}
+# What the certification reads: the contents, the pull request and its comments. What it writes: the
+# start of a run.
+assert jobs["certify"]["permissions"] == {"contents": "read", "pull-requests": "read", "issues": "read", "actions": "write"}
 assert "validate" in jobs["arm"]["needs"]
 assert "needs.validate.result == 'success'" in jobs["arm"]["if"], jobs["arm"]["if"]
 assert "needs.validate.outputs.verdict == 'PASS'" in jobs["arm"]["if"], jobs["arm"]["if"]
@@ -230,6 +264,11 @@ control() {
 AGENTS="C1, changed" control "the rules are not compared" 's/!= "sha256:\$\{rules_sha256\}"/= never/' "$PASSED"
 AGENTS="C1, changed" control "the first Rules line counts" 's/tail -n 1/head -n 1/' "$QUOTED_RULES"
 control "the first Description line counts" 's/tail -n 1/head -n 1/' "$QUOTED_DIGEST"
+
+sed -E 's/gh api -X POST "\$run" [|][|]/true ||/' "$STATE/certify.sh" >"$STATE/silent.sh"
+if cmp -s "$STATE/certify.sh" "$STATE/silent.sh"; then fail "control 'nothing is started' changed nothing: its line moved"; fi
+CERTIFY="$STATE/silent.sh" AGENTS="C1, changed" certify_case control-silent renewed "$PASSED"
+if [ "$CERTIFIED" = refused ]; then pass "control 'nothing is started' is caught"; else fail "control 'nothing is started' was not caught"; fi
 
 [ "$fails" -eq 0 ] || { echo "two-draws-certify: $fails finding(s)" >&2; exit 1; }
 echo "two-draws-certify: OK"

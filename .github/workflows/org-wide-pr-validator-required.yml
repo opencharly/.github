@@ -42,8 +42,8 @@ on:
 # exits 1 without re-running. The re-run is a new attempt on the SAME GITHUB_SHA whose newer
 # check run supersedes the failure. (The `rerun`-LABEL sweep that once automated this was
 # RETIRED: adding the label for any reason — e.g. after a comment — re-ran the gate without a
-# body change. The REST re-run is the ONE body-fix path now, and only a human/agent who
-# actually edited the body runs it.)
+# body change. The REST re-run is the ONE body-fix path: whoever edited the body runs it, and
+# `certify` does when the merge queue refuses a PASS for a description or a rule that changed.)
 
 # ONE run per PR: a re-dispatch/push cancels the in-flight run, so the head can never
 # carry duplicate same-name `validate / validate` check runs (a duplicate FAILED run

@@ -13,8 +13,10 @@
 #     `static`, so no model reads a change that a script refuses. A `PASS` takes two draws: a first
 #     `PASS` is drawn again and the second draw's result is the verdict.
 #   certify — the merge queue's run, which calls no model: the latest verdict on the pull request
-#     is the gate's `PASS` for its head, its description and the rules it was given. Rules that have
-#     changed when this job starts need a new review, and rules that cannot be read fail this run.
+#     is the gate's `PASS` for its head, its description and the rules it was given. Rules or a
+#     description that changed since that `PASS` need a new review, which this job starts on the same
+#     head before it fails, once `main` holds the rules it compared with. Rules that cannot be read
+#     fail this run and start nothing.
 #     Outside the umbrella a rule that changes after that moment is missed.
 #   validate — the org's ONE required context (`validate / validate`, org ruleset 23827016).
 #     It runs whatever happened before it (`always()`), because GitHub reports a SKIPPED job
@@ -2091,6 +2093,8 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      # Starts the validator's run on the pull request again.
+      actions: write
     runs-on: ${{ vars.REVIEW_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
@@ -2178,10 +2182,38 @@ jobs:
           fi
           # The gate's own lines follow the model's text, which can quote any line: the last one counts.
           said() { tr -d '\r' < "$RUNNER_TEMP/latest.md" | sed -n "s/^$1: //p" | tail -n 1; }
-          again="re-run the validator's run on the pull request: gh api -X POST repos/${GITHUB_REPOSITORY}/actions/runs/$(said Session)/rerun"
-          if [ "$(said Description)" != "sha256:${body_sha256}" ]; then
-            echo "::error::the description changed after the PASS (sha256:${body_sha256} is not the digest it judged); $again"
+          # The PASS judged this head by an earlier description or earlier rules. Its run starts again, so
+          # the head gets the review it needs and a new PASS puts the pull request back in the queue.
+          renew() {
+            local why="$1" run now=""
+            run="repos/${GITHUB_REPOSITORY}/actions/runs/$(said Session)/rerun"
+            stop() { echo "::error::$why; $1: gh api -X POST $run"; exit 1; }
+            # The review reads the rules on `main`. In the umbrella's queue the rules here can be those of
+            # the entry before this one, so the review waits for its merge: 60 looks, 5 seconds apart.
+            for _ in {1..60}; do
+              now=$(gh api "repos/opencharly/opencharly/compare/${RULES_SHA}...main" --jq .status) ||
+                stop "GitHub did not say whether main holds the rules of ${RULES_SHA}, so start the validator's run once it does"
+              case "$now" in ahead|identical) break ;; esac
+              sleep 5
+            done
+            case "$now" in
+              ahead|identical) ;;
+              *) stop "main does not hold the rules of ${RULES_SHA}, so start the validator's run once it does, or once their entry has left the queue" ;;
+            esac
+            now=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha) ||
+              stop "GitHub did not say whether the pull request is still at ${head}. If it is, start the validator's run"
+            # A new head has a run of its own, and the old head's run would cancel it.
+            if [ "$now" != "$head" ]; then
+              echo "::error::$why; the pull request has left head ${head}, and its new head gets its own review"
+              exit 1
+            fi
+            gh api -X POST "$run" ||
+              stop "GitHub did not start the validator's run again, for the reason above. Unless it runs already, start it"
+            echo "::error::$why; the validator's run on the pull request has started again"
             exit 1
+          }
+          if [ "$(said Description)" != "sha256:${body_sha256}" ]; then
+            renew "the description changed after the PASS (sha256:${body_sha256} is not the digest it judged)"
           fi
           # The rules as the validator would be given them now. A commit or a text that cannot be read
           # fails the step, so nothing is certified by rules nobody could read.
@@ -2191,8 +2223,7 @@ jobs:
           rules_sha256=$(sha256sum <<<"$given" | cut -d' ' -f1)
           judged_rules=$(said Rules)
           if [ "${judged_rules##* }" != "sha256:${rules_sha256}" ]; then
-            echo "::error::the rules or the keeper's sign-off changed after the PASS: it judged by ${judged_rules:-none it names}, and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}; $again"
-            exit 1
+            renew "the rules or the keeper's sign-off changed after the PASS: it judged by ${judged_rules:-none it names}, and $(jq -r .rules "$RUNNER_TEMP/rules.json") gives sha256:${rules_sha256}"
           fi
           echo "certified: PASS on ${head}, description sha256:${body_sha256}, rules sha256:${rules_sha256}"
 
