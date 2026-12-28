@@ -62,6 +62,11 @@ Canonical files:
   `~DEFAULT_BRANCH`, reusing the SAME required workflow so NO per-fork validator
   caller is copied) and of the per-repo auto-merge settings; `scripts/*_test.sh` are
   its offline mock-`gh` tests.
+- `scripts/check-ruleset-drift.sh` — the READ-ONLY drift report for the org ruleset's
+  repository exclude list: it compares the live list with `discover_excludes()` (the derived
+  set plus `lib-org.sh` `AUTHORIZED_EXCLUDES`, the keeper's `santas-workshop` exception) and
+  reports each difference by name; it never applies. Its coverage is
+  `scripts/check-ruleset-drift_test.sh`.
 - `scripts/retire-per-repo-dispatchers.sh` (`SCOPE=targets|forks`) — deletes the
   redundant per-repo validator stubs. The fork scope deletes a fork's copy on the
   fork's DEFAULT branch; the default scope stays `discover_repos`, so widening it
