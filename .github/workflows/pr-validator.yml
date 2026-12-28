@@ -2151,7 +2151,10 @@ jobs:
           AI_REVIEW_MAINTAINER: ${{ vars.AI_REVIEW_MAINTAINER || '' }}
           RULES_SHA: ${{ steps.rules.outputs.sha }}
         run: |
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          # Not by `gh api`: it writes a control byte of a JSON answer as two characters, and the
+          # review job digested the byte.
+          curl -fsS -H @- "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            <<<"Authorization: Bearer ${GH_TOKEN}" > "$RUNNER_TEMP/pr.json"
           head=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
           # The exact bytes the review job digested: the body string, no newline added.
           jq -j '.body // ""' "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/pr-body.md"
