@@ -14,6 +14,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The gate's step that prepares a description, run as this pull request ships it, on this pull
+  # request's own description. The gate runs the step that is on `main`, so without this job a change
+  # of it would reach `main` without one real run. A fork's run has no token that may write.
+  description:
+    name: description
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    timeout-minutes: 5
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+      - name: Take the platform's notice off this pull request's description (live)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash scripts/description-notice_test.sh --live "$GITHUB_REPOSITORY" "$PR_NUMBER"
   harness:
     name: workflow-checks
     # The slowest of 19 successful runs took 168 s; a hung test must not hold a runner for 6 h.
@@ -153,6 +171,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/hop-gate-steps_test.sh
+      # The step that takes the notice of a Claude Code cloud session off a description, as shipped.
+      # The job `description` runs the same text against GitHub.
+      - name: Run the description notice test (offline, extracted step text, stubbed gh)
+        run: bash scripts/description-notice_test.sh
       # The live-or-skip guard (C9): a spent GraphQL quota skips visibly, naming the quota,
       # before any clone or step; a quota that is not spent does not skip.
       - name: Run the HOP step test's quota-skip control (offline, stubbed gh)

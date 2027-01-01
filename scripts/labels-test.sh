@@ -778,7 +778,7 @@ grep -q 'api -X POST repos/opencharly/repo1/issues/19/labels -f labels\[\]=basis
 grep -q 'labels\[\]=hive:charly' "$STATE/calls" || fail "the form's hive must be applied: $STATE/calls"
 grep -q 'labels\[\]=origin:session' "$STATE/calls" || fail "the form's origin must be applied: $STATE/calls"
 [[ -f "$STATE/patched" ]] || fail "a form-filed body must be rewritten into HOP's template"
-[[ "$(head -n 3 "$STATE/patched_body" | tr '\n' '|')" == "## ISSUE||From: some-filer|" ]] || fail "the body must open as an ISSUE message from the filer's slug: $(head -n 3 "$STATE/patched_body")"
+[[ "$(head -n 3 "$STATE/patched_body" | tr '\n' '|')" == "## ISSUE||From: some-filer-worker|" ]] || fail "the body must open as an ISSUE message from the filer's slug: $(head -n 3 "$STATE/patched_body")"
 node "$HOP_CLI" parse --as description --file "$STATE/patched_body" >/dev/null || fail "the rewritten body must parse as an ISSUE message"
 grep -qx '## Problem statement' "$STATE/patched_body" || fail "the problem statement heading must become HOP's: $(cat "$STATE/patched_body")"
 grep -qx '## Spike' "$STATE/patched_body" || fail "a filled spike section must become HOP's ## Spike"

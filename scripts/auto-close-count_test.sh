@@ -111,7 +111,7 @@ fail() { echo "  FAIL  $*" >&2; fails=$((fails + 1)); }
 run_case() {
   local name="$1" script="$2" comments="$3" threshold="$4" inconc="$5" verdict="$6" infra="$7"
   printf '%s' "$comments" >"$STATE/comments-$name.json"
-  PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" AUTHOR="${AUTHOR-sync-client}" \
+  PR_NUMBER=1 THRESHOLD="$threshold" INCONCLUSIVE_THRESHOLD="$inconc" AUTHOR="${AUTHOR-sync-client-worker}" \
     VERDICT="$verdict" THIS_INFRA="$infra" RUNNER_TEMP="$STATE" GITHUB_RUN_ID=1 GH_STATE_DIR="$STATE/hop-state" \
     node "$STATE/harness.mjs" "$script" "$STATE/comments-$name.json"
 }
@@ -120,11 +120,11 @@ run_case() {
 # RCA notice of a run with no verdict, whose class line says whether it counts. A HOP verdict
 # carries the review's own `## Review — BLOCK` heading in its body, so the BLOCK fixture also
 # pins that it counts ONCE.
-block_comment='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\n\n## Review — BLOCK\n\nfinding\n\nHarness: charly review\nSession: 1\nModel: deepseek deepseek-flash\nConfidence: documentation reviewed\n"}'
+block_comment='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client-worker\nHead: 0123456789abcdef0123456789abcdef01234567\n\n## Review — BLOCK\n\nfinding\n\nHarness: charly review\nSession: 1\nModel: deepseek deepseek-flash\nConfidence: documentation reviewed\n"}'
 eval_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\n\n- Verdict class: eval (counts)\n\nHarness: GitHub Actions\nSession: 1\nConfidence: analysed on a live system\n"}'
 infra_comment='{"login":"github-actions[bot]","body":"## RCA\n\nFrom: pr-validator\n\n- Verdict class: infra (does not count)\n\nHarness: GitHub Actions\nSession: 1\nConfidence: analysed on a live system\n"}'
 # The same BLOCK in HOP's old layout (a signature field in the header): not a HOP message.
-old_block='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\nVerdict: BLOCK\n"}'
+old_block='{"login":"github-actions[bot]","body":"## BLOCK\n\nFrom: pr-validator\nTo: sync-client-worker\nHead: 0123456789abcdef0123456789abcdef01234567\nHarness: charly review\n\nVerdict: BLOCK\n"}'
 four_eval="[$eval_comment,$eval_comment,$eval_comment,$eval_comment]"
 five_blocks="[$block_comment,$block_comment,$block_comment,$block_comment,$block_comment]"
 
@@ -198,7 +198,7 @@ heading_block='{"login":"github-actions[bot]","body":"## Review — BLOCK\n\nVer
 # verdicts name.
 check "notice-to-author" \
   "$(run_case na "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
-  yes $'## ASK\n\nFrom: pr-validator\nTo: sync-client\n'
+  yes $'## ASK\n\nFrom: pr-validator\nTo: sync-client-worker\n'
 
 # (9) four BLOCKs do not reach 5: each counts once, not twice.
 check "block-counts-once" \
@@ -225,8 +225,8 @@ check "heading-uncounted" \
 # (12) the notice goes To: the author the workflow resolved; with none, the step refuses
 # rather than address nobody.
 check "to-resolved-author" \
-  "$(AUTHOR=other-session run_case to "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
-  yes $'To: other-session\n'
+  "$(AUTHOR=other-session-worker run_case to "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
+  yes $'To: other-session-worker\n'
 if out="$(AUTHOR='' run_case none "$STATE/auto-close.js" "$five_blocks" 5 0 BLOCK false)" \
    && printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert "no author" in (d.get("threw") or ""), d; assert d["closed"] is False, d'; then
   echo "  PASS  no-author-refused"

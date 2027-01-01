@@ -14,8 +14,8 @@
 # `bash -eo pipefail`, GitHub's own shell. The seam is `HOP_CLI`, the tool path the workflow
 # configures: here it names a wrapper that adds `--dry-run` to `comment`, so the shipped command
 # judges the message against the real thread and prints it, and nothing is posted. The thread
-# is merged opencharly/opencharly#1827 — a `PR` description from `hop-footer` that implements
-# opencharly/opencharly#1819 — read live from GitHub; with no GitHub credential the test is
+# is merged opencharly/opencharly#2795 — a `PR` description from `dgm-svc-worker` that implements
+# opencharly/opencharly#2794 — read live from GitHub; with no GitHub credential the test is
 # skipped visibly (C9). The umbrella's tools come from a fresh clone of its `main`, or from
 # `HOP_CLI` when it names a checkout already on disk.
 #
@@ -68,8 +68,8 @@ WRAP
 
 export HOP_CLI="$STATE/hop-dry.mjs" GH_STATE_DIR="$STATE/hop-state" RUNNER_TEMP="$STATE" \
   GITHUB_REPOSITORY="opencharly/opencharly" GITHUB_SERVER_URL="https://github.com" GITHUB_RUN_ID=1 \
-  PR_NUMBER=1827
-HEAD_SHA=5f5e9996f557bf4671e873eaec2e5e4ac34bf35b
+  PR_NUMBER=2795
+HEAD_SHA=b187ca12837fd289cb4a16f3f5a5dcf4cf302a5b
 
 fails=0
 fail() { echo "  FAIL  $*" >&2; fails=$((fails + 1)); }
@@ -86,24 +86,24 @@ run_step() {
 
 # 1. the author: the `From:` of the PR description.
 if run_step '^ *- name: Resolve the author the gate addresses$' "$STATE/author.out" &&
-   grep -qx 'slug=hop-footer' "$STATE/github-output"; then
-  pass "the author is the From: of the PR description (hop-footer)"
-else fail "the author step did not name hop-footer: $(cat "$STATE/github-output" "$STATE/author.out.err" 2>/dev/null | head -3)"; fi
+   grep -qx 'slug=dgm-svc-worker' "$STATE/github-output"; then
+  pass "the author is the From: of the PR description (dgm-svc-worker)"
+else fail "the author step did not name dgm-svc-worker: $(cat "$STATE/github-output" "$STATE/author.out.err" 2>/dev/null | head -3)"; fi
 
 # 2. the threads: the issue the PR description implements.
 if run_step '^ *- name: Name the threads the engine reads$' "$STATE/threads.out" &&
-   grep -qx 'issues=opencharly/opencharly#1819' "$STATE/github-output"; then
-  pass "the threads name the implemented issue (opencharly/opencharly#1819)"
+   grep -qx 'issues=opencharly/opencharly#2794' "$STATE/github-output"; then
+  pass "the threads name the implemented issue (opencharly/opencharly#2794)"
 else fail "the threads step did not name the issue: $(cat "$STATE/github-output" "$STATE/threads.out.err" 2>/dev/null | head -3)"; fi
 
 # 3. the verdict: PASS to the author on the judged head, without its Verdict: line, signed.
 printf '## Review — PASS\n\nChecked.\n\nVerdict: PASS\n' >"$STATE/review.txt"
-if VERDICT=PASS AUTHOR=hop-footer REVIEWED_HEAD="$HEAD_SHA" PROVIDER=deepseek MODEL=deepseek-flash RULES=opencharly/opencharly@abc \
+if VERDICT=PASS AUTHOR=dgm-svc-worker REVIEWED_HEAD="$HEAD_SHA" PROVIDER=deepseek MODEL=deepseek-flash RULES=opencharly/opencharly@abc \
      run_step '^ *- name: Post the verdict$' "$STATE/verdict.out" &&
    python3 -I - "$STATE/verdict.out" "$HEAD_SHA" <<'PY'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
-assert t.startswith(f"## PASS\n\nFrom: pr-validator\nTo: hop-footer\nHead: {sys.argv[2]}\n\n"), t[:200]
+assert t.startswith(f"## PASS\n\nFrom: pr-validator\nTo: dgm-svc-worker\nHead: {sys.argv[2]}\n\n"), t[:200]
 assert "Verdict:" not in t, "the Verdict: line was posted"
 assert "\nRules: opencharly/opencharly@abc\n" in t, "the verdict does not name the commit of the rules"
 assert "[View action run](https://github.com/opencharly/opencharly/actions/runs/1)" in t, t
@@ -112,7 +112,7 @@ PY
 then pass "the verdict is HOP's PASS on the head, its Verdict: line dropped, signed with the model"
 else fail "the verdict step: $(head -c 400 "$STATE/verdict.out" "$STATE/verdict.out.err" 2>/dev/null)"; fi
 
-if VERDICT=PASS AUTHOR=hop-footer REVIEWED_HEAD="$HEAD_SHA" PROVIDER='' MODEL='' \
+if VERDICT=PASS AUTHOR=dgm-svc-worker REVIEWED_HEAD="$HEAD_SHA" PROVIDER='' MODEL='' \
      run_step '^ *- name: Post the verdict$' "$STATE/verdict-nomodel.out"; then
   fail "the verdict step posted with no model named"
 elif grep -q 'cannot name the model' "$STATE/verdict-nomodel.out"; then
@@ -120,12 +120,12 @@ elif grep -q 'cannot name the model' "$STATE/verdict-nomodel.out"; then
 else fail "the verdict step failed without naming the model: $(head -c 300 "$STATE/verdict-nomodel.out.err")"; fi
 
 # 4. the contract's BLOCK: every finding by its rule id, signed with no Model:.
-printf '{"item":"opencharly/opencharly#1827","head":"%s","author":"hop-footer","findings":[{"id":"L1","what":"one"},{"id":"C3","what":"two"}]}' "$HEAD_SHA" >"$STATE/contract.json"
-if AUTHOR=hop-footer RULES_SHA=abc run_step "^ *- name: Post the contract's BLOCK$" "$STATE/block.out" &&
+printf '{"item":"opencharly/opencharly#2795","head":"%s","author":"dgm-svc-worker","findings":[{"id":"L1","what":"one"},{"id":"C3","what":"two"}]}' "$HEAD_SHA" >"$STATE/contract.json"
+if AUTHOR=dgm-svc-worker RULES_SHA=abc run_step "^ *- name: Post the contract's BLOCK$" "$STATE/block.out" &&
    python3 -I - "$STATE/block.out" "$HEAD_SHA" <<'PY'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()
-assert t.startswith(f"## BLOCK\n\nFrom: pr-validator\nTo: hop-footer\nHead: {sys.argv[2]}\n\n"), t[:200]
+assert t.startswith(f"## BLOCK\n\nFrom: pr-validator\nTo: dgm-svc-worker\nHead: {sys.argv[2]}\n\n"), t[:200]
 assert "1. **L1 — one**\n2. **C3 — two**" in t, t
 assert "from the umbrella at `abc`" in t, t
 assert "Model:" not in t, "an automation signs with no Model:"

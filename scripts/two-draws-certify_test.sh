@@ -160,7 +160,7 @@ chmod +x "$STATE/bin/sleep"
 
 HEAD=1111111111111111111111111111111111111111
 OTHER=2222222222222222222222222222222222222222
-BODY=$'## PR\r\nFrom: someone\r\n\r\nthe description, with \e[2mcoloured\e[22m output'
+BODY=$'## PR\r\nFrom: amber-fixture-bee\r\n\r\nthe description, with \e[2mcoloured\e[22m output'
 DIGEST=$(printf '%s' "$BODY" | sha256sum | cut -d' ' -f1)
 
 THEN=3333333333333333333333333333333333333333 # the rules' commit at the review
@@ -178,7 +178,7 @@ RULES=$(judged)
 
 # verdict <login> <PASS|BLOCK> <head> <digest> [<rules> [<the model's text>]] — one comment as JSON.
 verdict() {
-  printf '## %s\n\nFrom: pr-validator\nTo: someone\nHead: %s\n\n%s\n\nDescription: sha256:%s\n\n%s\n\nHarness: charly review\nSession: 77\nModel: DeepSeek Flash\nConfidence: documentation reviewed\n' \
+  printf '## %s\n\nFrom: pr-validator\nTo: amber-fixture-bee\nHead: %s\n\n%s\n\nDescription: sha256:%s\n\n%s\n\nHarness: charly review\nSession: 77\nModel: DeepSeek Flash\nConfidence: documentation reviewed\n' \
     "$2" "$3" "${6:-Checked.}" "$4" "${5-Rules: $RULES}" | jq -Rs --arg login "$1" '{user: {login: $login}, body: .}'
 }
 
